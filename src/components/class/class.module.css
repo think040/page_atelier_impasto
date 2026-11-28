@@ -1,0 +1,326 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 22px;
+}
+
+.card {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.thumb {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--paper-3);
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.card:hover .thumb img {
+  transform: scale(1.04);
+}
+
+.typeTag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+
+.cardBody {
+  display: grid;
+  gap: 4px;
+}
+
+.cardBody h3 {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.cardSub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cardMeta {
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.price {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+/* ── 목록 ── */
+.listHead {
+  padding: 72px 0 28px;
+  display: grid;
+  gap: 10px;
+}
+
+.listHead h1 {
+  font-size: clamp(28px, 3.5vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.listHead p {
+  color: var(--ink-2);
+  max-width: 640px;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 26px;
+  flex-wrap: wrap;
+}
+
+.tab {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.tabOn {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.kits {
+  padding-top: 90px;
+}
+
+.kitCard {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 16px;
+  padding: 14px;
+  align-items: center;
+}
+
+.kitCard img {
+  width: 110px;
+  height: 110px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.kitCard h3 {
+  font-size: 16px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+}
+
+.kitCard p {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* ── 상세 ── */
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 48px;
+  padding-top: 40px;
+  align-items: start;
+}
+
+.detailMain {
+  display: grid;
+  gap: 40px;
+  min-width: 0;
+}
+
+.cover {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.detailTitle {
+  display: grid;
+  gap: 10px;
+}
+
+.detailTitle h1 {
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.detailTitle p {
+  color: var(--ink-2);
+}
+
+.blockTitle {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.curriculum {
+  display: grid;
+  gap: 14px;
+}
+
+.section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fbf9f5;
+}
+
+.sectionTitle {
+  padding: 12px 16px;
+  background: var(--paper-2);
+  font-weight: 600;
+  font-size: 14.5px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.sectionTitle span {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lesson {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+}
+
+.lessonMeta {
+  font-size: 12.5px;
+  color: var(--muted);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+}
+
+.schedule {
+  display: grid;
+  gap: 2px;
+}
+
+.schedule small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.detailImages {
+  display: grid;
+  gap: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.detailImages img {
+  width: 100%;
+}
+
+.side {
+  position: sticky;
+  top: calc(var(--header-h) + 20px);
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+}
+
+.sidePrice {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.sideRow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--ink-2);
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.radioList {
+  display: grid;
+  gap: 6px;
+}
+
+.radio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  cursor: pointer;
+  background: #fffdf9;
+}
+
+.radio input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.radioOn {
+  border-color: var(--accent);
+  background: #fbf2ea;
+}
+
+.kitLine {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13.5px;
+}
+
+.kitLine img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.notice {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 960px) {
+  .detail {
+    grid-template-columns: 1fr;
+  }
+
+  .side {
+    position: static;
+  }
+}

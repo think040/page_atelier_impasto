@@ -1,0 +1,407 @@
+/* Unity 에디터 풍 다크 인스펙터 */
+.layout {
+  --u-bg: #383838;
+  --u-bg2: #2f2f2f;
+  --u-bg3: #262626;
+  --u-line: #232323;
+  --u-text: #d2d2d2;
+  --u-dim: #9a9a9a;
+  --u-accent: #3a79bb;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 340px;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: calc(100dvh - var(--header-h) - 56px);
+  min-height: 560px;
+  background: var(--u-bg3);
+  color: var(--u-text);
+  font-size: 12px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #1b1b1b;
+}
+
+.toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: #3c3c3c;
+  border-bottom: 1px solid var(--u-line);
+  flex-wrap: wrap;
+}
+
+.toolbar :global(.btn) {
+  height: 28px;
+  font-size: 12px;
+}
+
+.toolbar :global(.btn-ghost) {
+  color: var(--u-text);
+  border-color: #555;
+}
+
+.toolbar :global(.btn:not(.btn-ghost)) {
+  background: var(--u-accent);
+  border-color: var(--u-accent);
+  color: #fff;
+}
+
+.toolbarRight {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.saved {
+  color: #8fd18f;
+  margin-right: 6px;
+}
+
+.seg {
+  display: flex;
+  background: var(--u-bg3);
+  border-radius: 4px;
+  padding: 2px;
+}
+
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--u-dim);
+  padding: 5px 10px;
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.seg .segOn {
+  background: #4d4d4d;
+  color: #fff;
+}
+
+.hierarchy {
+  background: var(--u-bg);
+  border-right: 1px solid var(--u-line);
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.hTitle {
+  padding: 4px 10px;
+  color: var(--u-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.hItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: var(--u-text);
+  text-align: left;
+  font-size: 12px;
+}
+
+.hItem small {
+  margin-left: auto;
+  color: var(--u-dim);
+}
+
+.hItem:hover {
+  background: #444;
+}
+
+.hOn,
+.hOn:hover {
+  background: var(--u-accent);
+  color: #fff;
+}
+
+.hOff {
+  opacity: 0.5;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.icon {
+  width: 14px;
+  text-align: center;
+  opacity: 0.85;
+}
+
+.preview {
+  position: relative;
+  background: #111;
+  min-width: 0;
+  min-height: 0;
+}
+
+.previewCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.previewErr {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: #e88;
+  white-space: pre-wrap;
+}
+
+.stats {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 55%);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #cfe3cf;
+  pointer-events: none;
+}
+
+.previewBtns {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid #555;
+  background: rgb(40 40 40 / 85%);
+  color: #ddd;
+  font-size: 11.5px;
+}
+
+.previewHint {
+  color: #888;
+  font-size: 11px;
+}
+
+.inspector {
+  background: var(--u-bg);
+  border-left: 1px solid var(--u-line);
+  overflow-y: auto;
+}
+
+.panel {
+  border-bottom: 1px solid var(--u-line);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #3e3e3e;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.panelHead::-webkit-details-marker {
+  display: none;
+}
+
+.panelHead::before {
+  content: "▾";
+  color: var(--u-dim);
+  font-size: 10px;
+  width: 10px;
+}
+
+.panel:not([open]) .panelHead::before {
+  content: "▸";
+}
+
+.panelRight {
+  margin-left: auto;
+}
+
+.panelBody {
+  padding: 6px 10px 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.label {
+  color: var(--u-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.control {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.range {
+  flex: 1;
+  min-width: 0;
+  accent-color: #8ab4f8;
+}
+
+.num,
+.select {
+  background: var(--u-bg3);
+  border: 1px solid #1d1d1d;
+  color: var(--u-text);
+  border-radius: 3px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+
+.num {
+  width: 64px;
+}
+
+.select {
+  width: 100%;
+}
+
+.check {
+  accent-color: var(--u-accent);
+}
+
+.color {
+  width: 64px;
+  height: 22px;
+  border: 1px solid #1d1d1d;
+  background: none;
+  padding: 0;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid #1d1d1d;
+}
+
+.vec {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+
+.vecItem {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.vecItem .num {
+  width: 100%;
+  min-width: 0;
+}
+
+.axisX,
+.axisY,
+.axisZ {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.axisX {
+  color: #e06c6c;
+}
+
+.axisY {
+  color: #7fc97f;
+}
+
+.axisZ {
+  color: #6c9fe0;
+}
+
+.rowBtn {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.rowBtn :global(.btn) {
+  height: 26px;
+  font-size: 11.5px;
+  color: var(--u-text);
+  border-color: #555;
+}
+
+.static {
+  color: var(--u-dim);
+}
+
+.note {
+  color: var(--u-dim);
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 4px 0;
+}
+
+.foot {
+  padding: 8px 10px;
+  color: #777;
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-rows: auto 50vh auto;
+    height: auto;
+  }
+
+  .inspector {
+    grid-column: 1 / -1;
+    max-height: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto 46vh auto;
+  }
+
+  .hierarchy {
+    max-height: 180px;
+  }
+}

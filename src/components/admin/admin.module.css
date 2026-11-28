@@ -1,0 +1,337 @@
+.wrap {
+  width: min(1480px, 100% - 24px);
+  margin: 16px auto 0;
+}
+
+.guard {
+  padding: 100px 0;
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.guard h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.tabs button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.tabs .tabOn {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.tabsNote {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.manager {
+  padding: 8px 0 40px;
+}
+
+.managerHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.managerHead h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 8px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.table small {
+  color: var(--muted);
+}
+
+.thumb {
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.actionsCell {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.actionsCell :global(.btn) + :global(.btn) {
+  margin-left: 4px;
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+  max-width: 980px;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cols3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.checks {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.checks label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.imgInput {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.imgInput img,
+.imgEmpty {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  flex: none;
+}
+
+.imgEmpty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--paper-2);
+}
+
+.imgCtl {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  align-items: center;
+}
+
+.imgList {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.imgListItem {
+  width: 110px;
+  display: grid;
+  gap: 4px;
+}
+
+.imgListItem img {
+  width: 110px;
+  height: 140px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+
+.imgListItem div {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.imgListItem button,
+.sectionHead button,
+.rowBtns button {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fffdf9;
+  font-size: 12px;
+}
+
+.imgAdd {
+  width: 110px;
+  height: 140px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sections {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.sectionBox {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  background: #fbf9f5;
+}
+
+.sectionHead {
+  width: 100%;
+  display: flex;
+  gap: 6px;
+}
+
+.sectionHead :global(.input) {
+  font-weight: 600;
+}
+
+.lessonRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) 70px repeat(4, minmax(90px, 1fr)) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.lessonRow :global(.input) {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.rowBtns {
+  display: flex;
+  gap: 4px;
+}
+
+.worksGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.workCard {
+  overflow: hidden;
+}
+
+.workCard img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.workBody {
+  padding: 10px 12px 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.workBody small {
+  color: var(--muted);
+}
+
+.workBtns {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.unpub {
+  opacity: 0.55;
+}
+
+.commentList {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 13px;
+  display: grid;
+  gap: 6px;
+}
+
+.commentList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.commentList button {
+  border: none;
+  background: none;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .cols,
+  .cols3 {
+    grid-template-columns: 1fr;
+  }
+
+  .lessonRow {
+    grid-template-columns: 1fr 1fr;
+  }
+}

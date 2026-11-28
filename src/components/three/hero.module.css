@@ -1,0 +1,102 @@
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #12100e;
+  overflow: hidden;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+.controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 18px;
+  width: min(1180px, 100% - 32px);
+  margin-inline: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  color: #cfc6b8;
+  font-size: 12px;
+}
+
+.plate {
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(241 235 225 / 25%);
+  background: rgb(18 16 14 / 55%);
+  color: #e9e2d7;
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+}
+
+.chipOn {
+  background: #efe8dc;
+  color: #1d1a16;
+}
+
+.touchOnly {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .touchOnly {
+    display: inline-block;
+  }
+}
+
+@media (max-width: 640px) {
+  .controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.fallback img {
+  width: min(70vmin, 520px);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 50%);
+}
+
+.hint {
+  opacity: 0.65;
+}
+
+@media (max-width: 760px) {
+  .hint {
+    display: none;
+  }
+}

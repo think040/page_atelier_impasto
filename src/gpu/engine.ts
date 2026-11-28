@@ -1,0 +1,1385 @@
+// ─────────────────────────────────────────────────────────────
+// WebGPU 렌더러 (히어로 감상실 / 전시실 공용)
+//
+// 프레임 순서
+//  1) 섀도우 패스   : 그림자를 드리우는 조명마다 depth texture array 레이어에 캔버스 깊이 렌더 (변경 시에만)
+//  1.5) 사전 패스   : 깊이·뷰공간 노멀 (저해상도) → SSAO(compute) + 타일 깊이 범위
+//  2) 타일 컬링     : compute — 16px 타일별 Spot 조명 목록 (Forward+, 사전 패스 깊이로 2.5D 컬링)
+//  3) 반사 패스     : 바닥 평면에 대해 뒤집은 카메라로 저해상도 렌더 → compute 가우시안 블러
+//  4) 메인 패스     : MSAA HDR, Forward+ 셰이딩, 바닥에 반사 합성, (선택) 와이어프레임
+//  5) 톤매핑        : ACES + sRGB, 렌더 타깃 배율에 맞춰 리샘플
+// 장면이 정적이므로 카메라/설정/애니메이션이 바뀔 때만 다시 그린다.
+// ─────────────────────────────────────────────────────────────
+
+import type { float3, quaternion } from "@/math/types";
+import { DEG, f3 } from "@/math/types";
+import { loadMath, type WasmMath } from "@/math/wasm";
+import type { QualityProfile } from "@/scene/quality";
+import type { SceneSettings } from "@/scene/settings";
+import { requestGeometry } from "./geometryClient";
+import { VERTEX_STRIDE, heroPaintRect, type CanvasRange, type FixtureSpec, type GeometryRequest } from "./geometry";
+import {
+  F,
+  FRAME_FLOATS,
+  INSTANCE_FLOATS,
+  LIGHT_FLOATS,
+  MAX_INSTANCES,
+  MAX_LIGHTS,
+  buildGizmoLines,
+  packInstances,
+  packLights,
+  resolveLights,
+  type GpuLight,
+  type InstanceData,
+} from "./packing";
+import { MipGenerator, fetchBitmap, textureArrayFromBitmaps, textureFromBitmap } from "./textures";
+import { dirFromRotation } from "@/scene/settings";
+
+import mathWGSL from "./shaders/math.wgsl";
+import commonWGSL from "./shaders/common.wgsl";
+import sceneWGSL from "./shaders/scene.wgsl";
+import shadowWGSL from "./shaders/shadow.wgsl";
+import cullWGSL from "./shaders/cull.wgsl";
+import blurWGSL from "./shaders/blur.wgsl";
+import fullscreenWGSL from "./shaders/fullscreen.wgsl";
+import tonemapWGSL from "./shaders/tonemap.wgsl";
+import preprocessWGSL from "./shaders/preprocess.wgsl";
+import ssaoWGSL from "./shaders/ssao.wgsl";
+
+const HDR_FORMAT: GPUTextureFormat = "rgba16float";
+const DEPTH_FORMAT: GPUTextureFormat = "depth24plus";
+const SHADOW_FORMAT: GPUTextureFormat = "depth32float";
+const SHADOW_SLOT = 256; // dynamic offset 정렬
+const TILE = 16;
+const TILE_STRIDE = 32;
+const MAX_GIZMO_VERTS = 4096;
+const FLOOR_Y = 0;
+
+export type SceneKind = "hero" | "gallery";
+
+export interface CameraState {
+  position: float3;
+  rotation: quaternion;
+  fovY: number; // 도
+}
+
+export interface Controller {
+  camera: CameraState;
+  /** true 를 돌려주면 계속 다시 그린다 (애니메이션 중) */
+  update(dt: number): boolean;
+}
+
+export interface CanvasSpec {
+  instance: InstanceData;
+  /** 표시용 메시 앞면 포함 여부 */
+  withFront: boolean;
+}
+
+export interface SceneSetup {
+  kind: SceneKind;
+  /** 작품 이미지 (갤러리: 레이어 순서) */
+  images: string[];
+  heroHeight?: string;
+  canvases: CanvasSpec[];
+  dirShadowCenter: float3;
+  dirShadowHalf: number;
+  clearColor: GPUColor;
+  zFar: number;
+}
+
+export interface EngineStats {
+  fps: number;
+  rtWidth: number;
+  rtHeight: number;
+  msaa: number;
+  lights: number;
+  shadowLayers: number;
+  tiles: number;
+  geometryThread: "worker" | "main";
+  geometryMs: number;
+}
+
+export interface EngineOptions {
+  canvas: HTMLCanvasElement;
+  setup: SceneSetup;
+  settings: SceneSettings;
+  quality: QualityProfile;
+  onProgress?: (ratio: number, label: string) => void;
+  onStats?: (s: EngineStats) => void;
+  onError?: (message: string) => void;
+}
+
+async function compile(device: GPUDevice, label: string, code: string): Promise<GPUShaderModule> {
+  const module = device.createShaderModule({ label, code });
+  const info = await module.getCompilationInfo();
+  const errors = info.messages.filter((m) => m.type === "error");
+  if (errors.length) {
+    throw new Error(`WGSL 컴파일 오류 (${label}):\n` + errors.map((e) => `  ${e.lineNum}:${e.linePos} ${e.message}`).join("\n"));
+  }
+  return module;
+}
+
+interface DrawRange extends CanvasRange {
+  instance: number;
+}
+
+export class Engine {
+  readonly math: WasmMath;
+  controller: Controller | null = null;
+
+  private device: GPUDevice;
+  private context: GPUCanvasContext;
+  private canvasFormat: GPUTextureFormat;
+  private canvas: HTMLCanvasElement;
+  private setup: SceneSetup;
+  private settings: SceneSettings;
+  private quality: QualityProfile;
+  private opts: EngineOptions;
+  private disposed = false;
+  private raf = 0;
+  private visible = true;
+  private dirty = true;
+  private shadowDirty = true;
+  private lightsDirty = true;
+  private instancesDirty = true;
+  private lastTime = 0;
+  private frameCount = 0;
+  /** 디버그: 지금까지 렌더한 프레임 수 */
+  renderedFrames = 0;
+  private fpsTime = 0;
+  private fps = 0;
+  private resizeObserver?: ResizeObserver;
+  private intersection?: IntersectionObserver;
+  private geometryThread: "worker" | "main" = "main";
+  private geometryMs = 0;
+
+  // 상태
+  private reveal = 0;
+  private dirYawOffset = 0;
+  private instances: InstanceData[];
+  private gpuLights: GpuLight[] = [];
+  private shadowLayerCount = 0;
+  private shadowSize = 0;
+
+  // 리소스
+  private frameMain!: GPUBuffer;
+  private frameRefl!: GPUBuffer;
+  private frameData = new Float32Array(FRAME_FLOATS);
+  private lightBuffer!: GPUBuffer;
+  private lightData = new Float32Array(MAX_LIGHTS * LIGHT_FLOATS);
+  private instanceBuffer!: GPUBuffer;
+  private instanceData = new Float32Array(MAX_INSTANCES * INSTANCE_FLOATS);
+  private tileBuffer?: GPUBuffer;
+  private shadowViewBuffer!: GPUBuffer;
+  private postBuffer!: GPUBuffer;
+  private blurParams!: [GPUBuffer, GPUBuffer];
+  private ssaoParams!: [GPUBuffer, GPUBuffer, GPUBuffer];
+  private ssaoData = new Float32Array(48);
+
+  private roomVB!: GPUBuffer;
+  private roomIB!: GPUBuffer;
+  private roomEB!: GPUBuffer;
+  private roomCount = 0;
+  private roomEdges = 0;
+  private canvasVB!: GPUBuffer;
+  private canvasIB!: GPUBuffer;
+  private canvasEB!: GPUBuffer;
+  private drawRanges: DrawRange[] = [];
+  private shadowRanges: DrawRange[] = [];
+  private gridVB?: GPUBuffer;
+  private gridIB?: GPUBuffer;
+  private gridCount = 0;
+  private wireGridVB?: GPUBuffer;
+  private wireGridIB?: GPUBuffer;
+  private wireGridCount = 0;
+  private gizmoVB!: GPUBuffer;
+  private gizmoCount = 0;
+
+  private artTex!: GPUTexture;
+  private heightTex!: GPUTexture;
+  private normalTex!: GPUTexture;
+  private dummyTex!: GPUTexture;
+  /** 흰색 1x1 (AO 없음) */
+  private whiteTex!: GPUTexture;
+  private heroNormal?: { pipeline: GPUComputePipeline; bindGroup: GPUBindGroup; params: GPUBuffer; size: number };
+  private linearSampler!: GPUSampler;
+  private clampSampler!: GPUSampler;
+  private shadowSampler!: GPUSampler;
+  private shadowTex?: GPUTexture;
+
+  private hdrMsaa?: GPUTexture;
+  private hdrResolve?: GPUTexture;
+  private depthTex?: GPUTexture;
+  private reflTex?: GPUTexture;
+  private reflTmp?: GPUTexture;
+  private reflBlur?: GPUTexture;
+  private reflDepth?: GPUTexture;
+  private prepassTex?: GPUTexture;
+  private prepassDepth?: GPUTexture;
+  private aoRaw?: GPUTexture;
+  private aoTmp?: GPUTexture;
+  private aoBlur?: GPUTexture;
+  private aoW = 1;
+  private aoH = 1;
+  private rtW = 1;
+  private rtH = 1;
+  private reflW = 1;
+  private reflH = 1;
+  private tilesX = 1;
+  private tilesY = 1;
+  private sizeKey = "";
+
+  // 파이프라인
+  private sceneModule!: GPUShaderModule;
+  private sceneBGL!: GPUBindGroupLayout;
+  private sceneLayout!: GPUPipelineLayout;
+  private pipes: {
+    msaa: number;
+    pcf: number;
+    static: GPURenderPipeline;
+    canvas: GPURenderPipeline;
+    hero?: GPURenderPipeline;
+    reflStatic: GPURenderPipeline;
+    reflCanvas: GPURenderPipeline;
+    reflHero?: GPURenderPipeline;
+    wireStatic: GPURenderPipeline;
+    wireCanvas: GPURenderPipeline;
+    wireHero?: GPURenderPipeline;
+    gizmo: GPURenderPipeline;
+    preStatic: GPURenderPipeline;
+    preCanvas: GPURenderPipeline;
+    preHero?: GPURenderPipeline;
+  } | null = null;
+  private ssaoPipeline!: GPUComputePipeline;
+  private ssaoBlurPipeline!: GPUComputePipeline;
+  private ssaoBGs?: GPUBindGroup[];
+  private shadowPipeline!: GPURenderPipeline;
+  private shadowBG!: GPUBindGroup;
+  private cullPipeline!: GPUComputePipeline;
+  private blurPipeline!: GPUComputePipeline;
+  private tonemapPipeline!: GPURenderPipeline;
+  private bgMain?: GPUBindGroup;
+  private bgRefl?: GPUBindGroup;
+  private cullBG?: GPUBindGroup;
+  private blurBGs?: [GPUBindGroup, GPUBindGroup];
+  private tonemapBG?: GPUBindGroup;
+
+  // 카메라 행렬 (최근 프레임)
+  view = new Float32Array(16);
+  proj = new Float32Array(16);
+  viewProj = new Float32Array(16);
+  private aspect = 1;
+
+  private constructor(opts: EngineOptions, device: GPUDevice, context: GPUCanvasContext, format: GPUTextureFormat, math: WasmMath) {
+    this.opts = opts;
+    this.canvas = opts.canvas;
+    this.setup = opts.setup;
+    this.settings = opts.settings;
+    this.quality = opts.quality;
+    this.device = device;
+    this.context = context;
+    this.canvasFormat = format;
+    this.math = math;
+    this.instances = opts.setup.canvases.map((c) => ({ ...c.instance }));
+  }
+
+  static async create(opts: EngineOptions): Promise<Engine> {
+    if (!("gpu" in navigator) || !navigator.gpu) throw new Error("이 브라우저는 WebGPU 를 지원하지 않습니다.");
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    if (!adapter) throw new Error("WebGPU 어댑터를 찾을 수 없습니다.");
+    const device = await adapter.requestDevice();
+    const context = opts.canvas.getContext("webgpu");
+    if (!context) throw new Error("WebGPU 캔버스 컨텍스트를 만들 수 없습니다.");
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    context.configure({
+      device,
+      format,
+      alphaMode: "opaque",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    const math = await loadMath();
+    const engine = new Engine(opts, device, context, format, math);
+    device.lost.then((info) => {
+      if (!engine.disposed) opts.onError?.(`GPU 장치가 해제되었습니다: ${info.message}`);
+    });
+    await engine.init();
+    return engine;
+  }
+
+  // ── 초기화 ────────────────────────────────────────────────
+  private async init() {
+    const d = this.device;
+    const report = this.opts.onProgress ?? (() => {});
+    report(0.05, "셰이더 준비");
+
+    const sceneCode = mathWGSL + commonWGSL + sceneWGSL;
+    const [sceneModule, shadowModule, cullModule, blurModule, tonemapModule, ssaoModule] = await Promise.all([
+      compile(d, "scene", sceneCode),
+      compile(d, "shadow", mathWGSL + commonWGSL + shadowWGSL),
+      compile(d, "cull", mathWGSL + commonWGSL + cullWGSL),
+      compile(d, "blur", blurWGSL),
+      compile(d, "tonemap", fullscreenWGSL + tonemapWGSL),
+      compile(d, "ssao", mathWGSL + ssaoWGSL),
+    ]);
+    this.sceneModule = sceneModule;
+
+    // 버퍼
+    const U = GPUBufferUsage;
+    this.frameMain = d.createBuffer({ label: "frame main", size: FRAME_FLOATS * 4, usage: U.UNIFORM | U.COPY_DST });
+    this.frameRefl = d.createBuffer({ label: "frame refl", size: FRAME_FLOATS * 4, usage: U.UNIFORM | U.COPY_DST });
+    this.lightBuffer = d.createBuffer({ label: "lights", size: this.lightData.byteLength, usage: U.STORAGE | U.COPY_DST });
+    this.instanceBuffer = d.createBuffer({ label: "instances", size: this.instanceData.byteLength, usage: U.STORAGE | U.COPY_DST });
+    this.shadowViewBuffer = d.createBuffer({ label: "shadow views", size: SHADOW_SLOT * 16, usage: U.UNIFORM | U.COPY_DST });
+    this.postBuffer = d.createBuffer({ label: "post", size: 16, usage: U.UNIFORM | U.COPY_DST });
+    this.blurParams = [0, 1].map((i) => {
+      const b = d.createBuffer({ label: `blur ${i}`, size: 16, usage: U.UNIFORM | U.COPY_DST });
+      return b;
+    }) as [GPUBuffer, GPUBuffer];
+    this.ssaoParams = [0, 1, 2].map((i) =>
+      d.createBuffer({ label: `ssao ${i}`, size: this.ssaoData.byteLength, usage: U.UNIFORM | U.COPY_DST }),
+    ) as [GPUBuffer, GPUBuffer, GPUBuffer];
+    this.gizmoVB = d.createBuffer({ label: "gizmo", size: MAX_GIZMO_VERTS * 24, usage: U.VERTEX | U.COPY_DST });
+
+    // 샘플러
+    this.linearSampler = d.createSampler({
+      minFilter: "linear",
+      magFilter: "linear",
+      mipmapFilter: "linear",
+      addressModeU: "clamp-to-edge",
+      addressModeV: "clamp-to-edge",
+      maxAnisotropy: 8,
+    });
+    this.clampSampler = d.createSampler({ minFilter: "linear", magFilter: "linear" });
+    this.shadowSampler = d.createSampler({ compare: "less", minFilter: "linear", magFilter: "linear" });
+    this.dummyTex = d.createTexture({ size: [1, 1], format: HDR_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING });
+    this.whiteTex = d.createTexture({ size: [1, 1], format: HDR_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    // half float 1.0 = 0x3C00
+    d.queue.writeTexture({ texture: this.whiteTex }, new Uint16Array([0x3c00, 0x3c00, 0x3c00, 0x3c00]), { bytesPerRow: 8 }, [1, 1]);
+
+    // 지오메트리 (워커) + 텍스처 동시 로드
+    report(0.1, "작품 불러오는 중");
+    const geoPromise = requestGeometry(this.geometryRequest());
+    await this.loadTextures(report);
+    report(0.85, "공간 구성");
+    const geo = await geoPromise;
+    this.geometryThread = geo.thread;
+    this.geometryMs = geo.ms;
+    this.uploadGeometry(geo);
+
+    // 레이아웃 / 파이프라인
+    this.sceneBGL = d.createBindGroupLayout({
+      label: "scene",
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+        { binding: 3, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+        { binding: 4, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float", viewDimension: "2d-array" } },
+        { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+        { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "comparison" } },
+        { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth", viewDimension: "2d-array" } },
+        { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+        { binding: 11, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      ],
+    });
+    this.sceneLayout = d.createPipelineLayout({ bindGroupLayouts: [this.sceneBGL] });
+
+    const shadowBGL = d.createBindGroupLayout({
+      label: "shadow",
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: 80 } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      ],
+    });
+    this.shadowPipeline = d.createRenderPipeline({
+      label: "shadow",
+      layout: d.createPipelineLayout({ bindGroupLayouts: [shadowBGL] }),
+      vertex: {
+        module: shadowModule,
+        entryPoint: "vsShadowCanvas",
+        buffers: [{ arrayStride: VERTEX_STRIDE, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }] }],
+      },
+      primitive: { topology: "triangle-list", cullMode: "none" },
+      depthStencil: { format: SHADOW_FORMAT, depthWriteEnabled: true, depthCompare: "less" },
+    });
+    this.shadowBG = d.createBindGroup({
+      layout: shadowBGL,
+      entries: [
+        { binding: 0, resource: { buffer: this.shadowViewBuffer, size: 80 } },
+        { binding: 1, resource: { buffer: this.instanceBuffer } },
+      ],
+    });
+    this.cullPipeline = d.createComputePipeline({ label: "cull", layout: "auto", compute: { module: cullModule, entryPoint: "cullTiles" } });
+    this.blurPipeline = d.createComputePipeline({ label: "blur", layout: "auto", compute: { module: blurModule, entryPoint: "blur" } });
+    this.ssaoPipeline = d.createComputePipeline({ label: "ssao", layout: "auto", compute: { module: ssaoModule, entryPoint: "ssao" } });
+    this.ssaoBlurPipeline = d.createComputePipeline({ label: "ssao blur", layout: "auto", compute: { module: ssaoModule, entryPoint: "ssaoBlur" } });
+    this.tonemapPipeline = d.createRenderPipeline({
+      label: "tonemap",
+      layout: "auto",
+      vertex: { module: tonemapModule, entryPoint: "vsFullscreen" },
+      fragment: { module: tonemapModule, entryPoint: "fsTonemap", targets: [{ format: this.canvasFormat }] },
+      primitive: { topology: "triangle-list" },
+    });
+    this.buildScenePipelines();
+
+    report(1, "완료");
+    this.observe();
+    this.lastTime = performance.now();
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  private geometryRequest(): GeometryRequest {
+    const s = this.settings;
+    const fixtures: FixtureSpec[] =
+      this.setup.kind === "gallery"
+        ? s.lights.filter((l) => l.kind === "spot").map((l) => ({ position: l.position, direction: dirFromRotation(l.rotation) }))
+        : [];
+    // 표시용 캔버스 + (히어로) 그림자용 앞면 포함 캔버스
+    const canvases: [number, number][] = [];
+    const withFront: boolean[] = [];
+    for (const c of this.setup.canvases) {
+      canvases.push(c.instance.size);
+      withFront.push(c.withFront);
+    }
+    if (this.setup.kind === "hero") {
+      canvases.push(this.setup.canvases[0].instance.size);
+      withFront.push(true);
+    }
+    return {
+      kind: this.setup.kind,
+      canvases,
+      withFront,
+      fixtures,
+      heroGridSegments: this.quality.heroGridSegments,
+      heroWireSegments: 40,
+    };
+  }
+
+  private uploadGeometry(geo: Awaited<ReturnType<typeof requestGeometry>>) {
+    const d = this.device;
+    const make = (label: string, data: ArrayBufferView, usage: number) => {
+      const b = d.createBuffer({ label, size: Math.max(16, (data.byteLength + 3) & ~3), usage: usage | GPUBufferUsage.COPY_DST });
+      d.queue.writeBuffer(b, 0, data.buffer, data.byteOffset, data.byteLength);
+      return b;
+    };
+    const V = GPUBufferUsage.VERTEX;
+    const I = GPUBufferUsage.INDEX;
+    this.roomVB?.destroy();
+    this.roomIB?.destroy();
+    this.roomEB?.destroy();
+    this.roomVB = make("room vb", geo.room.vertices, V);
+    this.roomIB = make("room ib", geo.room.indices, I);
+    this.roomEB = make("room edges", geo.room.edges, I);
+    this.roomCount = geo.room.indices.length;
+    this.roomEdges = geo.room.edges.length;
+
+    if (!this.canvasVB) {
+      this.canvasVB = make("canvas vb", geo.canvas.vertices, V);
+      this.canvasIB = make("canvas ib", geo.canvas.indices, I);
+      this.canvasEB = make("canvas edges", geo.canvas.edges, I);
+      const n = this.setup.canvases.length;
+      this.drawRanges = geo.canvas.ranges.slice(0, n).map((r, i) => ({ ...r, instance: i }));
+      this.shadowRanges =
+        this.setup.kind === "hero"
+          ? [{ ...geo.canvas.ranges[n], instance: 0 }]
+          : this.drawRanges.slice();
+    }
+    if (geo.heroGrid && !this.gridVB) {
+      this.gridVB = make("grid vb", geo.heroGrid.uvs, V);
+      this.gridIB = make("grid ib", geo.heroGrid.indices, I);
+      this.gridCount = geo.heroGrid.indices.length;
+      this.wireGridVB = make("wire grid vb", geo.heroGrid.wireUvs, V);
+      this.wireGridIB = make("wire grid ib", geo.heroGrid.wireIndices, I);
+      this.wireGridCount = geo.heroGrid.wireIndices.length;
+    }
+  }
+
+  private async loadTextures(report: (r: number, label: string) => void) {
+    const d = this.device;
+    const mips = new MipGenerator(d);
+    if (this.setup.kind === "gallery") {
+      const size = this.quality.artTextureSize;
+      let done = 0;
+      const bitmaps = await Promise.all(
+        this.setup.images.map(async (url) => {
+          const bm = await fetchBitmap(url, { resize: [size, size] });
+          done++;
+          report(0.1 + 0.7 * (done / this.setup.images.length), `작품 불러오는 중 ${done}/${this.setup.images.length}`);
+          return bm;
+        }),
+      );
+      this.artTex = textureArrayFromBitmaps(d, bitmaps, "rgba8unorm-srgb", "artworks");
+      bitmaps.forEach((b) => b.close());
+      const enc = d.createCommandEncoder();
+      mips.generate(enc, this.artTex);
+      d.queue.submit([enc.finish()]);
+      this.heightTex = d.createTexture({ size: [1, 1], format: "rgba16float", usage: GPUTextureUsage.TEXTURE_BINDING });
+      this.normalTex = this.heightTex;
+      return;
+    }
+
+    // 히어로: 컬러 + 하이트맵 → compute 전처리 (스무딩, 노멀, AO)
+    const size = this.quality.heroTextureSize;
+    const progress = [0, 0];
+    const upd = () => report(0.1 + 0.7 * ((progress[0] + progress[1]) / 2), "작품 불러오는 중");
+    const [colorBm, heightBm] = await Promise.all([
+      fetchBitmap(this.setup.images[0], { resize: [size, size], onProgress: (l, t) => ((progress[0] = l / t), upd()) }),
+      fetchBitmap(this.setup.heroHeight!, { resize: [size, size], raw: true, onProgress: (l, t) => ((progress[1] = l / t), upd()) }),
+    ]);
+    this.artTex = textureArrayFromBitmaps(d, [colorBm], "rgba8unorm-srgb", "hero color");
+    const srcHeight = textureFromBitmap(d, heightBm, "rgba8unorm", "hero height src");
+    colorBm.close();
+    heightBm.close();
+
+    const pre = await compile(d, "preprocess", preprocessWGSL);
+    const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING;
+    this.heightTex = d.createTexture({ label: "height", size: [size, size], format: "rgba16float", usage });
+    this.normalTex = d.createTexture({ label: "normal", size: [size, size], format: "rgba16float", usage });
+    const smooth = d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "smoothHeight" } });
+    const normal = d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "buildNormal" } });
+    const params = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const rect = heroPaintRect();
+    d.queue.writeBuffer(
+      params,
+      0,
+      new Float32Array([rect.size[0] / size, rect.size[1] / size, this.settings.render.heightScale / 1000, 16]),
+    );
+    const enc = d.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(smooth);
+    pass.setBindGroup(
+      0,
+      d.createBindGroup({
+        layout: smooth.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: srcHeight.createView() },
+          { binding: 1, resource: this.heightTex.createView() },
+        ],
+      }),
+    );
+    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    pass.setPipeline(normal);
+    pass.setBindGroup(
+      0,
+      d.createBindGroup({
+        layout: normal.getBindGroupLayout(0),
+        entries: [
+          { binding: 2, resource: this.heightTex.createView() },
+          { binding: 3, resource: this.normalTex.createView() },
+          { binding: 4, resource: { buffer: params } },
+        ],
+      }),
+    );
+    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    pass.end();
+    this.heroNormal = {
+      pipeline: normal,
+      params,
+      size,
+      bindGroup: d.createBindGroup({
+        layout: normal.getBindGroupLayout(0),
+        entries: [
+          { binding: 2, resource: this.heightTex.createView() },
+          { binding: 3, resource: this.normalTex.createView() },
+          { binding: 4, resource: { buffer: params } },
+        ],
+      }),
+    };
+    mips.generate(enc, this.artTex);
+    d.queue.submit([enc.finish()]);
+    srcHeight.destroy();
+  }
+
+  private buildScenePipelines() {
+    const d = this.device;
+    const msaa = Math.min(this.settings.render.msaa, this.quality.msaa);
+    const pcf = Math.min(this.settings.shadows.pcfSamples, this.quality.pcfSamples);
+    if (this.pipes && this.pipes.msaa === msaa && this.pipes.pcf === pcf) return;
+
+    const full: GPUVertexBufferLayout = {
+      arrayStride: VERTEX_STRIDE,
+      attributes: [
+        { shaderLocation: 0, offset: 0, format: "float32x3" },
+        { shaderLocation: 1, offset: 12, format: "float32x3" },
+        { shaderLocation: 2, offset: 24, format: "float32x2" },
+        { shaderLocation: 3, offset: 32, format: "float32" },
+        { shaderLocation: 4, offset: 36, format: "float32" },
+      ],
+    };
+    const posOnly: GPUVertexBufferLayout = {
+      arrayStride: VERTEX_STRIDE,
+      attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }],
+    };
+    const uvOnly: GPUVertexBufferLayout = { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] };
+    const gizmo: GPUVertexBufferLayout = {
+      arrayStride: 24,
+      attributes: [
+        { shaderLocation: 0, offset: 0, format: "float32x3" },
+        { shaderLocation: 1, offset: 12, format: "float32x3" },
+      ],
+    };
+    const constants = { PCF_SAMPLES: pcf };
+    const make = (
+      label: string,
+      vs: string,
+      fs: string,
+      buffers: GPUVertexBufferLayout[],
+      samples: number,
+      topology: GPUPrimitiveTopology,
+      depthWrite = true,
+    ) =>
+      d.createRenderPipeline({
+        label,
+        layout: this.sceneLayout,
+        vertex: { module: this.sceneModule, entryPoint: vs, buffers, constants: {} },
+        fragment: { module: this.sceneModule, entryPoint: fs, targets: [{ format: HDR_FORMAT }], constants },
+        primitive: { topology, cullMode: "none" },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: depthWrite, depthCompare: "less-equal" },
+        multisample: { count: samples },
+      });
+    const hero = this.setup.kind === "hero";
+    this.pipes = {
+      msaa,
+      pcf,
+      static: make("static", "vsStatic", "fsMain", [full], msaa, "triangle-list"),
+      canvas: make("canvas", "vsCanvas", "fsMain", [full], msaa, "triangle-list"),
+      hero: hero ? make("hero", "vsHeroPaint", "fsMain", [uvOnly], msaa, "triangle-list") : undefined,
+      reflStatic: make("refl static", "vsStatic", "fsMain", [full], 1, "triangle-list"),
+      reflCanvas: make("refl canvas", "vsCanvas", "fsMain", [full], 1, "triangle-list"),
+      reflHero: hero ? make("refl hero", "vsHeroPaint", "fsMain", [uvOnly], 1, "triangle-list") : undefined,
+      wireStatic: make("wire static", "vsWireStatic", "fsWire", [posOnly], msaa, "line-list", false),
+      wireCanvas: make("wire canvas", "vsWireCanvas", "fsWire", [posOnly], msaa, "line-list", false),
+      wireHero: hero ? make("wire hero", "vsWireHero", "fsWire", [uvOnly], msaa, "line-list", false) : undefined,
+      gizmo: make("gizmo", "vsGizmo", "fsGizmo", [gizmo], msaa, "line-list", false),
+      preStatic: make("pre static", "vsStatic", "fsPrepass", [full], 1, "triangle-list"),
+      preCanvas: make("pre canvas", "vsCanvas", "fsPrepass", [full], 1, "triangle-list"),
+      preHero: hero ? make("pre hero", "vsHeroPaint", "fsPrepass", [uvOnly], 1, "triangle-list") : undefined,
+    };
+    this.sizeKey = ""; // MSAA 타깃 재생성
+  }
+
+  // ── 관찰 / 루프 ───────────────────────────────────────────
+  private observe() {
+    this.resizeObserver = new ResizeObserver(() => this.requestRender());
+    this.resizeObserver.observe(this.canvas);
+    this.intersection = new IntersectionObserver((entries) => {
+      this.visible = entries.some((e) => e.isIntersecting);
+      if (this.visible) this.requestRender();
+    });
+    this.intersection.observe(this.canvas);
+  }
+
+  requestRender() {
+    this.dirty = true;
+  }
+
+  private loop = (now: number) => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.1, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+    if (!this.visible || document.hidden) return;
+    let animating = this.controller ? this.controller.update(dt) : false;
+    // Directional 'Auto Rotate' (도/초)
+    const auto = this.settings.lights.find((l) => l.kind === "directional" && l.enabled && l.autoRotate);
+    if (auto) {
+      this.dirYawOffset = (this.dirYawOffset + auto.autoRotate * dt) % 360;
+      this.lightsDirty = true;
+      this.shadowDirty = true;
+      animating = true;
+    }
+    if (!animating && !this.dirty) return;
+    this.dirty = false;
+    try {
+      this.render(now / 1000);
+    } catch (err) {
+      this.opts.onError?.(err instanceof Error ? err.message : String(err));
+      this.disposed = true;
+      return;
+    }
+    this.frameCount++;
+    this.renderedFrames++;
+    if (now - this.fpsTime > 500) {
+      this.fps = (this.frameCount * 1000) / (now - this.fpsTime);
+      this.frameCount = 0;
+      this.fpsTime = now;
+      this.opts.onStats?.({
+        fps: this.fps,
+        rtWidth: this.rtW,
+        rtHeight: this.rtH,
+        msaa: this.pipes?.msaa ?? 1,
+        lights: this.gpuLights.length,
+        shadowLayers: this.shadowLayerCount,
+        tiles: this.tilesX * this.tilesY,
+        geometryThread: this.geometryThread,
+        geometryMs: this.geometryMs,
+      });
+    }
+  };
+
+  // ── 외부 API ──────────────────────────────────────────────
+  setSettings(next: SceneSettings) {
+    const prev = this.settings;
+    this.settings = next;
+    const lightsChanged = prev.lights !== next.lights;
+    if (lightsChanged || prev.shadows !== next.shadows) {
+      this.lightsDirty = true;
+      this.shadowDirty = true;
+    }
+    if (prev.render.msaa !== next.render.msaa || prev.shadows.pcfSamples !== next.shadows.pcfSamples) {
+      this.buildScenePipelines();
+    }
+    if (
+      prev.render.renderScale !== next.render.renderScale ||
+      prev.reflection.resolutionScale !== next.reflection.resolutionScale ||
+      prev.ssao?.resolutionScale !== next.ssao?.resolutionScale
+    ) {
+      this.sizeKey = "";
+    }
+    if (prev.render.heightScale !== next.render.heightScale) this.rebuildHeroNormals();
+    // 조명 기구 위치가 바뀌면 복도 메시를 워커에서 다시 만든다
+    if (lightsChanged && this.setup.kind === "gallery") {
+      const moved = prev.lights.length !== next.lights.length || prev.lights.some((l, i) => {
+        const n = next.lights[i];
+        return l.position.some((v, k) => v !== n.position[k]) || l.rotation.x !== n.rotation.x || l.rotation.y !== n.rotation.y;
+      });
+      if (moved) this.rebuildRoom();
+    }
+    this.requestRender();
+  }
+
+  /** 물감 두께가 바뀌면 노멀·AO 를 다시 계산 (하이트맵은 GPU 에 남아 있다) */
+  private rebuildHeroNormals() {
+    const h = this.heroNormal;
+    if (!h) return;
+    const rect = heroPaintRect();
+    this.device.queue.writeBuffer(h.params, 0, new Float32Array([rect.size[0] / h.size, rect.size[1] / h.size, this.settings.render.heightScale / 1000, 16]));
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(h.pipeline);
+    pass.setBindGroup(0, h.bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(h.size / 8), Math.ceil(h.size / 8));
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+  }
+
+  private rebuildTimer = 0;
+  private rebuildRoom() {
+    clearTimeout(this.rebuildTimer);
+    this.rebuildTimer = window.setTimeout(async () => {
+      const geo = await requestGeometry(this.geometryRequest());
+      if (this.disposed) return;
+      this.geometryThread = geo.thread;
+      this.geometryMs = geo.ms;
+      this.uploadGeometry(geo);
+      this.requestRender();
+    }, 120);
+  }
+
+  /** 3x3 그리드 공개 정도 (0..1) */
+  setReveal(v: number) {
+    if (v === this.reveal) return;
+    this.reveal = v;
+    this.lightsDirty = true;
+    this.shadowDirty = true;
+    this.requestRender();
+  }
+
+  getReveal() {
+    return this.reveal;
+  }
+
+  setDirYawOffset(deg: number) {
+    this.dirYawOffset = deg;
+    this.lightsDirty = true;
+    this.shadowDirty = true;
+    this.requestRender();
+  }
+
+  setHighlight(index: number) {
+    let changed = false;
+    this.instances.forEach((inst, i) => {
+      const h = i === index ? 1 : 0;
+      if (inst.highlight !== h) {
+        inst.highlight = h;
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.instancesDirty = true;
+      this.requestRender();
+    }
+  }
+
+  canvasAspect(): number {
+    const r = this.canvas.getBoundingClientRect();
+    return r.width / Math.max(1, r.height);
+  }
+
+  getInstances(): readonly InstanceData[] {
+    return this.instances;
+  }
+
+  /** 화면 좌표(-1..1) → 월드 광선 */
+  screenRay(ndcX: number, ndcY: number): { origin: float3; dir: float3 } | null {
+    const cam = this.controller?.camera;
+    if (!cam) return null;
+    const t = Math.tan((cam.fovY * DEG) / 2);
+    const local: float3 = [ndcX * t * this.aspect, ndcY * t, 1];
+    return { origin: cam.position, dir: f3.normalize(this.math.rotate(cam.rotation, local)) };
+  }
+
+  /** 클릭한 캔버스 인스턴스 (앞면 사각형과 광선 교차) */
+  pick(ndcX: number, ndcY: number): number | null {
+    const ray = this.screenRay(ndcX, ndcY);
+    if (!ray) return null;
+    let best: number | null = null;
+    let bestT = Infinity;
+    const depth = 0.038;
+    this.instances.forEach((inst, i) => {
+      if (inst.kind === 1 && this.reveal < 0.5) return;
+      const s = inst.kind === 1 ? Math.max(this.reveal, 1e-3) : 1;
+      const n = this.math.rotate(inst.rotation, [0, 0, -1]);
+      const right = this.math.rotate(inst.rotation, [1, 0, 0]);
+      const up = this.math.rotate(inst.rotation, [0, 1, 0]);
+      const c = f3.add(inst.position, f3.scale(n, depth * s));
+      const denom = f3.dot(ray.dir, n);
+      if (denom > -1e-4) return;
+      const tt = f3.dot(f3.sub(c, ray.origin), n) / denom;
+      if (tt <= 0 || tt >= bestT) return;
+      const p = f3.add(ray.origin, f3.scale(ray.dir, tt));
+      const dpos = f3.sub(p, c);
+      if (Math.abs(f3.dot(dpos, right)) <= (inst.size[0] / 2) * s && Math.abs(f3.dot(dpos, up)) <= (inst.size[1] / 2) * s) {
+        best = i;
+        bestT = tt;
+      }
+    });
+    return best;
+  }
+
+  /** 월드 점 → 화면 CSS 픽셀 */
+  projectToScreen(p: float3): [number, number] | null {
+    const c = this.math.mulVector4(this.viewProj, [p[0], p[1], p[2], 1]);
+    if (c[3] <= 0) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return [(c[0] / c[3] * 0.5 + 0.5) * r.width, (1 - (c[1] / c[3] * 0.5 + 0.5)) * r.height];
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    clearTimeout(this.rebuildTimer);
+    this.resizeObserver?.disconnect();
+    this.intersection?.disconnect();
+    this.device.destroy();
+  }
+
+  // ── 렌더 타깃 ─────────────────────────────────────────────
+  private ensureTargets() {
+    const dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
+    const rect = this.canvas.getBoundingClientRect();
+    const cw = Math.max(1, Math.round(rect.width * dpr));
+    const ch = Math.max(1, Math.round(rect.height * dpr));
+    const maxDim = this.device.limits.maxTextureDimension2D;
+    const scale = Math.min(1.5, Math.max(0.5, this.settings.render.renderScale));
+    const rw = Math.min(maxDim, Math.max(1, Math.round(cw * scale)));
+    const rh = Math.min(maxDim, Math.max(1, Math.round(ch * scale)));
+    const reflScale = Math.min(this.settings.reflection.resolutionScale, this.quality.maxReflectionScale);
+    const key = `${cw}x${ch}/${rw}x${rh}/${reflScale}/${this.pipes?.msaa}`;
+    if (key === this.sizeKey) return;
+    this.sizeKey = key;
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw;
+      this.canvas.height = ch;
+    }
+    this.rtW = rw;
+    this.rtH = rh;
+    this.aspect = rw / rh;
+    const d = this.device;
+    const T = GPUTextureUsage;
+    const msaa = this.pipes!.msaa;
+    for (const t of [this.hdrMsaa, this.hdrResolve, this.depthTex, this.reflTex, this.reflTmp, this.reflBlur, this.reflDepth, this.prepassTex, this.prepassDepth, this.aoRaw, this.aoTmp, this.aoBlur]) t?.destroy();
+    this.hdrResolve = d.createTexture({ label: "hdr", size: [rw, rh], format: HDR_FORMAT, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
+    this.hdrMsaa = msaa > 1 ? d.createTexture({ label: "hdr msaa", size: [rw, rh], format: HDR_FORMAT, sampleCount: msaa, usage: T.RENDER_ATTACHMENT }) : undefined;
+    this.depthTex = d.createTexture({ label: "depth", size: [rw, rh], format: DEPTH_FORMAT, sampleCount: msaa, usage: T.RENDER_ATTACHMENT });
+
+    this.reflW = Math.max(1, Math.round(rw * reflScale));
+    this.reflH = Math.max(1, Math.round(rh * reflScale));
+    this.reflTex = d.createTexture({ label: "refl", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
+    this.reflTmp = d.createTexture({ label: "refl tmp", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
+    this.reflBlur = d.createTexture({ label: "refl blur", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
+    this.reflDepth = d.createTexture({ label: "refl depth", size: [this.reflW, this.reflH], format: DEPTH_FORMAT, usage: T.RENDER_ATTACHMENT });
+
+    // 깊이·노멀 사전 패스 / SSAO (저해상도)
+    const aoScale = this.settings.ssao?.resolutionScale ?? 0.5;
+    this.aoW = Math.max(1, Math.round(rw * aoScale));
+    this.aoH = Math.max(1, Math.round(rh * aoScale));
+    this.prepassTex = d.createTexture({ label: "prepass", size: [this.aoW, this.aoH], format: HDR_FORMAT, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
+    this.prepassDepth = d.createTexture({ label: "prepass depth", size: [this.aoW, this.aoH], format: DEPTH_FORMAT, usage: T.RENDER_ATTACHMENT });
+    this.aoRaw = d.createTexture({ label: "ao raw", size: [this.aoW, this.aoH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
+    this.aoTmp = d.createTexture({ label: "ao tmp", size: [this.aoW, this.aoH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
+    this.aoBlur = d.createTexture({ label: "ao blur", size: [this.aoW, this.aoH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
+    const ssaoBG = (i: number, src: GPUTexture, dst: GPUTexture, pipe: GPUComputePipeline) =>
+      d.createBindGroup({
+        layout: pipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.ssaoParams[i] } },
+          { binding: 1, resource: src.createView() },
+          { binding: 2, resource: dst.createView() },
+        ],
+      });
+    this.ssaoBGs = [
+      ssaoBG(0, this.prepassTex, this.aoRaw, this.ssaoPipeline),
+      ssaoBG(1, this.aoRaw, this.aoTmp, this.ssaoBlurPipeline),
+      ssaoBG(2, this.aoTmp, this.aoBlur, this.ssaoBlurPipeline),
+    ];
+
+    this.tilesX = Math.ceil(rw / TILE);
+    this.tilesY = Math.ceil(rh / TILE);
+    this.tileBuffer?.destroy();
+    this.tileBuffer = d.createBuffer({ label: "tile lights", size: this.tilesX * this.tilesY * TILE_STRIDE * 4, usage: GPUBufferUsage.STORAGE });
+
+    this.blurBGs = [
+      d.createBindGroup({
+        layout: this.blurPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: this.reflTex.createView() },
+          { binding: 1, resource: this.reflTmp.createView() },
+          { binding: 2, resource: { buffer: this.blurParams[0] } },
+        ],
+      }),
+      d.createBindGroup({
+        layout: this.blurPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: this.reflTmp.createView() },
+          { binding: 1, resource: this.reflBlur.createView() },
+          { binding: 2, resource: { buffer: this.blurParams[1] } },
+        ],
+      }),
+    ];
+    this.cullBG = d.createBindGroup({
+      layout: this.cullPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.frameMain } },
+        { binding: 1, resource: { buffer: this.lightBuffer } },
+        { binding: 2, resource: { buffer: this.tileBuffer } },
+        { binding: 3, resource: this.prepassTex.createView() },
+      ],
+    });
+    this.tonemapBG = d.createBindGroup({
+      layout: this.tonemapPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.postBuffer } },
+        { binding: 1, resource: this.hdrResolve.createView() },
+        { binding: 2, resource: this.clampSampler },
+      ],
+    });
+    this.bgMain = undefined;
+  }
+
+  private ensureShadowMaps() {
+    const layers = Math.max(1, this.shadowLayerCount);
+    const size = Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
+    if (this.shadowTex && this.shadowTex.depthOrArrayLayers === layers && this.shadowSize === size) return;
+    this.shadowTex?.destroy();
+    this.shadowTex = this.device.createTexture({
+      label: "shadow maps",
+      size: [size, size, layers],
+      format: SHADOW_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.shadowSize = size;
+    this.shadowDirty = true;
+    this.bgMain = undefined;
+  }
+
+  private ensureBindGroups() {
+    if (this.bgMain) return;
+    const d = this.device;
+    const common = (frame: GPUBuffer, refl: GPUTexture, ao: GPUTexture): GPUBindGroup =>
+      d.createBindGroup({
+        layout: this.sceneBGL,
+        entries: [
+          { binding: 0, resource: { buffer: frame } },
+          { binding: 1, resource: { buffer: this.lightBuffer } },
+          { binding: 2, resource: { buffer: this.tileBuffer! } },
+          { binding: 3, resource: { buffer: this.instanceBuffer } },
+          { binding: 4, resource: this.linearSampler },
+          { binding: 5, resource: this.artTex.createView({ dimension: "2d-array" }) },
+          { binding: 6, resource: this.heightTex.createView() },
+          { binding: 7, resource: this.normalTex.createView() },
+          { binding: 8, resource: this.shadowSampler },
+          { binding: 9, resource: this.shadowTex!.createView({ dimension: "2d-array" }) },
+          { binding: 10, resource: refl.createView() },
+          { binding: 11, resource: ao.createView() },
+        ],
+      });
+    this.bgMain = common(this.frameMain, this.reflBlur!, this.aoBlur!);
+    this.bgRefl = common(this.frameRefl, this.dummyTex, this.whiteTex);
+  }
+
+  // ── 렌더 ─────────────────────────────────────────────────
+  private updateLights() {
+    if (!this.lightsDirty) return;
+    this.lightsDirty = false;
+    const res = Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
+    this.gpuLights = resolveLights(this.math, this.settings, {
+      reveal: this.reveal,
+      shadowResolution: res,
+      dirShadowCenter: this.setup.dirShadowCenter,
+      dirShadowHalf: this.setup.dirShadowHalf,
+      dirYawOffset: this.dirYawOffset,
+    });
+    this.shadowLayerCount = this.gpuLights.reduce((n, l) => n + (l.shadowLayer >= 0 ? 1 : 0), 0);
+    packLights(this.gpuLights, this.lightData);
+    this.device.queue.writeBuffer(this.lightBuffer, 0, this.lightData);
+
+    const gizmo = buildGizmoLines(
+      this.gpuLights,
+      this.gpuLights.map((l) => this.settings.lights[l.settingsIndex].spotAngle),
+      this.setup.dirShadowCenter,
+    );
+    this.gizmoCount = Math.min(MAX_GIZMO_VERTS, gizmo.length / 6);
+    if (this.gizmoCount) this.device.queue.writeBuffer(this.gizmoVB, 0, gizmo, 0, this.gizmoCount * 6);
+  }
+
+  private writeFrame(buffer: GPUBuffer, view: Float32Array, viewProj: Float32Array, camPos: float3, isRefl: boolean, time: number) {
+    const f = this.frameData;
+    const s = this.settings;
+    const r = s.render;
+    f.set(viewProj, F.viewProj);
+    f.set(view, F.view);
+    f.set(this.proj, F.proj);
+    f.set(this.math.inverse(this.proj), F.invProj);
+    f[F.cameraPos] = camPos[0];
+    f[F.cameraPos + 1] = camPos[1];
+    f[F.cameraPos + 2] = camPos[2];
+    f[F.time] = time;
+    f[F.rtSize] = isRefl ? this.reflW : this.rtW;
+    f[F.rtSize + 1] = isRefl ? this.reflH : this.rtH;
+    f[F.tilesX] = this.tilesX;
+    f[F.tilesY] = this.tilesY;
+    f[F.lightCount] = this.gpuLights.length;
+    f[F.dirCount] = this.gpuLights.filter((l) => l.kind === 0).length;
+    f[F.ambient] = r.ambient;
+    f[F.isReflection] = isRefl ? 1 : 0;
+    f[F.floorY] = FLOOR_Y;
+    const reflOn = s.reflection.enabled && r.wireframe !== "only";
+    f[F.reflStrength] = reflOn ? s.reflection.strength : 0;
+    f[F.reflFresnel] = s.reflection.fresnel;
+    f[F.reflFade] = s.reflection.fade;
+    f[F.heightScale] = r.heightScale / 1000;
+    f[F.aoStrength] = r.aoStrength;
+    f[F.microShadow] = r.microShadow ? 1 : 0;
+    f[F.microSteps] = this.quality.level === "high" ? 32 : this.quality.level === "medium" ? 24 : 16;
+    f[F.gloss] = r.gloss;
+    f[F.reveal] = this.reveal;
+    f[F.hover] = -1;
+    f[F.sceneKind] = this.setup.kind === "hero" ? 0 : 1;
+    const rect = heroPaintRect();
+    f[F.paintMin] = rect.min[0];
+    f[F.paintMin + 1] = rect.min[1];
+    f[F.paintSize] = rect.size[0];
+    f[F.paintSize + 1] = rect.size[1];
+    f[F.zNear] = 0.05;
+    f[F.zFar] = this.setup.zFar;
+    f[F.reflDistort] = s.reflection.distortion;
+    f[F.wallTone] = this.setup.kind === "gallery" ? 1 : 0;
+    f[F.paintFrontZ] = rect.frontZ;
+    f[F.emissive] = r.emissive;
+    const ssao = s.ssao;
+    const ssaoOn = !isRefl && !!ssao?.enabled && r.wireframe !== "only";
+    f[F.ssaoMode] = ssaoOn ? (ssao.debugView ? 2 : 1) : 0;
+    f[F.aoDirect] = ssao?.directInfluence ?? 0;
+    f[F.depthBounds] = !isRefl && this.prepassActive() ? 1 : 0;
+    f[F.aoScale] = this.aoW / Math.max(1, this.rtW);
+    this.device.queue.writeBuffer(buffer, 0, f);
+  }
+
+  /** 사전 패스가 필요한가: SSAO 또는 전시실 타일 깊이 범위 컬링 */
+  private prepassActive(): boolean {
+    return this.settings.render.wireframe !== "only" && (!!this.settings.ssao?.enabled || this.setup.kind === "gallery");
+  }
+
+  private writeSsaoParams() {
+    const a = this.settings.ssao;
+    const p = this.ssaoData;
+    p.set(this.proj, 0);
+    p.set(this.math.inverse(this.proj), 16);
+    p[32] = this.aoW;
+    p[33] = this.aoH;
+    p[34] = a.radius;
+    p[35] = a.intensity;
+    p[36] = a.bias;
+    p[37] = a.samples;
+    const blur = a.blurRadius * (this.aoW / Math.max(1, this.rtW)) * 2;
+    p[38] = 0; p[39] = 0; p[40] = 0;
+    this.device.queue.writeBuffer(this.ssaoParams[0], 0, p);
+    p[38] = 1; p[39] = 0; p[40] = blur;
+    this.device.queue.writeBuffer(this.ssaoParams[1], 0, p);
+    p[38] = 0; p[39] = 1; p[40] = blur;
+    this.device.queue.writeBuffer(this.ssaoParams[2], 0, p);
+  }
+
+  private render(time: number) {
+    const cam = this.controller?.camera;
+    if (!cam || !this.pipes) return;
+    this.ensureTargets();
+    this.updateLights();
+    this.ensureShadowMaps();
+    this.ensureBindGroups();
+    const d = this.device;
+    const s = this.settings;
+    const wire = s.render.wireframe;
+    const pipes = this.pipes;
+
+    if (this.instancesDirty) {
+      this.instancesDirty = false;
+      packInstances(this.instances, this.instanceData);
+      d.queue.writeBuffer(this.instanceBuffer, 0, this.instanceData);
+    }
+
+    // 카메라 (wasm SIMD)
+    this.math.view(cam.position, cam.rotation, this.view);
+    this.math.perspective(cam.fovY * DEG, this.aspect, 0.05, this.setup.zFar, this.proj);
+    this.math.mul(this.proj, this.view, this.viewProj);
+    this.writeFrame(this.frameMain, this.view, this.viewProj, cam.position, false, time);
+
+    // 반사 카메라: 바닥(y = FLOOR_Y)에 대한 거울 행렬 M 을 뷰 앞에 곱한다
+    const reflOn = s.reflection.enabled && s.reflection.strength > 0 && wire !== "only";
+    if (reflOn) {
+      const mirror = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * FLOOR_Y, 0, 1]);
+      const rv = this.math.mul(this.view, mirror);
+      const rvp = this.math.mul(this.proj, rv);
+      const rp: float3 = [cam.position[0], 2 * FLOOR_Y - cam.position[1], cam.position[2]];
+      this.writeFrame(this.frameRefl, rv, rvp, rp, true, time);
+    }
+    const rawOut = !!s.ssao?.enabled && s.ssao.debugView && wire !== "only";
+    d.queue.writeBuffer(this.postBuffer, 0, new Float32Array([s.render.exposure, s.render.vignette, rawOut ? 1 : 0, 0]));
+
+    const enc = d.createCommandEncoder();
+
+    // 1) 섀도우
+    if (this.shadowDirty) {
+      this.shadowDirty = false;
+      const shadowed = this.gpuLights.filter((l) => l.shadowLayer >= 0);
+      const data = new Float32Array((SHADOW_SLOT / 4) * Math.max(1, shadowed.length));
+      shadowed.forEach((l) => {
+        data.set(l.viewProj, (l.shadowLayer * SHADOW_SLOT) / 4);
+        data[(l.shadowLayer * SHADOW_SLOT) / 4 + 16] = this.reveal;
+      });
+      d.queue.writeBuffer(this.shadowViewBuffer, 0, data);
+      for (const l of shadowed) {
+        const pass = enc.beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: {
+            view: this.shadowTex!.createView({ dimension: "2d", baseArrayLayer: l.shadowLayer, arrayLayerCount: 1 }),
+            depthClearValue: 1,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+          },
+        });
+        pass.setPipeline(this.shadowPipeline);
+        pass.setBindGroup(0, this.shadowBG, [l.shadowLayer * SHADOW_SLOT]);
+        pass.setVertexBuffer(0, this.canvasVB);
+        pass.setIndexBuffer(this.canvasIB, "uint32");
+        for (const r of this.shadowRanges) {
+          if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
+          pass.drawIndexed(r.indexCount, 1, r.firstIndex, r.baseVertex, r.instance);
+        }
+        pass.end();
+      }
+    }
+
+    // 1.5) 깊이·노멀 사전 패스 → SSAO
+    if (this.prepassActive()) {
+      const pass = enc.beginRenderPass({
+        label: "prepass",
+        colorAttachments: [{ view: this.prepassTex!.createView(), clearValue: { r: 0, g: 0, b: -1, a: 1e4 }, loadOp: "clear", storeOp: "store" }],
+        depthStencilAttachment: { view: this.prepassDepth!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+      });
+      pass.setBindGroup(0, this.bgMain!);
+      this.drawScene(pass, pipes.preStatic, pipes.preCanvas, pipes.preHero);
+      pass.end();
+      if (s.ssao?.enabled) {
+        this.writeSsaoParams();
+        const cp = enc.beginComputePass({ label: "ssao" });
+        const wg: [number, number] = [Math.ceil(this.aoW / 8), Math.ceil(this.aoH / 8)];
+        cp.setPipeline(this.ssaoPipeline);
+        cp.setBindGroup(0, this.ssaoBGs![0]);
+        cp.dispatchWorkgroups(...wg);
+        cp.setPipeline(this.ssaoBlurPipeline);
+        cp.setBindGroup(0, this.ssaoBGs![1]);
+        cp.dispatchWorkgroups(...wg);
+        cp.setBindGroup(0, this.ssaoBGs![2]);
+        cp.dispatchWorkgroups(...wg);
+        cp.end();
+      }
+    }
+
+    // 2) Forward+ 타일 컬링
+    {
+      const pass = enc.beginComputePass({ label: "cull" });
+      pass.setPipeline(this.cullPipeline);
+      pass.setBindGroup(0, this.cullBG!);
+      pass.dispatchWorkgroups(Math.ceil(this.tilesX / 8), Math.ceil(this.tilesY / 8));
+      pass.end();
+    }
+
+    // 3) 반사
+    if (reflOn) {
+      const pass = enc.beginRenderPass({
+        label: "reflection",
+        colorAttachments: [{ view: this.reflTex!.createView(), clearValue: { r: 0, g: 0, b: 0, a: 100 }, loadOp: "clear", storeOp: "store" }],
+        depthStencilAttachment: { view: this.reflDepth!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+      });
+      pass.setBindGroup(0, this.bgRefl!);
+      this.drawScene(pass, pipes.reflStatic, pipes.reflCanvas, pipes.reflHero);
+      pass.end();
+      const radius = Math.max(0, s.reflection.blurRadius * (this.reflW / Math.max(1, this.rtW)) * 2);
+      d.queue.writeBuffer(this.blurParams[0], 0, new Float32Array([1, 0, radius, 0]));
+      d.queue.writeBuffer(this.blurParams[1], 0, new Float32Array([0, 1, radius, 0]));
+      const cp = enc.beginComputePass({ label: "refl blur" });
+      cp.setPipeline(this.blurPipeline);
+      for (const bg of this.blurBGs!) {
+        cp.setBindGroup(0, bg);
+        cp.dispatchWorkgroups(Math.ceil(this.reflW / 8), Math.ceil(this.reflH / 8));
+      }
+      cp.end();
+    }
+
+    // 4) 메인 패스
+    {
+      const msaa = pipes.msaa > 1;
+      const clear = wire === "only" ? { r: 0.012, g: 0.014, b: 0.02, a: 1 } : this.setup.clearColor;
+      const pass = enc.beginRenderPass({
+        label: "main",
+        colorAttachments: [
+          {
+            view: msaa ? this.hdrMsaa!.createView() : this.hdrResolve!.createView(),
+            resolveTarget: msaa ? this.hdrResolve!.createView() : undefined,
+            clearValue: clear,
+            loadOp: "clear",
+            storeOp: msaa ? "discard" : "store",
+          },
+        ],
+        depthStencilAttachment: { view: this.depthTex!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+      });
+      pass.setBindGroup(0, this.bgMain!);
+      if (wire !== "only") this.drawScene(pass, pipes.static, pipes.canvas, pipes.hero);
+      if (wire !== "off") this.drawWire(pass);
+      if (s.render.showGizmos && this.gizmoCount > 0) {
+        pass.setPipeline(pipes.gizmo);
+        pass.setVertexBuffer(0, this.gizmoVB);
+        pass.draw(this.gizmoCount);
+      }
+      pass.end();
+    }
+
+    // 5) 톤매핑
+    const outTex = this.context.getCurrentTexture();
+    {
+      const pass = enc.beginRenderPass({
+        label: "tonemap",
+        colorAttachments: [{ view: outTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      });
+      pass.setPipeline(this.tonemapPipeline);
+      pass.setBindGroup(0, this.tonemapBG!);
+      pass.draw(3);
+      pass.end();
+    }
+
+    // (선택) 프레임 캡처 — 디버그/썸네일용
+    const cap = this.captureResolve;
+    let capBuf: GPUBuffer | undefined;
+    const bpr = Math.ceil((outTex.width * 4) / 256) * 256;
+    if (cap) {
+      this.captureResolve = null;
+      capBuf = d.createBuffer({ size: bpr * outTex.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      enc.copyTextureToBuffer({ texture: outTex }, { buffer: capBuf, bytesPerRow: bpr }, [outTex.width, outTex.height]);
+    }
+    d.queue.submit([enc.finish()]);
+    if (cap && capBuf) {
+      const w = outTex.width;
+      const h = outTex.height;
+      const bgra = outTex.format.startsWith("bgra");
+      capBuf.mapAsync(GPUMapMode.READ).then(async () => {
+        const src = new Uint8Array(capBuf!.getMappedRange());
+        const px = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const s = y * bpr + x * 4;
+            const o = (y * w + x) * 4;
+            px[o] = src[s + (bgra ? 2 : 0)];
+            px[o + 1] = src[s + 1];
+            px[o + 2] = src[s + (bgra ? 0 : 2)];
+            px[o + 3] = 255;
+          }
+        }
+        capBuf!.unmap();
+        capBuf!.destroy();
+        const oc = new OffscreenCanvas(w, h);
+        oc.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
+        cap(await oc.convertToBlob({ type: "image/png" }));
+      });
+    }
+  }
+
+  private captureResolve: ((b: Blob) => void) | null = null;
+
+  /** 다음 프레임을 PNG 로 캡처 */
+  capture(): Promise<Blob> {
+    return new Promise((resolve) => {
+      this.captureResolve = resolve;
+      // 탭이 가려져 루프가 멈춰 있어도 캡처되도록 즉시 그린다
+      this.controller?.update(0);
+      this.render(performance.now() / 1000);
+    });
+  }
+
+  private drawScene(pass: GPURenderPassEncoder, pStatic: GPURenderPipeline, pCanvas: GPURenderPipeline, pHero?: GPURenderPipeline) {
+    pass.setPipeline(pStatic);
+    pass.setVertexBuffer(0, this.roomVB);
+    pass.setIndexBuffer(this.roomIB, "uint32");
+    pass.drawIndexed(this.roomCount);
+
+    pass.setPipeline(pCanvas);
+    pass.setVertexBuffer(0, this.canvasVB);
+    pass.setIndexBuffer(this.canvasIB, "uint32");
+    for (const r of this.drawRanges) {
+      if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
+      pass.drawIndexed(r.indexCount, 1, r.firstIndex, r.baseVertex, r.instance);
+    }
+
+    if (pHero && this.gridVB && this.gridIB) {
+      pass.setPipeline(pHero);
+      pass.setVertexBuffer(0, this.gridVB);
+      pass.setIndexBuffer(this.gridIB, "uint32");
+      pass.drawIndexed(this.gridCount);
+    }
+  }
+
+  private drawWire(pass: GPURenderPassEncoder) {
+    const p = this.pipes!;
+    pass.setPipeline(p.wireStatic);
+    pass.setVertexBuffer(0, this.roomVB);
+    pass.setIndexBuffer(this.roomEB, "uint32");
+    pass.drawIndexed(this.roomEdges);
+
+    pass.setPipeline(p.wireCanvas);
+    pass.setVertexBuffer(0, this.canvasVB);
+    pass.setIndexBuffer(this.canvasEB, "uint32");
+    for (const r of this.drawRanges) {
+      if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
+      pass.drawIndexed(r.edgeCount, 1, r.firstEdge, r.baseVertex, r.instance);
+    }
+    if (p.wireHero && this.wireGridVB && this.wireGridIB) {
+      pass.setPipeline(p.wireHero);
+      pass.setVertexBuffer(0, this.wireGridVB);
+      pass.setIndexBuffer(this.wireGridIB, "uint32");
+      pass.drawIndexed(this.wireGridCount);
+    }
+  }
+}

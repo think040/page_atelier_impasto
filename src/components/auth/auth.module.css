@@ -1,0 +1,42 @@
+.wrap {
+  min-height: calc(100dvh - var(--header-h) - 120px);
+  display: grid;
+  place-items: center;
+  padding: 40px 20px;
+}
+
+.box {
+  width: min(400px, 100%);
+  padding: 36px 28px;
+  display: grid;
+  gap: 12px;
+}
+
+.box h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.desc {
+  color: var(--ink-2);
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.full {
+  width: 100%;
+  border-radius: 10px;
+  height: 48px;
+}
+
+.demo {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  font-size: 12.5px;
+  color: var(--muted);
+}

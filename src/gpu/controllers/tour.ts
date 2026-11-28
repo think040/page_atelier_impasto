@@ -1,0 +1,370 @@
+// 전시실 카메라: 작품 투어(자동 이동) + PC 수동 조작(키보드/마우스, 이동 범위 제한)
+//
+// 작품을 누르면
+//   ① 가는 방향의 복도 끝(좁은 벽)을 바라보도록 회전
+//   ② 복도를 따라 이동
+//   ③ 작품을 바라보도록 회전 — 다음 작품의 가장자리가 화면 끝에 살짝 걸리게 각도를 잡는다
+// 9점을 모두 보면 끝 벽의 3x3 그리드가 나타난다.
+// 위치는 선형 보간, 회전은 wasm SIMD slerp 로 보간한다.
+
+import type { float3, quaternion } from "@/math/types";
+import { DEG, clamp, easeInOutCubic, f3 } from "@/math/types";
+import type { WasmMath } from "@/math/wasm";
+import { ARTWORKS } from "@/scene/artworks";
+import { GALLERY, GALLERY_BOUNDS, gridViewpoint, paintingCenter, paintingSize, startViewpoint } from "@/scene/layout";
+import type { CameraState, Controller, Engine } from "../engine";
+
+interface Pose {
+  pos: float3;
+  rot: quaternion;
+}
+
+interface Segment {
+  from: Pose;
+  to: Pose;
+  duration: number;
+  t: number;
+}
+
+export interface TourState {
+  focus: number | null;
+  moving: boolean;
+  visited: boolean[];
+  revealed: boolean;
+  atGrid: boolean;
+  atHome: boolean;
+}
+
+const N = ARTWORKS.length;
+
+export class TourController implements Controller {
+  camera: CameraState;
+  moveSpeed = 2.2;
+  lookSpeed = 0.18;
+  /** 그리드 작품(9 + i)을 눌렀을 때 */
+  onOpenImage?: (index: number) => void;
+  onState?: (s: TourState) => void;
+
+  private segs: Segment[] = [];
+  private pending: (() => void) | null = null;
+  private keys = new Set<string>();
+  private revealT = 0;
+  private revealing = false;
+  private state: TourState = {
+    focus: null,
+    moving: false,
+    visited: new Array(N).fill(false),
+    revealed: false,
+    atGrid: false,
+    atHome: true,
+  };
+
+  constructor(
+    private math: WasmMath,
+    private engine: Engine,
+    fov: number,
+  ) {
+    const s = startViewpoint();
+    this.camera = { position: s.pos, rotation: this.look(s.pos, s.target), fovY: fov };
+  }
+
+  getState() {
+    return this.state;
+  }
+
+  private emit(patch: Partial<TourState>) {
+    this.state = { ...this.state, ...patch };
+    this.onState?.(this.state);
+  }
+
+  private look(from: float3, to: float3): quaternion {
+    return this.math.lookRotation(f3.sub(to, from), [0, 1, 0]);
+  }
+
+  private aspect(): number {
+    return this.engine.canvasAspect();
+  }
+
+  /**
+   * 작품 i 를 보는 위치/회전. 다음 작품(+z, 화면 왼쪽)의 앞 가장자리가 화면 끝에 살짝 걸리도록 yaw 를 준다.
+   * 화면이 좁으면 현재 작품이 한쪽으로 치우치지 않도록 회전량을 제한한다.
+   */
+  viewFor(i: number): Pose {
+    const c = paintingCenter(i);
+    const [w] = paintingSize(i);
+    const aspect = this.aspect();
+    const portrait = aspect < 1;
+    const D = portrait ? 2.6 : 1.85;
+    const halfH = Math.atan(Math.tan((this.camera.fovY * DEG) / 2) * aspect);
+    const back = portrait ? 0 : 0.3;
+    const pos: float3 = [c[0] - D, GALLERY.eyeY, c[2] - back];
+    let theta = 0;
+    if (i < N - 1) {
+      const n = paintingCenter(i + 1);
+      const [wn] = paintingSize(i + 1);
+      const nearEdge = Math.atan2(n[2] - wn / 2 + 0.12 - pos[2], D);
+      const want = nearEdge - halfH * 0.94;
+      // 현재 작품의 왼쪽(-z) 가장자리가 화면 안에 남도록 제한
+      const farEdge = Math.atan2(c[2] - w / 2 - 0.08 - pos[2], D);
+      const maxTheta = farEdge + halfH * 0.96;
+      // 현재 작품 중심이 화면 가운데에서 반폭의 35% 이상 벗어나지 않게
+      const centerAngle = Math.atan2(c[2] - pos[2], D);
+      const keepCentered = centerAngle + halfH * 0.35;
+      theta = clamp(Math.min(want, maxTheta, keepCentered), 0, 28 * DEG);
+    }
+    const dir: float3 = [Math.cos(theta), (c[1] - GALLERY.eyeY) / D * 0.6, Math.sin(theta)];
+    return { pos, rot: this.math.lookRotation(dir, [0, 1, 0]) };
+  }
+
+  private homePose(): Pose {
+    const s = startViewpoint();
+    return { pos: s.pos, rot: this.look(s.pos, s.target) };
+  }
+
+  private gridPose(): Pose {
+    const g = gridViewpoint();
+    return { pos: g.pos, rot: this.look(g.pos, g.target) };
+  }
+
+  /** 회전 → 이동 → 회전 경로 */
+  private travel(dest: Pose, done: () => void) {
+    const cur: Pose = { pos: [...this.camera.position], rot: [...this.camera.rotation] };
+    const dz = dest.pos[2] - cur.pos[2];
+    this.segs = [];
+    const angle = (a: quaternion, b: quaternion) => {
+      const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+      return 2 * Math.acos(Math.min(1, d));
+    };
+    if (Math.abs(dz) < 0.4 && f3.distance(cur.pos, dest.pos) < 0.6) {
+      this.segs.push({ from: cur, to: dest, duration: 0.6 + angle(cur.rot, dest.rot) * 0.4, t: 0 });
+    } else {
+      const face = this.math.lookRotation([0, 0, Math.sign(dz) || 1], [0, 1, 0]);
+      const mid1: Pose = { pos: cur.pos, rot: face };
+      const mid2: Pose = { pos: dest.pos, rot: face };
+      const a1 = angle(cur.rot, face);
+      if (a1 > 0.02) this.segs.push({ from: cur, to: mid1, duration: 0.35 + a1 * 0.38, t: 0 });
+      this.segs.push({ from: mid1, to: mid2, duration: Math.min(3.6, 0.55 + Math.abs(dz) * 0.3), t: 0 });
+      this.segs.push({ from: mid2, to: dest, duration: 0.45 + angle(face, dest.rot) * 0.4, t: 0 });
+    }
+    this.pending = done;
+    this.emit({ moving: true, focus: null, atGrid: false, atHome: false });
+  }
+
+  goTo(i: number) {
+    if (i < 0 || i >= N) return;
+    this.travel(this.viewFor(i), () => {
+      const visited = this.state.visited.slice();
+      visited[i] = true;
+      this.emit({ focus: i, moving: false, visited });
+      if (visited.every(Boolean) && !this.state.revealed) {
+        this.revealing = true;
+        this.emit({ revealed: true });
+      }
+    });
+  }
+
+  next() {
+    const f = this.state.focus ?? -1;
+    this.goTo(Math.min(N - 1, f + 1));
+  }
+
+  prev() {
+    const f = this.state.focus ?? 1;
+    this.goTo(Math.max(0, f - 1));
+  }
+
+  goHome() {
+    this.travel(this.homePose(), () => this.emit({ moving: false, atHome: true }));
+  }
+
+  goGrid() {
+    this.travel(this.gridPose(), () => this.emit({ moving: false, atGrid: true }));
+  }
+
+  /** 개발/관리자용: 그리드를 즉시 공개 */
+  revealNow() {
+    this.revealing = true;
+    this.emit({ revealed: true, visited: new Array(N).fill(true) });
+  }
+
+  // ── 프레임 갱신 ──
+  update(dt: number): boolean {
+    let changed = false;
+
+    // 수동 조작 (키보드)
+    if (this.keys.size) {
+      const k = this.keys;
+      const run = k.has("shift") ? 2 : 1;
+      const f = this.math.forward(this.camera.rotation);
+      const fwd = f3.normalize([f[0], 0, f[2]]);
+      const right: float3 = [fwd[2], 0, -fwd[0]];
+      let mv: float3 = [0, 0, 0];
+      if (k.has("w") || k.has("arrowup")) mv = f3.add(mv, fwd);
+      if (k.has("s") || k.has("arrowdown")) mv = f3.sub(mv, fwd);
+      if (k.has("d")) mv = f3.add(mv, right);
+      if (k.has("a")) mv = f3.sub(mv, right);
+      if (k.has("e")) mv = f3.add(mv, [0, 1, 0]);
+      if (k.has("q")) mv = f3.sub(mv, [0, 1, 0]);
+      let yawDelta = 0;
+      if (k.has("arrowleft")) yawDelta -= 70 * dt;
+      if (k.has("arrowright")) yawDelta += 70 * dt;
+      if (f3.length(mv) > 0 || yawDelta) {
+        this.interrupt();
+        if (f3.length(mv) > 0) this.moveBy(f3.scale(f3.normalize(mv), this.moveSpeed * run * dt));
+        if (yawDelta) this.rotateBy(yawDelta, 0);
+        changed = true;
+      }
+    }
+
+    // 자동 이동
+    if (this.segs.length) {
+      const s = this.segs[0];
+      s.t = Math.min(1, s.t + dt / s.duration);
+      const e = easeInOutCubic(s.t);
+      this.camera.position = f3.lerp(s.from.pos, s.to.pos, e);
+      this.camera.rotation = this.math.slerp(s.from.rot, s.to.rot, e);
+      if (s.t >= 1) {
+        this.segs.shift();
+        if (!this.segs.length && this.pending) {
+          const p = this.pending;
+          this.pending = null;
+          p();
+        }
+      }
+      changed = true;
+    }
+
+    // 3x3 그리드 공개
+    if (this.revealing) {
+      this.revealT = Math.min(1, this.revealT + dt / 2.4);
+      this.engine.setReveal(easeInOutCubic(this.revealT));
+      if (this.revealT >= 1) this.revealing = false;
+      changed = true;
+    }
+    return changed;
+  }
+
+  private interrupt() {
+    if (this.segs.length || this.state.focus !== null || this.state.atHome || this.state.atGrid) {
+      this.segs = [];
+      this.pending = null;
+      this.emit({ moving: false, focus: null, atHome: false, atGrid: false });
+    }
+  }
+
+  private moveBy(d: float3) {
+    this.camera.position = f3.clamp(f3.add(this.camera.position, d), GALLERY_BOUNDS.min, GALLERY_BOUNDS.max);
+  }
+
+  private rotateBy(dYaw: number, dPitch: number) {
+    const f = this.math.forward(this.camera.rotation);
+    const yaw = Math.atan2(f[0], f[2]) / DEG + dYaw;
+    const pitch = clamp(Math.asin(clamp(-f[1], -1, 1)) / DEG + dPitch, -35, 35);
+    this.camera.rotation = this.math.eulerZXY(pitch * DEG, yaw * DEG, 0);
+  }
+
+  // ── 입력 ──
+  attach(el: HTMLElement): () => void {
+    let down: { id: number; x: number; y: number; t: number; type: string } | null = null;
+    let dragged = false;
+    let last = { x: 0, y: 0 };
+
+    const ndc = (e: PointerEvent): [number, number] => {
+      const r = el.getBoundingClientRect();
+      return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2];
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (down) return;
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
+      last = { x: e.clientX, y: e.clientY };
+      dragged = false;
+      el.setPointerCapture(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!down) {
+        // 호버: 커서 모양
+        if (e.pointerType === "mouse") {
+          const [x, y] = ndc(e);
+          const hit = this.engine.pick(x, y);
+          el.style.cursor = hit !== null ? "pointer" : "grab";
+          this.engine.setHighlight(hit ?? -1);
+        }
+        return;
+      }
+      if (e.pointerId !== down.id) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) dragged = true;
+      if (dragged && down.type === "mouse") {
+        this.interrupt();
+        this.rotateBy((e.clientX - last.x) * this.lookSpeed, (e.clientY - last.y) * this.lookSpeed);
+        el.style.cursor = "grabbing";
+        this.engine.requestRender();
+      }
+      last = { x: e.clientX, y: e.clientY };
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!down || e.pointerId !== down.id) return;
+      const d = down;
+      down = null;
+      if (!dragged) {
+        const [x, y] = ndc(e);
+        const hit = this.engine.pick(x, y);
+        if (hit !== null) {
+          if (hit >= N) this.onOpenImage?.(hit - N);
+          else if (hit === this.state.focus) this.onOpenImage?.(hit);
+          else this.goTo(hit);
+        }
+      } else if (d.type !== "mouse") {
+        // 터치 스와이프: 왼쪽 → 다음, 오른쪽 → 이전
+        const dx = e.clientX - d.x;
+        const dt = performance.now() - d.t;
+        if (Math.abs(dx) > 50 && dt < 700) {
+          if (dx < 0) this.next();
+          else this.prev();
+        }
+      }
+      el.style.cursor = "grab";
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      this.interrupt();
+      const f = this.math.forward(this.camera.rotation);
+      this.moveBy(f3.scale(f3.normalize([f[0], 0, f[2]]), -e.deltaY * 0.0025));
+      this.engine.requestRender();
+    };
+    const isTyping = () => {
+      const a = document.activeElement;
+      return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping()) return;
+      const k = e.key.toLowerCase();
+      if (["w", "a", "s", "d", "q", "e", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+        if (k.startsWith("arrow")) e.preventDefault();
+        this.keys.add(k);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
+    const onBlur = () => this.keys.clear();
+
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    el.style.cursor = "grab";
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }
+}

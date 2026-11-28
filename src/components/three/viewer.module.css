@@ -1,0 +1,192 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 72px 16px 24px;
+  background: rgb(12 11 10 / 55%);
+  backdrop-filter: blur(3px);
+  animation: fade 0.25s ease;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+}
+
+.post {
+  width: min(470px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  background: #fff;
+  color: #111;
+  border-radius: 12px;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 45%);
+  animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d49a62, #9a5a2c 55%, #5c3216);
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 3.5px #c79363;
+}
+
+.who {
+  display: grid;
+  line-height: 1.25;
+  font-size: 13px;
+}
+
+.who span {
+  font-size: 11.5px;
+  color: #666;
+}
+
+.close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  width: 32px;
+  height: 32px;
+  color: #333;
+}
+
+.media {
+  background: #efefef;
+  width: 100%;
+  max-height: 62vh;
+  display: flex;
+  justify-content: center;
+}
+
+.media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px 0;
+}
+
+.actions button {
+  border: none;
+  background: transparent;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.actions svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #111;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: transform 0.15s;
+}
+
+.actions button:active svg {
+  transform: scale(0.85);
+}
+
+.actions .liked {
+  fill: #ed4956;
+  stroke: #ed4956;
+}
+
+.actions .saved {
+  fill: #111;
+}
+
+.save {
+  margin-left: auto;
+}
+
+.body {
+  padding: 0 14px 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.likes {
+  font-weight: 600;
+}
+
+.meta {
+  color: #666;
+  font-size: 12.5px;
+}
+
+.tags {
+  color: #00376b;
+  font-size: 13px;
+}
+
+.counter {
+  color: #999;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 4px;
+}
+
+.nav {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: rgb(255 255 255 / 85%);
+  color: #111;
+  font-size: 24px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+@media (max-width: 640px) {
+  .nav {
+    position: fixed;
+    bottom: 22px;
+    z-index: 2;
+  }
+
+  .navPrev {
+    left: 22px;
+  }
+
+  .navNext {
+    right: 22px;
+  }
+}
