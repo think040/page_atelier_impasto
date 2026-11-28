@@ -133,7 +133,7 @@ scripts/                   build-wasm, test-math, make-placeholder-art(npm run a
 - 설정 버전이 4로 올라가 이전에 관리자에서 저장한 조명값은 초기화됨
 - 히어로 카메라는 이제 벽을 통과할 수 있음 (<참고1>과 동일 — 사용자 결정)
 - 실제 기기 fps·모바일 화면은 아직 사용자 확인 전
-- GitHub: `think040/page_atelier_impasto` 의 **`feat/phase1-client`** 브랜치에 푸시됨 (main 에는 아직 홍보 원고만 있음 → PR 로 병합 필요)
+- GitHub: `think040/page_atelier_impasto` 의 **`main`** 에 병합 완료 (작업 브랜치 `feat/phase1-client` 는 삭제됨)
 
 ---
 
