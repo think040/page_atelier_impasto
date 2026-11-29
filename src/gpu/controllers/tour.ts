@@ -5,9 +5,11 @@
 //   ② 복도를 따라 이동
 //   ③ 작품을 바라보도록 회전 — 다음 작품의 가장자리가 화면 끝에 살짝 걸리게 각도를 잡는다
 // 9점을 모두 보면 끝 벽의 3x3 그리드가 나타난다.
-// 위치는 선형 보간, 회전은 wasm SIMD slerp 로 보간한다.
+// 보간은 듀얼 쿼터니언 ScLERP(<참고_dq> scLerp, wasm SIMD)로 위치·회전을 함께 한다.
+//  - 가까운 이동(이전/다음 작품 등)은 ScLERP 한 번 — 벽을 바라본 채 옆으로 미끄러지며 방향을 트는 하나의 곡선
+//  - 멀거나 경로가 복도를 벗어나면 ①②③ 복도 경로 (각 구간도 ScLERP. 제자리 회전·직선 이동이라 slerp·lerp 와 같은 결과)
 
-import type { float3, quaternion } from "@/math/types";
+import type { dualquaternion, float3, quaternion } from "@/math/types";
 import { DEG, clamp, easeInOutCubic, f3 } from "@/math/types";
 import type { WasmMath } from "@/math/wasm";
 import { ARTWORK_COUNT } from "@/scene/artworks";
@@ -22,8 +24,24 @@ interface Pose {
 interface Segment {
   from: Pose;
   to: Pose;
+  /** from / to 의 듀얼 쿼터니언 (구간 시작 시 한 번 만든다) */
+  a: dualquaternion;
+  b: dualquaternion;
   duration: number;
   t: number;
+}
+
+/** ScLERP 한 번으로 갈 수 있는 최대 거리(m)·회전(rad) */
+const DIRECT_MAX_DIST = 4;
+const DIRECT_MAX_ANGLE = Math.PI / 2;
+/** 경로 검사 샘플 수 · 복도 범위 여유(m) */
+const PATH_SAMPLES = 24;
+const BOUNDS_SLACK = 0.05;
+
+/** 두 회전 사이의 각(rad) */
+function rotAngle(a: quaternion, b: quaternion): number {
+  const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+  return 2 * Math.acos(Math.min(1, d));
 }
 
 /** 시작(처음 위치) 시점 — 관리자 설정 camera.position / yaw / pitch */
@@ -51,6 +69,9 @@ export class TourController implements Controller {
   /** 그리드 작품(9 + i)을 눌렀을 때 */
   onOpenImage?: (index: number) => void;
   onState?: (s: TourState) => void;
+  /** 사용자가 직접(키보드·드래그·휠) 카메라를 움직였을 때 — 자동 투어 이동은 제외 (관리자 미리보기 연동) */
+  onUserMove?: () => void;
+  private userMoved = false;
 
   private segs: Segment[] = [];
   private pending: (() => void) | null = null;
@@ -98,14 +119,10 @@ export class TourController implements Controller {
     this.engine.requestRender();
   }
 
-  /** 현재 카메라 시점 (위치 · yaw · pitch, 도) */
+  /** 현재 카메라 시점 (위치 · yaw · pitch, 도) — 회전은 quat_to_euler_zxy (x = pitch, y = yaw) */
   getPose(): TourStart {
-    const f = this.math.forward(this.camera.rotation);
-    return {
-      position: [...this.camera.position],
-      yaw: Math.atan2(f[0], f[2]) / DEG,
-      pitch: Math.asin(clamp(-f[1], -1, 1)) / DEG,
-    };
+    const e = this.math.toEulerZXY(this.camera.rotation);
+    return { position: [...this.camera.position], yaw: e[1] / DEG, pitch: e[0] / DEG };
   }
 
   getState() {
@@ -167,25 +184,54 @@ export class TourController implements Controller {
   }
 
   /** 회전 → 이동 → 회전 경로 */
+  private seg(from: Pose, to: Pose, duration: number): Segment {
+    return { from, to, a: this.math.dqFromRT(from.rot, from.pos), b: this.math.dqFromRT(to.rot, to.pos), duration, t: 0 };
+  }
+
+  /** 구간 보간 결과 (ScLERP) */
+  private sample(s: Segment, e: number): Pose {
+    const r = this.math.dqToRT(this.math.dqScLerp(s.a, s.b, e));
+    // 시선 방향은 ScLERP 결과 그대로, 회전은 롤(수평 기울어짐) 없이 다시 만든다 — 이동 중 조작해도 화면이 튀지 않게
+    const f = this.math.forward(r.r);
+    return { pos: r.t, rot: this.math.eulerZXY(Math.asin(clamp(-f[1], -1, 1)), Math.atan2(f[0], f[2]), 0) };
+  }
+
+  /** ScLERP 경로가 복도 이동 범위 안에 있고 카메라가 뒤집히지 않는지 */
+  private pathInside(s: Segment): boolean {
+    const { min, max } = GALLERY_BOUNDS;
+    for (let k = 0; k <= PATH_SAMPLES; k++) {
+      const p = this.sample(s, k / PATH_SAMPLES);
+      for (let a = 0; a < 3; a++) {
+        if (p.pos[a] < min[a] - BOUNDS_SLACK || p.pos[a] > max[a] + BOUNDS_SLACK) return false;
+      }
+      if (this.math.rotate(p.rot, [0, 1, 0])[1] < 0.5) return false;
+    }
+    return true;
+  }
+
+  /** 이동 경로: 가까우면 ScLERP 한 번, 아니면 복도 경로 (개발 검증에서도 호출) */
+  planPath(cur: Pose, dest: Pose): Segment[] {
+    const ang = rotAngle(cur.rot, dest.rot);
+    const dist = f3.distance(cur.pos, dest.pos);
+    if (dist <= DIRECT_MAX_DIST && ang <= DIRECT_MAX_ANGLE) {
+      const direct = this.seg(cur, dest, Math.min(2.4, 0.6 + dist * 0.3 + ang * 0.4));
+      if (this.pathInside(direct)) return [direct];
+    }
+    const dz = dest.pos[2] - cur.pos[2];
+    const face = this.math.lookRotation([0, 0, Math.sign(dz) || 1], [0, 1, 0]);
+    const mid1: Pose = { pos: cur.pos, rot: face };
+    const mid2: Pose = { pos: dest.pos, rot: face };
+    const segs: Segment[] = [];
+    const a1 = rotAngle(cur.rot, face);
+    if (a1 > 0.02) segs.push(this.seg(cur, mid1, 0.35 + a1 * 0.38));
+    segs.push(this.seg(mid1, mid2, Math.min(3.6, 0.55 + Math.abs(dz) * 0.3)));
+    segs.push(this.seg(mid2, dest, 0.45 + rotAngle(face, dest.rot) * 0.4));
+    return segs;
+  }
+
   private travel(dest: Pose, done: () => void) {
     const cur: Pose = { pos: [...this.camera.position], rot: [...this.camera.rotation] };
-    const dz = dest.pos[2] - cur.pos[2];
-    this.segs = [];
-    const angle = (a: quaternion, b: quaternion) => {
-      const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
-      return 2 * Math.acos(Math.min(1, d));
-    };
-    if (Math.abs(dz) < 0.4 && f3.distance(cur.pos, dest.pos) < 0.6) {
-      this.segs.push({ from: cur, to: dest, duration: 0.6 + angle(cur.rot, dest.rot) * 0.4, t: 0 });
-    } else {
-      const face = this.math.lookRotation([0, 0, Math.sign(dz) || 1], [0, 1, 0]);
-      const mid1: Pose = { pos: cur.pos, rot: face };
-      const mid2: Pose = { pos: dest.pos, rot: face };
-      const a1 = angle(cur.rot, face);
-      if (a1 > 0.02) this.segs.push({ from: cur, to: mid1, duration: 0.35 + a1 * 0.38, t: 0 });
-      this.segs.push({ from: mid1, to: mid2, duration: Math.min(3.6, 0.55 + Math.abs(dz) * 0.3), t: 0 });
-      this.segs.push({ from: mid2, to: dest, duration: 0.45 + angle(face, dest.rot) * 0.4, t: 0 });
-    }
+    this.segs = this.planPath(cur, dest);
     this.pending = done;
     this.emit({ moving: true, focus: null, atGrid: false, atHome: false });
   }
@@ -253,6 +299,7 @@ export class TourController implements Controller {
         if (f3.length(mv) > 0) this.moveBy(f3.scale(f3.normalize(mv), this.moveSpeed * run * dt));
         if (yawDelta) this.rotateBy(yawDelta, 0);
         changed = true;
+        this.userMoved = true;
       }
     }
 
@@ -260,9 +307,10 @@ export class TourController implements Controller {
     if (this.segs.length) {
       const s = this.segs[0];
       s.t = Math.min(1, s.t + dt / s.duration);
-      const e = easeInOutCubic(s.t);
-      this.camera.position = f3.lerp(s.from.pos, s.to.pos, e);
-      this.camera.rotation = this.math.slerp(s.from.rot, s.to.rot, e);
+      // 끝에서는 목적지 값을 그대로 (보간 반올림 오차가 쌓이지 않게)
+      const p = s.t >= 1 ? s.to : this.sample(s, easeInOutCubic(s.t));
+      this.camera.position = p.pos;
+      this.camera.rotation = p.rot;
       if (s.t >= 1) {
         this.segs.shift();
         if (!this.segs.length && this.pending) {
@@ -280,6 +328,10 @@ export class TourController implements Controller {
       this.engine.setReveal(easeInOutCubic(this.revealT));
       if (this.revealT >= 1) this.revealing = false;
       changed = true;
+    }
+    if (this.userMoved) {
+      this.userMoved = false;
+      this.onUserMove?.();
     }
     return changed;
   }
@@ -337,6 +389,7 @@ export class TourController implements Controller {
       if (dragged && down.type === "mouse") {
         this.interrupt();
         this.rotateBy((e.clientX - last.x) * this.lookSpeed, (e.clientY - last.y) * this.lookSpeed);
+        this.userMoved = true;
         el.style.cursor = "grabbing";
         this.engine.requestRender();
       }
@@ -370,6 +423,7 @@ export class TourController implements Controller {
       this.interrupt();
       const f = this.math.forward(this.camera.rotation);
       this.moveBy(f3.scale(f3.normalize([f[0], 0, f[2]]), -e.deltaY * 0.0025));
+      this.userMoved = true;
       this.engine.requestRender();
     };
     const isTyping = () => {

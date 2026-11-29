@@ -1,0 +1,74 @@
+/* 순서 바꾸기 목록 (관리자 렌더링 Hierarchy · Inspector) */
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.item {
+  position: relative;
+}
+
+.dragging {
+  opacity: 0.45;
+}
+
+/* 놓일 자리 표시 */
+.dropBefore::before,
+.dropAfter::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: #4c9bf0;
+  box-shadow: 0 0 0 1px rgb(76 155 240 / 35%);
+  z-index: 5;
+  pointer-events: none;
+}
+
+.dropBefore::before {
+  top: -1px;
+}
+
+.dropAfter::after {
+  bottom: -1px;
+}
+
+/* ▲▼: 마우스를 올리거나 포커스했을 때 (안쪽 목록 항목 위에서는 바깥 항목 버튼을 숨긴다) */
+.ctl {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 4;
+  display: none;
+  gap: 2px;
+}
+
+.item:hover:not(:has(.item:hover)) > .ctl,
+.item:focus-within:not(:has(.item:focus-within)) > .ctl {
+  display: flex;
+}
+
+.ctl button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #1d1d1d;
+  border-radius: 3px;
+  background: #2b2b2b;
+  color: #c8c8c8;
+  font-size: 8px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ctl button:hover:not(:disabled) {
+  background: #4c9bf0;
+  color: #fff;
+}
+
+.ctl button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}

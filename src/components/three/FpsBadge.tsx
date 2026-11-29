@@ -1,5 +1,5 @@
 "use client";
-// 디버그용 fps 표시 (관리자 조명·렌더 > Render > FPS 표시)
+// 디버그용 fps 표시 (관리자 렌더링 > Render > FPS 표시)
 // 엔진은 변화가 있을 때만 그리므로, 1초 넘게 새 측정값이 없으면 'idle' 로 표시한다.
 
 import { useEffect, useRef, useState } from "react";

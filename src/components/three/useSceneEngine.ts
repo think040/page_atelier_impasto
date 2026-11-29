@@ -129,7 +129,13 @@ export function useSceneEngine<C extends Controller>(
         unsub = () => unsubs.forEach((u) => u());
         eng.requestRender();
         if (process.env.NODE_ENV !== "production") {
-          (window as unknown as { __atelier?: unknown }).__atelier = { engine: eng, controller: made.controller, settingsStore };
+          (window as unknown as { __atelier?: unknown }).__atelier = {
+            engine: eng,
+            controller: made.controller,
+            settingsStore,
+            // WGSL 듀얼 쿼터니언 검증 (await __atelier.dqCheck())
+            dqCheck: (n?: number, kind?: number) => import("@/math/dqGpuCheck").then((m) => m.runDqGpuCheck(math, n, kind)),
+          };
         }
         setEngine(eng);
         setController(made.controller);

@@ -1,6 +1,6 @@
 "use client";
 // 전시 작품 9점 관리: 정보 · 작가의 한마디 · 사진 교체(PNG/JPG → WebP)
-// 실제 크기(긴 변 cm)는 조명·렌더 > 전시실 > Artworks 에서 3D 미리보기를 보며 조정한다.
+// 실제 크기(긴 변 cm)는 렌더링 > 전시실 > Artworks 에서 3D 미리보기를 보며 조정한다.
 // 변경은 바로 저장되고 전시실(관리자 미리보기 포함)에 즉시 반영된다.
 
 import { useState } from "react";
@@ -43,7 +43,7 @@ export default function ArtworkManager() {
       </div>
       <p className={styles.lead}>
         전시실 9점의 정보와 사진을 바꿉니다. 사진은 PNG·JPG 를 올리면 WebP(긴 변 최대 {MAX_IMAGE_PX}px)로 바꿔 저장하고,
-        3D 캔버스는 사진 비율에 맞춰 다시 만들어집니다. 실제 크기는 <strong>조명 · 렌더 › 전시실 › Artworks</strong>에서 3D 미리보기를 보며 스케일(긴 변 cm)로 조정해요.
+        3D 캔버스는 사진 비율에 맞춰 다시 만들어집니다. 실제 크기는 <strong>렌더링 › 전시실 › Artworks</strong>에서 3D 미리보기를 보며 스케일(긴 변 cm)로 조정해요.
         <br />
         변경은 바로 저장되며, 1단계에서는 이 브라우저(IndexedDB)에만 저장됩니다.
       </p>

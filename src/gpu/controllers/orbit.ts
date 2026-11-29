@@ -3,13 +3,16 @@
 //  - 캔버스 포커스 시: 휠 줌, W A S D 이동(수평), Q E 상하, 방향키 회전, Esc 조작 해제
 //  - 터치(3D 조작 켰을 때): 한 손가락 회전, 두 손가락 핀치 줌 + 이동
 //  - 입력은 보간 없이 바로 반영한다
+//  - '기본 시점' 전환(reset(true))만 듀얼 쿼터니언 ScLERP(<참고_dq> scLerp)로 부드럽게 옮긴다.
+//    보간 대상은 카메라 자체가 아니라 오빗 리그(회전 중심 위치 + 시선 회전)이고, 카메라는 매 프레임 스프링 암으로 둔다.
+//    → 회전 중심을 도는 호를 그리며, 카메라 경로가 캔버스·벽을 가로지르지 않는다. 조작하면 그 자리에서 멈춘다.
 //  - 충돌(선택, collider): 회전 중심·카메라에 작은 구 충돌체 → 벽·캔버스에 닿으면 면을 따라 미끄러지고(collide & slide),
 //    회전 중심 → 카메라 사이에 막힌 곳이 있으면 그 앞에서 멈춘다(스프링 암). 튕겨 나가지 않는다.
 // 회전은 wasm 쿼터니언(EulerZXY)으로 계산한다. 좌표계: 왼손, yaw 0 = 벽(+z)을 정면으로 봄.
 // <참고1>은 오른손 좌표계라 yaw 부호가 반대이며, 화면에서 보이는 움직임은 같다.
 
-import type { float3 } from "@/math/types";
-import { DEG, clamp, f3 } from "@/math/types";
+import type { dualquaternion, float3, quaternion } from "@/math/types";
+import { DEG, clamp, easeInOutCubic, f3 } from "@/math/types";
 import type { WasmMath } from "@/math/wasm";
 import type { CameraState, Controller } from "../engine";
 
@@ -47,6 +50,20 @@ export class OrbitController implements Controller {
   private keys = new Set<string>();
   private dirty = true;
   private el: HTMLElement | null = null;
+  /** 사용자가 직접(드래그·휠·키보드·터치) 카메라를 움직였을 때 — 기본 시점 전환은 제외 (관리자 미리보기 연동) */
+  onUserMove?: () => void;
+  private userMoved = false;
+  /** 기본 시점 전환 애니메이션 (ScLERP) */
+  private anim: {
+    a: dualquaternion; // 시작 리그 (회전, 회전 중심)
+    b: dualquaternion; // 기본 시점 리그
+    to: OrbitPose;
+    fromDist: number;
+    t: number;
+    duration: number;
+    target: float3; // 현재 회전 중심 (중단 시 이어받는다)
+    dist: number;
+  } | null = null;
 
   constructor(
     private math: WasmMath,
@@ -71,23 +88,50 @@ export class OrbitController implements Controller {
     return (aspect >= 1 ? f : 2 * Math.atan(Math.tan(f / 2) / aspect)) / DEG;
   }
 
-  private apply() {
-    const q = this.math.eulerZXY(this.pose.pitch * DEG, this.pose.yaw * DEG, 0);
-    this.camera.rotation = q;
-    const fwd = this.math.forward(q);
+  /** 포즈 → 카메라 위치·회전 */
+  private cameraFor(pose: OrbitPose): { pos: float3; rot: quaternion } {
+    const rot = this.math.eulerZXY(pose.pitch * DEG, pose.yaw * DEG, 0);
+    const fwd = this.math.forward(rot);
     // 스프링 암: 회전 중심 → 카메라 방향으로 막히는 곳이 있으면 그 앞까지만
-    const arm = this.armLength(fwd);
-    const pos = f3.sub(this.pose.target, f3.scale(fwd, arm));
-    this.camera.position = this.collider ? this.collider.resolve(pos) : pos;
+    const arm = this.armLength(fwd, pose);
+    const pos = f3.sub(pose.target, f3.scale(fwd, arm));
+    return { pos: this.collider ? this.collider.resolve(pos) : pos, rot };
+  }
+
+  private apply() {
+    const c = this.cameraFor(this.pose);
+    this.camera.rotation = c.rot;
+    this.camera.position = c.pos;
     this.camera.fovY = this.effectiveFov();
   }
 
-  private armLength(fwd: float3): number {
-    if (!this.collider) return this.pose.distance;
-    return this.collider.cast(this.pose.target, f3.scale(fwd, -1), this.pose.distance);
+  private armLength(fwd: float3, pose: OrbitPose = this.pose): number {
+    if (!this.collider) return pose.distance;
+    return this.collider.cast(pose.target, f3.scale(fwd, -1), pose.distance);
+  }
+
+  /**
+   * 전환 도중 조작이 들어오면 지금 보이는 화면에서 이어서 조작하도록 포즈를 되돌려 맞추고 전환을 멈춘다.
+   * (yaw·pitch 는 현재 시선에서, 거리는 전환 진행률로 보간, 회전 중심은 시선 방향으로 그 거리만큼 앞)
+   */
+  private stopAnim() {
+    const a = this.anim;
+    if (!a) return;
+    this.anim = null;
+    const f = this.math.forward(this.camera.rotation);
+    const L = this.limits;
+    const dist = a.dist;
+    this.pose = {
+      target: [...a.target],
+      yaw: clamp(Math.atan2(f[0], f[2]) / DEG, L.yaw[0], L.yaw[1]),
+      pitch: clamp(Math.asin(clamp(-f[1], -1, 1)) / DEG, L.pitch[0], L.pitch[1]),
+      distance: clamp(dist, L.distance[0], L.distance[1]),
+    };
+    this.dirty = true;
   }
 
   private patch(p: Partial<OrbitPose>) {
+    this.stopAnim();
     const L = this.limits;
     if (p.target) this.pose.target = this.collider ? this.collider.resolve(p.target) : [...p.target];
     if (p.yaw !== undefined) this.pose.yaw = clamp(p.yaw, L.yaw[0], L.yaw[1]);
@@ -103,7 +147,35 @@ export class OrbitController implements Controller {
 
   /** 키보드 연속 입력 처리 (매 프레임) */
   update(dt: number): boolean {
+    if (this.anim && !this.keys.size) {
+      const a = this.anim;
+      a.t = Math.min(1, a.t + dt / a.duration);
+      if (a.t >= 1) {
+        // 끝: 기본 시점 포즈로 확정 (이후 조작은 여기서 이어진다)
+        this.anim = null;
+        this.pose = { ...a.to, target: [...a.to.target] };
+        this.apply();
+        return true;
+      }
+      const e = easeInOutCubic(a.t);
+      const r = this.math.dqToRT(this.math.dqScLerp(a.a, a.b, e));
+      a.target = this.collider ? this.collider.resolve(r.t) : r.t;
+      a.dist = a.fromDist + (a.to.distance - a.fromDist) * e;
+      // 시선 방향은 ScLERP 결과를 쓰고, 회전은 롤(수평 기울어짐) 없이 다시 만든다
+      //  (slerp 는 두 수평 시점 사이에서도 약간의 롤을 만들어 중단 시 화면이 2~3° 튄다)
+      const f = this.math.forward(r.r);
+      const rot = this.math.eulerZXY(Math.asin(clamp(-f[1], -1, 1)), Math.atan2(f[0], f[2]), 0);
+      const fwd = this.math.forward(rot);
+      const arm = this.armLength(fwd, { target: a.target, yaw: 0, pitch: 0, distance: a.dist });
+      const pos = f3.sub(a.target, f3.scale(fwd, arm));
+      this.camera.position = this.collider ? this.collider.resolve(pos) : pos;
+      this.camera.rotation = rot;
+      this.camera.fovY = this.effectiveFov();
+      this.dirty = false;
+      return true;
+    }
     if (this.keys.size) {
+      this.stopAnim();
       const k = (code: string) => (this.keys.has(code) ? 1 : 0);
       const c = this.pose;
       const speed = Math.max(c.distance, 0.3) * 0.8 * dt;
@@ -120,6 +192,7 @@ export class OrbitController implements Controller {
         yaw: c.yaw - (k("ArrowLeft") - k("ArrowRight")) * rot,
         pitch: c.pitch + (k("ArrowUp") - k("ArrowDown")) * rot,
       });
+      this.userMoved = true;
       // 회전 중심이 벽·캔버스에 막혀 못 간 전진량(W)은 시선 방향으로 다가가는 데 쓴다 → 멈추지 않고 표면 가까이까지 접근
       if (this.collider && mf > 0) {
         const blocked = f3.dot(f3.sub(want, this.pose.target), flatFwd);
@@ -129,6 +202,10 @@ export class OrbitController implements Controller {
     const changed = this.dirty;
     this.dirty = false;
     if (changed) this.apply();
+    if (this.userMoved) {
+      this.userMoved = false;
+      this.onUserMove?.();
+    }
     return changed;
   }
 
@@ -161,6 +238,7 @@ export class OrbitController implements Controller {
         if (e.pointerType === "touch" && !opts.allowTouch()) return;
         el.focus({ preventScroll: true });
         el.setPointerCapture(e.pointerId);
+        this.stopAnim();
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.mode = e.button === 1 || e.button === 2 || e.shiftKey ? "pan" : "rotate";
         if (this.pointers.size === 2) this.pinch = this.pinchState();
@@ -172,6 +250,7 @@ export class OrbitController implements Controller {
       (e) => {
         const prev = this.pointers.get(e.pointerId);
         if (!prev) return;
+        this.userMoved = true;
         const dx = e.clientX - prev.x;
         const dy = e.clientY - prev.y;
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -203,6 +282,8 @@ export class OrbitController implements Controller {
         // 페이지 스크롤을 막지 않도록, 캔버스가 포커스된 경우에만 줌
         if (!this.enabled || document.activeElement !== el) return;
         e.preventDefault();
+        this.stopAnim();
+        this.userMoved = true;
         this.zoom(this.pose.distance * Math.exp(e.deltaY * 0.0012));
       },
       { signal: abort.signal, passive: false },
@@ -247,8 +328,34 @@ export class OrbitController implements Controller {
     this.patch(p);
   }
 
-  reset() {
-    this.patch({ ...this.home });
+  /** 기본 시점으로. animate 면 ScLERP 로 부드럽게 (거리·회전량에 따라 0.8~1.4초) */
+  reset(animate = false) {
+    if (!animate) {
+      this.patch({ ...this.home });
+      return;
+    }
+    this.stopAnim();
+    const to: OrbitPose = { ...this.home, target: [...this.home.target] };
+    const dest = this.cameraFor(to);
+    const fromRot = [...this.camera.rotation] as quaternion;
+    const d = Math.abs(fromRot[0] * dest.rot[0] + fromRot[1] * dest.rot[1] + fromRot[2] * dest.rot[2] + fromRot[3] * dest.rot[3]);
+    const angle = 2 * Math.acos(Math.min(1, d));
+    const dist = f3.distance(this.camera.position, dest.pos);
+    if (dist < 1e-3 && angle < 1e-3) {
+      this.patch(to);
+      return;
+    }
+    const fromDist = this.getPose().distance;
+    this.anim = {
+      a: this.math.dqFromRT(fromRot, this.pose.target),
+      b: this.math.dqFromRT(dest.rot, to.target),
+      to,
+      fromDist,
+      t: 0,
+      duration: Math.min(1.4, 0.8 + dist * 0.15 + angle * 0.25),
+      target: [...this.pose.target],
+      dist: fromDist,
+    };
   }
 
   /** 기본 시점 변경 (관리자 설정). jump 면 바로 그 시점으로 옮긴다 */

@@ -14,7 +14,7 @@ import styles from "./admin.module.css";
 type Tab = "scene" | "artworks" | "courses" | "kits" | "works" | "orders";
 
 const TABS: [Tab, string][] = [
-  ["scene", "조명 · 렌더"],
+  ["scene", "렌더링"],
   ["artworks", "전시 작품"],
   ["courses", "클래스"],
   ["kits", "DIY 키트"],

@@ -96,7 +96,7 @@ export default function HeroView() {
             <button className={`${styles.chip} ${styles.touchOnly} ${touch3d ? styles.chipOn : ""}`} onClick={() => setTouch3d((v) => !v)} aria-pressed={touch3d}>
               {touch3d ? "3D 조작 켜짐" : "3D 조작"}
             </button>
-            <button className={styles.chip} onClick={() => h.controller?.reset()}>
+            <button className={styles.chip} onClick={() => h.controller?.reset(true)}>
               기본 시점
             </button>
             {!panelOpen && (

@@ -11,7 +11,9 @@
 ;;   float3 = 12B(읽기 시 16B 를 로드하므로 뒤에 4B 여유 필요), float4 / quaternion = 16B,
 ;;   float4x4 = 64B. out 은 입력과 같은 주소여도 안전하다(입력을 먼저 레지스터에 읽는다).
 ;;
-;;  초월함수(sin/cos/acos/tan)는 wasm 에 명령이 없으므로 JS Math 를 import 한다.
+;;  내부 스크래치: 3072~3135 (dq_sclerp 가 사용) — JS 쪽 인자 슬롯과 겹치지 않게 둔다.
+;;
+;;  초월함수(sin/cos/acos/tan/atan2)는 wasm 에 명령이 없으므로 JS Math 를 import 한다.
 ;;  빌드: node scripts/build-wasm.mjs  (wabt wat2wasm, SIMD 활성)
 ;; ─────────────────────────────────────────────────────────────────────────────
 (module
@@ -19,6 +21,7 @@
   (import "env" "cos" (func $cos (param f32) (result f32)))
   (import "env" "acos" (func $acos (param f32) (result f32)))
   (import "env" "tan" (func $tan (param f32) (result f32)))
+  (import "env" "atan2" (func $atan2 (param f32) (param f32) (result f32)))
 
   ;; 64 페이지(4MB) 시작, 최대 1024 페이지(64MB). JS 쪽에서 grow 한다.
   (memory (export "memory") 64 1024)
@@ -554,6 +557,42 @@
       (call $cos (f32.mul (local.get $z) (f32.const 0.5)))))
     (v128.store (local.get $out) (call $qmulv (local.get $qy) (call $qmulv (local.get $qx) (local.get $qz)))))
 
+  ;; quat_euler_zxy 의 역: 쿼터니언 → Unity EulerZXY 각 (x, y, z) 라디안. out = float3
+  ;;   R = Ry·Rx·Rz 에서  x = asin(-m12),  y = atan2(m02, m22),  z = atan2(m10, m11)
+  ;;   x 가 ±90° 근처(짐벌 락)면 z = 0 으로 두고 y = atan2(-m20, m00)
+  (func (export "quat_to_euler_zxy") (param $out i32) (param $q i32)
+    (local $v v128) (local $x f32) (local $y f32) (local $z f32) (local $w f32) (local $sx f32) (local $cx f32)
+    (local $ex f32) (local $ey f32) (local $ez f32)
+    (local.set $v (v128.load (local.get $q)))
+    (local.set $x (f32x4.extract_lane 0 (local.get $v)))
+    (local.set $y (f32x4.extract_lane 1 (local.get $v)))
+    (local.set $z (f32x4.extract_lane 2 (local.get $v)))
+    (local.set $w (f32x4.extract_lane 3 (local.get $v)))
+    ;; sx = -m12 = 2(wx - yz)
+    (local.set $sx (f32.min (f32.const 1) (f32.max (f32.const -1)
+      (f32.mul (f32.const 2) (f32.sub (f32.mul (local.get $w) (local.get $x)) (f32.mul (local.get $y) (local.get $z)))))))
+    (local.set $cx (f32.sqrt (f32.max (f32.const 0) (f32.sub (f32.const 1) (f32.mul (local.get $sx) (local.get $sx))))))
+    (local.set $ex (call $atan2 (local.get $sx) (local.get $cx)))
+    (if (f32.lt (f32.abs (local.get $sx)) (f32.const 0.99999))
+      (then
+        ;; y = atan2(2(xz + wy), 1 - 2(xx + yy))
+        (local.set $ey (call $atan2
+          (f32.mul (f32.const 2) (f32.add (f32.mul (local.get $x) (local.get $z)) (f32.mul (local.get $w) (local.get $y))))
+          (f32.sub (f32.const 1) (f32.mul (f32.const 2) (f32.add (f32.mul (local.get $x) (local.get $x)) (f32.mul (local.get $y) (local.get $y)))))))
+        ;; z = atan2(2(xy + wz), 1 - 2(xx + zz))
+        (local.set $ez (call $atan2
+          (f32.mul (f32.const 2) (f32.add (f32.mul (local.get $x) (local.get $y)) (f32.mul (local.get $w) (local.get $z))))
+          (f32.sub (f32.const 1) (f32.mul (f32.const 2) (f32.add (f32.mul (local.get $x) (local.get $x)) (f32.mul (local.get $z) (local.get $z))))))))
+      (else
+        ;; y = atan2(-m20, m00) = atan2(2(wy - xz), 1 - 2(yy + zz))
+        (local.set $ey (call $atan2
+          (f32.mul (f32.const 2) (f32.sub (f32.mul (local.get $w) (local.get $y)) (f32.mul (local.get $x) (local.get $z))))
+          (f32.sub (f32.const 1) (f32.mul (f32.const 2) (f32.add (f32.mul (local.get $y) (local.get $y)) (f32.mul (local.get $z) (local.get $z)))))))
+        (local.set $ez (f32.const 0))))
+    (f32.store (local.get $out) (local.get $ex))
+    (f32.store offset=4 (local.get $out) (local.get $ey))
+    (f32.store offset=8 (local.get $out) (local.get $ez)))
+
   ;; 축-각 회전 (axis 는 정규화되어 있어야 함)
   (func (export "quat_axis_angle") (param $out i32) (param $axis i32) (param $angle f32)
     (v128.store (local.get $out)
@@ -565,10 +604,8 @@
     (v128.store (local.get $out) (call $lookRotv (call $load3 (local.get $forward)) (call $load3 (local.get $up)))))
 
   ;; 구면 선형 보간 (최단 경로). 각이 매우 작으면 nlerp
-  (func (export "quat_slerp") (param $out i32) (param $a i32) (param $b i32) (param $t f32)
-    (local $qa v128) (local $qb v128) (local $d f32) (local $th f32) (local $s f32) (local $wa f32) (local $wb f32) (local $r v128)
-    (local.set $qa (v128.load (local.get $a)))
-    (local.set $qb (v128.load (local.get $b)))
+  (func $slerpv (param $qa v128) (param $qb v128) (param $t f32) (result v128)
+    (local $d f32) (local $th f32) (local $s f32) (local $wa f32) (local $wb f32) (local $r v128)
     (local.set $d (call $dot4v (local.get $qa) (local.get $qb)))
     (if (f32.lt (local.get $d) (f32.const 0))
       (then
@@ -586,6 +623,271 @@
         (local.set $r (f32x4.add
           (f32x4.mul (local.get $qa) (f32x4.splat (local.get $wa)))
           (f32x4.mul (local.get $qb) (f32x4.splat (local.get $wb)))))))
+    (f32x4.div (local.get $r) (f32x4.splat (f32.sqrt (call $dot4v (local.get $r) (local.get $r))))))
+
+  (func (export "quat_slerp") (param $out i32) (param $a i32) (param $b i32) (param $t f32)
     (v128.store (local.get $out)
-      (f32x4.div (local.get $r) (f32x4.splat (f32.sqrt (call $dot4v (local.get $r) (local.get $r)))))))
+      (call $slerpv (v128.load (local.get $a)) (v128.load (local.get $b)) (local.get $t))))
+
+  ;; <참고_dq> Quaternion::conjugate
+  (func $qconjv (param $q v128) (result v128)
+    (f32x4.mul (local.get $q) (v128.const f32x4 -1 -1 -1 1)))
+
+  (func (export "quat_conjugate") (param $out i32) (param $q i32)
+    (v128.store (local.get $out) (call $qconjv (v128.load (local.get $q)))))
+
+  ;; <참고_dq> Quaternion::toMat — 회전 행렬 3열 (열우선, 열마다 16B: float3x3 의 WGSL/std140 배치와 같다)
+  ;;   HLSL 의 toMat 은 행 벡터(v·M) 규약이라 그 '행'이 여기의 '열'이다. 메모리 값은 같다.
+  (func (export "quat_to_mat3") (param $out i32) (param $q i32)
+    (call $quatToCols (local.get $out) (v128.load (local.get $q))))
+
+  ;; <참고_dq> Quaternion::fromMat — 회전 행렬(3열, 16B 간격) → 쿼터니언
+  (func (export "quat_from_mat3") (param $out i32) (param $m i32)
+    (v128.store (local.get $out)
+      (call $quatFromBasis
+        (call $load3 (local.get $m))
+        (call $load3 (i32.add (local.get $m) (i32.const 16)))
+        (call $load3 (i32.add (local.get $m) (i32.const 32))))))
+
+  ;; ── dual quaternion ──────────────────────────────────────────────────────
+  ;; <참고_dq> UtilityCS.hlsl 의 DualQuaternion 포팅.  q = real + ε·dual
+  ;;   메모리: real(16B) + dual(16B) = 32B
+  ;;   강체 변환 x ↦ R(real)·x + t,  dual = ½ (t,0) ⊗ real,  t = 2 (dual ⊗ real*).xyz
+  ;;   곱셈은 프로젝트 규약 dq_mul(a, b) = a∘b (b 를 먼저 적용) — HLSL DualQuaternion::mul(b, a) 와 같은 결과
+  ;;   ⊗ 는 $qmulv (해밀턴 곱, quat_mul 과 같은 규약)
+
+  (func $storeDq (param $out i32) (param $r v128) (param $d v128)
+    (v128.store (local.get $out) (local.get $r))
+    (v128.store offset=16 (local.get $out) (local.get $d)))
+
+  ;; 회전 r · 이동 t → dual
+  (func $dqDualv (param $r v128) (param $t v128) (result v128)
+    (f32x4.mul
+      (call $qmulv (f32x4.replace_lane 3 (local.get $t) (f32.const 0)) (local.get $r))
+      (f32x4.splat (f32.const 0.5))))
+
+  ;; (real, dual) → 이동 t (w = 0)
+  (func $dqTransv (param $r v128) (param $d v128) (result v128)
+    (f32x4.replace_lane 3
+      (f32x4.mul (call $qmulv (local.get $d) (call $qconjv (local.get $r))) (f32x4.splat (f32.const 2)))
+      (f32.const 0)))
+
+  ;; (real, dual) 로 점 v 변환
+  (func $dqPointv (param $r v128) (param $d v128) (param $v v128) (result v128)
+    (f32x4.add (call $qrotv (local.get $r) (local.get $v)) (call $dqTransv (local.get $r) (local.get $d))))
+
+  ;; <참고_dq> fromRigidParam(float4 r, float3 t)
+  (func (export "dq_from_rt") (param $out i32) (param $r i32) (param $t i32)
+    (local $q v128)
+    (local.set $q (v128.load (local.get $r)))
+    (call $storeDq (local.get $out) (local.get $q) (call $dqDualv (local.get $q) (call $load3 (local.get $t)))))
+
+  ;; <참고_dq> fromRigidParam(float3x3 R, float3 t) — R 은 3열(16B 간격)
+  (func (export "dq_from_mat3") (param $out i32) (param $m i32) (param $t i32)
+    (local $q v128)
+    (local.set $q (call $quatFromBasis
+      (call $load3 (local.get $m))
+      (call $load3 (i32.add (local.get $m) (i32.const 16)))
+      (call $load3 (i32.add (local.get $m) (i32.const 32)))))
+    (call $storeDq (local.get $out) (local.get $q) (call $dqDualv (local.get $q) (call $load3 (local.get $t)))))
+
+  ;; <참고_dq> fromRigidParam(float4x4 M) — 열우선 강체 행렬 (스케일 없음)
+  (func (export "dq_from_mat4") (param $out i32) (param $m i32)
+    (local $q v128)
+    (local.set $q (call $quatFromBasis
+      (call $load3 (local.get $m))
+      (call $load3 (i32.add (local.get $m) (i32.const 16)))
+      (call $load3 (i32.add (local.get $m) (i32.const 32)))))
+    (call $storeDq (local.get $out) (local.get $q)
+      (call $dqDualv (local.get $q) (call $load3 (i32.add (local.get $m) (i32.const 48))))))
+
+  ;; <참고_dq> toRigidParam(out float4 r, out float3 t)
+  (func (export "dq_to_rt") (param $outR i32) (param $outT i32) (param $q i32)
+    (local $r v128)
+    (local.set $r (v128.load (local.get $q)))
+    (v128.store (local.get $outR) (local.get $r))
+    (call $store3 (local.get $outT) (call $dqTransv (local.get $r) (v128.load offset=16 (local.get $q)))))
+
+  ;; <참고_dq> toRigidParam(out float4x4 M) — 열우선 강체 행렬
+  (func (export "dq_to_mat4") (param $out i32) (param $q i32)
+    (local $r v128)
+    (local.set $r (v128.load (local.get $q)))
+    (call $quatToCols (local.get $out) (local.get $r))
+    (v128.store offset=48 (local.get $out)
+      (f32x4.replace_lane 3 (call $dqTransv (local.get $r) (v128.load offset=16 (local.get $q))) (f32.const 1))))
+
+  ;; <참고_dq> conjugate0 — 쿼터니언 켤레 (단위 DQ 의 역변환)
+  (func (export "dq_conjugate0") (param $out i32) (param $q i32)
+    (call $storeDq (local.get $out)
+      (call $qconjv (v128.load (local.get $q)))
+      (call $qconjv (v128.load offset=16 (local.get $q)))))
+
+  ;; <참고_dq> conjugate1 — 쿼터니언 켤레 + 듀얼 수 켤레
+  (func (export "dq_conjugate1") (param $out i32) (param $q i32)
+    (call $storeDq (local.get $out)
+      (call $qconjv (v128.load (local.get $q)))
+      (f32x4.mul (v128.load offset=16 (local.get $q)) (v128.const f32x4 1 1 1 -1))))
+
+  ;; a∘b : real = ar⊗br,  dual = ar⊗bd + ad⊗br
+  (func $dqMulReal (param $ar v128) (param $br v128) (result v128)
+    (call $qmulv (local.get $ar) (local.get $br)))
+  (func $dqMulDual (param $ar v128) (param $ad v128) (param $br v128) (param $bd v128) (result v128)
+    (f32x4.add (call $qmulv (local.get $ar) (local.get $bd)) (call $qmulv (local.get $ad) (local.get $br))))
+
+  ;; <참고_dq> mul(b, a) → dq_mul(a, b) : b 를 먼저 적용한 뒤 a
+  (func (export "dq_mul") (param $out i32) (param $a i32) (param $b i32)
+    (local $ar v128) (local $ad v128) (local $br v128) (local $bd v128)
+    (local.set $ar (v128.load (local.get $a)))
+    (local.set $ad (v128.load offset=16 (local.get $a)))
+    (local.set $br (v128.load (local.get $b)))
+    (local.set $bd (v128.load offset=16 (local.get $b)))
+    (call $storeDq (local.get $out)
+      (call $dqMulReal (local.get $ar) (local.get $br))
+      (call $dqMulDual (local.get $ar) (local.get $ad) (local.get $br) (local.get $bd))))
+
+  ;; <참고_dq> transform(v, q) — 점 변환 R·v + t
+  (func (export "dq_transform") (param $out i32) (param $q i32) (param $v i32)
+    (call $store3 (local.get $out)
+      (call $dqPointv (v128.load (local.get $q)) (v128.load offset=16 (local.get $q)) (call $load3 (local.get $v)))))
+
+  ;; <참고_dq> smul(s, a)
+  (func (export "dq_scale") (param $out i32) (param $q i32) (param $s f32)
+    (call $storeDq (local.get $out)
+      (f32x4.mul (v128.load (local.get $q)) (f32x4.splat (local.get $s)))
+      (f32x4.mul (v128.load offset=16 (local.get $q)) (f32x4.splat (local.get $s)))))
+
+  ;; <참고_dq> dot(a, b) = dot(a.real, b.real)
+  (func (export "dq_dot") (param $a i32) (param $b i32) (result f32)
+    (call $dot4v (v128.load (local.get $a)) (v128.load (local.get $b))))
+
+  ;; <참고_dq> Normalize — 수정: |real| 로 나누고(원본은 |real|²), dual 에서 real 방향 성분을 빼 real·dual = 0 으로 맞춘다
+  (func (export "dq_normalize") (param $out i32) (param $q i32)
+    (local $r v128) (local $d v128) (local $n f32)
+    (local.set $r (v128.load (local.get $q)))
+    (local.set $d (v128.load offset=16 (local.get $q)))
+    (local.set $n (f32.sqrt (call $dot4v (local.get $r) (local.get $r))))
+    (if (f32.gt (local.get $n) (f32.const 1e-12))
+      (then
+        (local.set $r (f32x4.div (local.get $r) (f32x4.splat (local.get $n))))
+        (local.set $d (f32x4.div (local.get $d) (f32x4.splat (local.get $n))))
+        (local.set $d (f32x4.sub (local.get $d)
+          (f32x4.mul (local.get $r) (f32x4.splat (call $dot4v (local.get $r) (local.get $d))))))))
+    (call $storeDq (local.get $out) (local.get $r) (local.get $d)))
+
+  ;; <참고_dq> Lerp — 이동은 선형, 회전은 slerp (스크류 아님)
+  (func (export "dq_lerp") (param $out i32) (param $a i32) (param $b i32) (param $t f32)
+    (local $ta v128) (local $tb v128) (local $r v128) (local $tr v128)
+    (local.set $ta (call $dqTransv (v128.load (local.get $a)) (v128.load offset=16 (local.get $a))))
+    (local.set $tb (call $dqTransv (v128.load (local.get $b)) (v128.load offset=16 (local.get $b))))
+    (local.set $tr (f32x4.add (local.get $ta)
+      (f32x4.mul (f32x4.sub (local.get $tb) (local.get $ta)) (f32x4.splat (local.get $t)))))
+    (local.set $r (call $slerpv (v128.load (local.get $a)) (v128.load (local.get $b)) (local.get $t)))
+    (call $storeDq (local.get $out) (local.get $r) (call $dqDualv (local.get $r) (local.get $tr))))
+
+  ;; <참고_dq> toScrewParam — out: [o, d, 0, 0] [l.xyz, 0] [m.xyz, 0] (48B)
+  ;;   o = 회전각, d = 축 방향 이동량, l = 축 방향(단위), m = 축의 모멘트 (축 위의 점 p = cross(l, m))
+  ;;   회전이 거의 없으면(축을 정할 수 없음) o = 0, l = 이동 방향, d = 이동 거리, m = 0 (순수 이동의 극한)
+  (func $toScrew (param $out i32) (param $r v128) (param $d v128)
+    (local $s f32) (local $l v128) (local $dd f32) (local $tr v128) (local $tl f32)
+    (local.set $s (f32.sqrt (call $dot3v (local.get $r) (local.get $r))))
+    (if (f32.gt (local.get $s) (f32.const 1e-5))
+      (then
+        (local.set $l (f32x4.replace_lane 3 (f32x4.div (local.get $r) (f32x4.splat (local.get $s))) (f32.const 0)))
+        (local.set $dd (f32.div (f32.mul (f32.const -2) (f32x4.extract_lane 3 (local.get $d))) (local.get $s)))
+        (v128.store (local.get $out)
+          (f32x4.replace_lane 1
+            ;; o = 2·atan2(|v|, w) — 원본의 2·acos(w) 와 같은 값이지만, 작은 각에서 w 가 1 로 반올림되어 0 이 되는 문제가 없다
+            (f32x4.splat (f32.mul (f32.const 2) (call $atan2 (local.get $s) (f32x4.extract_lane 3 (local.get $r)))))
+            (local.get $dd)))
+        (v128.store offset=16 (local.get $out) (local.get $l))
+        (v128.store offset=32 (local.get $out)
+          (f32x4.replace_lane 3
+            (f32x4.div
+              (f32x4.sub (local.get $d)
+                (f32x4.mul (local.get $l)
+                  (f32x4.splat (f32.mul (f32.mul (local.get $dd) (f32x4.extract_lane 3 (local.get $r))) (f32.const 0.5)))))
+              (f32x4.splat (local.get $s)))
+            (f32.const 0))))
+      (else
+        (local.set $tr (call $dqTransv (local.get $r) (local.get $d)))
+        (local.set $tl (f32.sqrt (call $dot3v (local.get $tr) (local.get $tr))))
+        (if (f32.gt (local.get $tl) (f32.const 1e-9))
+          (then (local.set $l (f32x4.div (local.get $tr) (f32x4.splat (local.get $tl)))))
+          (else (local.set $l (v128.const f32x4 0 0 0 0)) (local.set $tl (f32.const 0))))
+        (v128.store (local.get $out) (f32x4.replace_lane 1 (v128.const f32x4 0 0 0 0) (local.get $tl)))
+        (v128.store offset=16 (local.get $out) (local.get $l))
+        (v128.store offset=32 (local.get $out) (v128.const f32x4 0 0 0 0)))))
+
+  (func (export "dq_to_screw") (param $out i32) (param $q i32)
+    (call $toScrew (local.get $out) (v128.load (local.get $q)) (v128.load offset=16 (local.get $q))))
+
+  ;; <참고_dq> fromScrewParam(o, d, l, m)
+  (func $fromScrew (param $out i32) (param $o f32) (param $dd f32) (param $l v128) (param $m v128)
+    (local $sn f32) (local $cs f32) (local $h f32)
+    (local.set $sn (call $sin (f32.mul (local.get $o) (f32.const 0.5))))
+    (local.set $cs (call $cos (f32.mul (local.get $o) (f32.const 0.5))))
+    (local.set $h (f32.mul (local.get $dd) (f32.const 0.5)))
+    (call $storeDq (local.get $out)
+      (f32x4.replace_lane 3 (f32x4.mul (local.get $l) (f32x4.splat (local.get $sn))) (local.get $cs))
+      (f32x4.replace_lane 3
+        (f32x4.add
+          (f32x4.mul (local.get $m) (f32x4.splat (local.get $sn)))
+          (f32x4.mul (local.get $l) (f32x4.splat (f32.mul (local.get $h) (local.get $cs)))))
+        (f32.neg (f32.mul (local.get $h) (local.get $sn))))))
+
+  (func (export "dq_from_screw") (param $out i32) (param $o f32) (param $d f32) (param $l i32) (param $m i32)
+    (call $fromScrew (local.get $out) (local.get $o) (local.get $d) (call $load3 (local.get $l)) (call $load3 (local.get $m))))
+
+  ;; <참고_dq> scLerp / scLerp_debug — 스크류 선형 보간 (Screw Linear Interpolation)
+  ;;   rel = conj0(a)∘b (a 기준 상대 변환), result = a∘rel^t
+  ;;   수정: 원본의 'rel.real.w < 0.9 일 때만 스크류, 아니면 Lerp' 분기를 없애고 모든 각도에서 스크류를 쓴다
+  ;;         (회전이 거의 없으면 $toScrew 의 순수 이동 극한). 회전각은 acos 대신 atan2 로 구해 작은 각에서도 정확하다.
+  ;;   dbg >= 0 이면 scLerp_debug 의 rp, rb, rl 을 16B 간격으로 저장
+  (func $sclerp (param $out i32) (param $dbg i32) (param $a i32) (param $b i32) (param $t f32)
+    (local $ar v128) (local $ad v128) (local $br v128) (local $bd v128) (local $cr v128) (local $cd v128)
+    (local $o f32) (local $dd f32) (local $l v128) (local $m v128) (local $qr v128) (local $qd v128)
+    (local $p v128)
+    (local.set $ar (v128.load (local.get $a)))
+    (local.set $ad (v128.load offset=16 (local.get $a)))
+    (local.set $br (v128.load (local.get $b)))
+    (local.set $bd (v128.load offset=16 (local.get $b)))
+    ;; 최단 경로
+    (if (f32.lt (call $dot4v (local.get $ar) (local.get $br)) (f32.const 0))
+      (then
+        (local.set $br (f32x4.neg (local.get $br)))
+        (local.set $bd (f32x4.neg (local.get $bd)))))
+    ;; rel = conj0(a)∘b
+    (local.set $cr (call $dqMulReal (call $qconjv (local.get $ar)) (local.get $br)))
+    (local.set $cd (call $dqMulDual (call $qconjv (local.get $ar)) (call $qconjv (local.get $ad)) (local.get $br) (local.get $bd)))
+    ;; 스크류 파라미터 (스크래치: out 위치를 임시로 사용하지 않도록 지역 메모리 대신 레지스터로 계산)
+    (call $toScrew (i32.const 3072) (local.get $cr) (local.get $cd))
+    (local.set $o (f32.mul (f32.load (i32.const 3072)) (local.get $t)))
+    (local.set $dd (f32.mul (f32.load (i32.const 3076)) (local.get $t)))
+    (local.set $l (v128.load (i32.const 3088)))
+    (local.set $m (v128.load (i32.const 3104)))
+    ;; rel^t
+    (call $fromScrew (i32.const 3072) (local.get $o) (local.get $dd) (local.get $l) (local.get $m))
+    (local.set $qr (v128.load (i32.const 3072)))
+    (local.set $qd (v128.load (i32.const 3088)))
+    ;; result = a∘rel^t
+    (call $storeDq (local.get $out)
+      (call $dqMulReal (local.get $ar) (local.get $qr))
+      (call $dqMulDual (local.get $ar) (local.get $ad) (local.get $qr) (local.get $qd)))
+    (if (i32.ge_s (local.get $dbg) (i32.const 0))
+      (then
+        (local.set $p (call $cross3v (local.get $l) (local.get $m)))
+        ;; rp: 스크류 축 위의 점, rb: 축 위 이동 시작점, rl: 축 위 이동 끝점 (모두 a 좌표계 → 월드)
+        (call $store3 (local.get $dbg) (call $dqPointv (local.get $ar) (local.get $ad) (local.get $p)))
+        (call $store3 (i32.add (local.get $dbg) (i32.const 16))
+          (call $dqPointv (local.get $ar) (local.get $ad)
+            (f32x4.sub (call $dqTransv (local.get $qr) (local.get $qd)) (f32x4.mul (local.get $l) (f32x4.splat (local.get $dd))))))
+        (call $store3 (i32.add (local.get $dbg) (i32.const 32))
+          (call $dqPointv (local.get $ar) (local.get $ad)
+            (f32x4.add (local.get $p) (f32x4.mul (local.get $l) (f32x4.splat (local.get $dd)))))))))
+
+  (func (export "dq_sclerp") (param $out i32) (param $a i32) (param $b i32) (param $t f32)
+    (call $sclerp (local.get $out) (i32.const -1) (local.get $a) (local.get $b) (local.get $t)))
+
+  (func (export "dq_sclerp_debug") (param $out i32) (param $dbg i32) (param $a i32) (param $b i32) (param $t f32)
+    (call $sclerp (local.get $out) (local.get $dbg) (local.get $a) (local.get $b) (local.get $t)))
 )

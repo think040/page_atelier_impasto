@@ -81,6 +81,8 @@ export interface RenderSettings {
   aoStrength: number;
   /** 디버그: 화면에 fps 표시 */
   showFps: boolean;
+  /** 전시실 작품 절두체 컬링 (compute → 간접 그리기). 없으면 켬 */
+  culling?: boolean;
 }
 
 /** SSAO (Screen Space Ambient Occlusion) — 깊이·노멀 사전 패스 + compute */
@@ -261,6 +263,7 @@ export function defaultGallerySettings(): SceneSettings {
       microShadow: false,
       aoStrength: 0.6,
       showFps: false,
+      culling: true,
     },
     camera: { fov: 50, moveSpeed: 2.2, lookSpeed: 0.18, position: [0, GALLERY.eyeY, GALLERY.startZ], yaw: 0, pitch: 0, distance: 0 },
   };
@@ -320,6 +323,7 @@ export function defaultHeroSettings(): SceneSettings {
       microShadow: true,
       aoStrength: 0.65,
       showFps: false,
+      culling: true,
     },
     // 왼손 좌표계라 <참고1>의 yaw 14° 는 -14°
     camera: { fov: 38, moveSpeed: 1, lookSpeed: 0.25, position: [HERO_TARGET[0], HERO_TARGET[1], HERO_TARGET[2]], yaw: -14, pitch: 4, distance: 1.75 },
@@ -381,6 +385,9 @@ class SettingsStore {
   private state: SiteSettings = defaultSettings();
   private listeners = new Set<Listener>();
   private loaded = false;
+  /** 마지막으로 저장(또는 불러온) 값 — 저장 안 된 변경 표시용 */
+  private saved: Record<"hero" | "gallery", string> = { hero: "", gallery: "" };
+  private dirtyCache: { state: SiteSettings | null; value: { hero: boolean; gallery: boolean } } = { state: null, value: { hero: false, gallery: false } };
 
   get(): SiteSettings {
     this.ensureLoaded();
@@ -406,13 +413,34 @@ class SettingsStore {
   save() {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    this.markSaved();
+    this.listeners.forEach((l) => l(this.state));
+  }
+
+  private markSaved() {
+    this.saved = { hero: JSON.stringify(this.state.hero), gallery: JSON.stringify(this.state.gallery) };
+    this.dirtyCache.state = null;
+  }
+
+  /** 저장한 값과 다른지 (장면별). 상태가 바뀔 때만 다시 비교한다 */
+  dirty(): { hero: boolean; gallery: boolean } {
+    const st = this.get();
+    if (this.dirtyCache.state !== st) {
+      this.dirtyCache = {
+        state: st,
+        value: { hero: JSON.stringify(st.hero) !== this.saved.hero, gallery: JSON.stringify(st.gallery) !== this.saved.gallery },
+      };
+    }
+    return this.dirtyCache.value;
   }
 
   /** 저장된 값으로 되돌리기 */
   reload() {
     this.loaded = false;
-    this.set(this.readStored() ?? defaultSettings());
+    this.state = this.readStored() ?? defaultSettings();
+    this.markSaved();
     this.loaded = true;
+    this.set(this.state);
   }
 
   reset(scene: "hero" | "gallery") {
@@ -439,11 +467,16 @@ class SettingsStore {
     this.loaded = true;
     const stored = this.readStored();
     if (stored) this.state = stored;
+    this.markSaved();
     // 다른 탭(관리자 페이지)에서 저장하면 즉시 반영
     window.addEventListener("storage", (e) => {
       if (e.key === STORAGE_KEY) {
         const s = this.readStored();
-        if (s) this.set(s);
+        if (s) {
+          this.state = s;
+          this.markSaved();
+          this.set(s);
+        }
       }
     });
   }

@@ -45,6 +45,9 @@ import fullscreenWGSL from "./shaders/fullscreen.wgsl";
 import tonemapWGSL from "./shaders/tonemap.wgsl";
 import preprocessWGSL from "./shaders/preprocess.wgsl";
 import ssaoWGSL from "./shaders/ssao.wgsl";
+import objcullWGSL from "./shaders/objcull.wgsl";
+import { GpuProfiler, type GpuTimings } from "./profiler";
+import { CANVAS } from "@/scene/layout";
 
 const HDR_FORMAT: GPUTextureFormat = "rgba16float";
 const DEPTH_FORMAT: GPUTextureFormat = "depth24plus";
@@ -87,6 +90,9 @@ export interface SceneSetup {
   zFar: number;
 }
 
+/** 컬링 시점 최대 수: 메인 + 반사 + 그림자 레이어 */
+const MAX_CULL_VIEWS = 34;
+
 export interface EngineStats {
   fps: number;
   rtWidth: number;
@@ -97,6 +103,13 @@ export interface EngineStats {
   tiles: number;
   geometryThread: "worker" | "main";
   geometryMs: number;
+  /** 작품 절두체 컬링 (전시실). null = 꺼짐/해당 없음 */
+  /** total = 지금 그릴 수 있는 작품 수(공개 전 그리드 제외). 그림자 분모 = total × shadowViews */
+  cull: { main: number; refl: number; shadow: number; shadowViews: number; total: number } | null;
+  /** 컬링을 쓸 수 있는 기기인지 (indirect-first-instance) */
+  cullSupported: boolean;
+  /** GPU 패스별 시간 (timestamp-query 지원 시) */
+  gpu: GpuTimings | null;
 }
 
 export interface EngineOptions {
@@ -266,6 +279,25 @@ export class Engine {
   private blurBGs?: [GPUBindGroup, GPUBindGroup];
   private tonemapBG?: GPUBindGroup;
 
+  // 작품 절두체 컬링 (compute → drawIndexedIndirect)
+  private objCull?: {
+    pipeline: GPUComputePipeline;
+    params: GPUBuffer;
+    views: GPUBuffer;
+    visible: GPUBuffer;
+    visibleRead: GPUBuffer;
+    draws?: GPUBuffer;
+    args?: GPUBuffer;
+    bg?: GPUBindGroup;
+    n: number;
+    readBusy: boolean;
+    lastRead: number;
+    counts: number[] | null;
+    viewCount: number;
+  };
+  private cullThisFrame = false;
+  private profiler!: GpuProfiler;
+
   // 카메라 행렬 (최근 프레임)
   view = new Float32Array(16);
   proj = new Float32Array(16);
@@ -289,7 +321,9 @@ export class Engine {
     if (!("gpu" in navigator) || !navigator.gpu) throw new Error("이 브라우저는 WebGPU 를 지원하지 않습니다.");
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw new Error("WebGPU 어댑터를 찾을 수 없습니다.");
-    const device = await adapter.requestDevice();
+    // 작품 컬링(간접 그리기의 firstInstance)·GPU 시간 측정에 필요한 기능은 지원할 때만 켠다
+    const want: GPUFeatureName[] = ["indirect-first-instance", "timestamp-query"];
+    const device = await adapter.requestDevice({ requiredFeatures: want.filter((x) => adapter.features.has(x)) });
     const context = opts.canvas.getContext("webgpu");
     if (!context) throw new Error("WebGPU 캔버스 컨텍스트를 만들 수 없습니다.");
     const format = navigator.gpu.getPreferredCanvasFormat();
@@ -315,6 +349,9 @@ export class Engine {
     report(0.05, "셰이더 준비");
 
     const sceneCode = mathWGSL + commonWGSL + sceneWGSL;
+    const objCullOn = this.setup.kind === "gallery" && d.features.has("indirect-first-instance");
+    const objCullModule = objCullOn ? compile(d, "objcull", mathWGSL + commonWGSL + objcullWGSL) : null;
+    this.profiler = new GpuProfiler(d);
     const [sceneModule, shadowModule, cullModule, blurModule, tonemapModule, ssaoModule] = await Promise.all([
       compile(d, "scene", sceneCode),
       compile(d, "shadow", mathWGSL + commonWGSL + shadowWGSL),
@@ -425,11 +462,79 @@ export class Engine {
       primitive: { topology: "triangle-list" },
     });
     this.buildScenePipelines();
+    if (objCullModule) this.setupObjCull(await objCullModule);
 
     report(1, "완료");
     this.observe();
     this.lastTime = performance.now();
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /** 작품 절두체 컬링 리소스 (전시실, indirect-first-instance 지원 시) */
+  private setupObjCull(module: GPUShaderModule) {
+    const d = this.device;
+    const U = GPUBufferUsage;
+    this.objCull = {
+      pipeline: d.createComputePipeline({ label: "object cull", layout: "auto", compute: { module, entryPoint: "cullObjects" } }),
+      params: d.createBuffer({ label: "cull params", size: 16, usage: U.UNIFORM | U.COPY_DST }),
+      views: d.createBuffer({ label: "cull views", size: MAX_CULL_VIEWS * 64, usage: U.STORAGE | U.COPY_DST }),
+      visible: d.createBuffer({ label: "cull visible", size: MAX_CULL_VIEWS * 4, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC }),
+      visibleRead: d.createBuffer({ label: "cull visible read", size: MAX_CULL_VIEWS * 4, usage: U.MAP_READ | U.COPY_DST }),
+      n: 0,
+      readBusy: false,
+      lastRead: 0,
+      counts: null,
+      viewCount: 0,
+    };
+    this.writeCullDraws();
+  }
+
+  /** 작품별 그리기 범위 + 로컬 경계(OBB 반 크기, 중심 z). 작품 크기·메시가 바뀔 때마다 */
+  private writeCullDraws() {
+    const oc = this.objCull;
+    if (!oc) return;
+    const d = this.device;
+    const n = this.drawRanges.length;
+    const data = new ArrayBuffer(Math.max(1, n) * 32);
+    const u32 = new Uint32Array(data);
+    const i32 = new Int32Array(data);
+    const f32 = new Float32Array(data);
+    this.drawRanges.forEach((r, i) => {
+      const [w, h] = this.setup.canvases[r.instance].instance.size;
+      const o = i * 8;
+      u32[o] = r.indexCount;
+      u32[o + 1] = r.firstIndex;
+      i32[o + 2] = r.baseVertex;
+      u32[o + 3] = r.instance;
+      // 캔버스 로컬: x ±w/2, y ±h/2, z ∈ [-depth, 0] (+ 앞면 물감 여유 2mm)
+      f32[o + 4] = w / 2;
+      f32[o + 5] = h / 2;
+      f32[o + 6] = CANVAS.depth / 2 + 0.002;
+      f32[o + 7] = -CANVAS.depth / 2;
+    });
+    if (!oc.draws || oc.n !== n) {
+      oc.draws?.destroy();
+      oc.args?.destroy();
+      oc.draws = d.createBuffer({ label: "cull draws", size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      oc.args = d.createBuffer({
+        label: "cull indirect args",
+        size: Math.max(1, n) * MAX_CULL_VIEWS * 20,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT,
+      });
+      oc.n = n;
+      oc.bg = d.createBindGroup({
+        layout: oc.pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: oc.params } },
+          { binding: 1, resource: { buffer: oc.views } },
+          { binding: 2, resource: { buffer: this.instanceBuffer } },
+          { binding: 3, resource: { buffer: oc.draws } },
+          { binding: 4, resource: { buffer: oc.args } },
+          { binding: 5, resource: { buffer: oc.visible } },
+        ],
+      });
+    }
+    d.queue.writeBuffer(oc.draws!, 0, data);
   }
 
   private geometryRequest(): GeometryRequest {
@@ -488,6 +593,7 @@ export class Engine {
     this.drawRanges = geo.canvas.ranges.slice(0, n).map((r, i) => ({ ...r, instance: i }));
     this.shadowRanges =
       this.setup.kind === "hero" ? [{ ...geo.canvas.ranges[n], instance: 0 }] : this.drawRanges.slice();
+    this.writeCullDraws();
     if (geo.heroGrid && !this.gridVB) {
       this.gridVB = make("grid vb", geo.heroGrid.uvs, V);
       this.gridIB = make("grid ib", geo.heroGrid.indices, I);
@@ -763,6 +869,9 @@ export class Engine {
         tiles: this.tilesX * this.tilesY,
         geometryThread: this.geometryThread,
         geometryMs: this.geometryMs,
+        cull: this.cullStats(),
+        cullSupported: !!this.objCull,
+        gpu: this.profiler?.last ?? null,
       });
     }
   };
@@ -1197,10 +1306,12 @@ export class Engine {
 
     // 반사 카메라: 바닥(y = FLOOR_Y)에 대한 거울 행렬 M 을 뷰 앞에 곱한다
     const reflOn = s.reflection.enabled && s.reflection.strength > 0 && wire !== "only";
+    let reflViewProj: Float32Array | null = null;
     if (reflOn) {
       const mirror = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * FLOOR_Y, 0, 1]);
       const rv = this.math.mul(this.view, mirror);
       const rvp = this.math.mul(this.proj, rv);
+      reflViewProj = rvp;
       const rp: float3 = [cam.position[0], 2 * FLOOR_Y - cam.position[1], cam.position[2]];
       this.writeFrame(this.frameRefl, rv, rvp, rp, true, time);
     }
@@ -1208,6 +1319,11 @@ export class Engine {
     d.queue.writeBuffer(this.postBuffer, 0, new Float32Array([s.render.exposure, s.render.vignette, rawOut ? 1 : 0, 0]));
 
     const enc = d.createCommandEncoder();
+    this.profiler.begin();
+
+    // 0) 작품 절두체 컬링 (compute) — 렌더링과 같은 viewProj 에서 평면을 뽑는다
+    this.cullThisFrame = this.cullActive();
+    if (this.cullThisFrame) this.encodeObjCull(enc, reflViewProj);
 
     // 1) 섀도우
     if (this.shadowDirty) {
@@ -1221,6 +1337,8 @@ export class Engine {
       d.queue.writeBuffer(this.shadowViewBuffer, 0, data);
       for (const l of shadowed) {
         const pass = enc.beginRenderPass({
+          label: "shadow",
+          timestampWrites: this.profiler.pass("shadow"),
           colorAttachments: [],
           depthStencilAttachment: {
             view: this.shadowTex!.createView({ dimension: "2d", baseArrayLayer: l.shadowLayer, arrayLayerCount: 1 }),
@@ -1233,10 +1351,7 @@ export class Engine {
         pass.setBindGroup(0, this.shadowBG, [l.shadowLayer * SHADOW_SLOT]);
         pass.setVertexBuffer(0, this.canvasVB);
         pass.setIndexBuffer(this.canvasIB, "uint32");
-        for (const r of this.shadowRanges) {
-          if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
-          pass.drawIndexed(r.indexCount, 1, r.firstIndex, r.baseVertex, r.instance);
-        }
+        this.drawCanvases(pass, this.shadowRanges, 2 + l.shadowLayer);
         pass.end();
       }
     }
@@ -1245,15 +1360,16 @@ export class Engine {
     if (this.prepassActive()) {
       const pass = enc.beginRenderPass({
         label: "prepass",
+        timestampWrites: this.profiler.pass("prepass"),
         colorAttachments: [{ view: this.prepassTex!.createView(), clearValue: { r: 0, g: 0, b: -1, a: 1e4 }, loadOp: "clear", storeOp: "store" }],
         depthStencilAttachment: { view: this.prepassDepth!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
       });
       pass.setBindGroup(0, this.bgMain!);
-      this.drawScene(pass, pipes.preStatic, pipes.preCanvas, pipes.preHero);
+      this.drawScene(pass, pipes.preStatic, pipes.preCanvas, pipes.preHero, 0);
       pass.end();
       if (s.ssao?.enabled) {
         this.writeSsaoParams();
-        const cp = enc.beginComputePass({ label: "ssao" });
+        const cp = enc.beginComputePass({ label: "ssao", timestampWrites: this.profiler.pass("ssao") });
         const wg: [number, number] = [Math.ceil(this.aoW / 8), Math.ceil(this.aoH / 8)];
         cp.setPipeline(this.ssaoPipeline);
         cp.setBindGroup(0, this.ssaoBGs![0]);
@@ -1269,7 +1385,7 @@ export class Engine {
 
     // 2) Forward+ 타일 컬링
     {
-      const pass = enc.beginComputePass({ label: "cull" });
+      const pass = enc.beginComputePass({ label: "cull", timestampWrites: this.profiler.pass("tile cull") });
       pass.setPipeline(this.cullPipeline);
       pass.setBindGroup(0, this.cullBG!);
       pass.dispatchWorkgroups(Math.ceil(this.tilesX / 8), Math.ceil(this.tilesY / 8));
@@ -1280,16 +1396,17 @@ export class Engine {
     if (reflOn) {
       const pass = enc.beginRenderPass({
         label: "reflection",
+        timestampWrites: this.profiler.pass("reflection"),
         colorAttachments: [{ view: this.reflTex!.createView(), clearValue: { r: 0, g: 0, b: 0, a: 100 }, loadOp: "clear", storeOp: "store" }],
         depthStencilAttachment: { view: this.reflDepth!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
       });
       pass.setBindGroup(0, this.bgRefl!);
-      this.drawScene(pass, pipes.reflStatic, pipes.reflCanvas, pipes.reflHero);
+      this.drawScene(pass, pipes.reflStatic, pipes.reflCanvas, pipes.reflHero, 1);
       pass.end();
       const radius = Math.max(0, s.reflection.blurRadius * (this.reflW / Math.max(1, this.rtW)) * 2);
       d.queue.writeBuffer(this.blurParams[0], 0, new Float32Array([1, 0, radius, 0]));
       d.queue.writeBuffer(this.blurParams[1], 0, new Float32Array([0, 1, radius, 0]));
-      const cp = enc.beginComputePass({ label: "refl blur" });
+      const cp = enc.beginComputePass({ label: "refl blur", timestampWrites: this.profiler.pass("refl blur") });
       cp.setPipeline(this.blurPipeline);
       for (const bg of this.blurBGs!) {
         cp.setBindGroup(0, bg);
@@ -1304,6 +1421,7 @@ export class Engine {
       const clear = wire === "only" ? { r: 0.012, g: 0.014, b: 0.02, a: 1 } : this.setup.clearColor;
       const pass = enc.beginRenderPass({
         label: "main",
+        timestampWrites: this.profiler.pass("main"),
         colorAttachments: [
           {
             view: msaa ? this.hdrMsaa!.createView() : this.hdrResolve!.createView(),
@@ -1316,7 +1434,7 @@ export class Engine {
         depthStencilAttachment: { view: this.depthTex!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
       });
       pass.setBindGroup(0, this.bgMain!);
-      if (wire !== "only") this.drawScene(pass, pipes.static, pipes.canvas, pipes.hero);
+      if (wire !== "only") this.drawScene(pass, pipes.static, pipes.canvas, pipes.hero, 0);
       if (wire !== "off") this.drawWire(pass);
       if (s.render.showGizmos && this.gizmoCount > 0) {
         pass.setPipeline(pipes.gizmo);
@@ -1331,6 +1449,7 @@ export class Engine {
     {
       const pass = enc.beginRenderPass({
         label: "tonemap",
+        timestampWrites: this.profiler.pass("tonemap"),
         colorAttachments: [{ view: outTex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       });
       pass.setPipeline(this.tonemapPipeline);
@@ -1348,7 +1467,11 @@ export class Engine {
       capBuf = d.createBuffer({ size: bpr * outTex.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       enc.copyTextureToBuffer({ texture: outTex }, { buffer: capBuf, bytesPerRow: bpr }, [outTex.width, outTex.height]);
     }
+    this.profiler.end(enc);
+    const readCull = this.cullThisFrame && this.copyCullCounts(enc);
     d.queue.submit([enc.finish()]);
+    void this.profiler.collect();
+    if (readCull) this.readCullCounts();
     if (cap && capBuf) {
       const w = outTex.width;
       const h = outTex.height;
@@ -1387,7 +1510,126 @@ export class Engine {
     });
   }
 
-  private drawScene(pass: GPURenderPassEncoder, pStatic: GPURenderPipeline, pCanvas: GPURenderPipeline, pHero?: GPURenderPipeline) {
+  /** 컬링을 쓰는 프레임인지 (전시실 · 지원 기기 · 설정 켬) */
+  private cullActive(): boolean {
+    return !!this.objCull?.bg && this.setup.kind === "gallery" && this.settings.render.culling !== false;
+  }
+
+  private encodeObjCull(enc: GPUCommandEncoder, reflViewProj: Float32Array | null) {
+    const oc = this.objCull!;
+    const d = this.device;
+    // 시점: 0 메인, 1 반사(꺼져 있으면 메인 값), 2 + L 그림자 레이어 L
+    const viewCount = Math.min(MAX_CULL_VIEWS, 2 + this.shadowLayerCount);
+    const views = new Float32Array(viewCount * 16);
+    views.set(this.viewProj, 0);
+    views.set(reflViewProj ?? this.viewProj, 16);
+    for (const l of this.gpuLights) {
+      if (l.shadowLayer >= 0 && 2 + l.shadowLayer < viewCount) views.set(l.viewProj, (2 + l.shadowLayer) * 16);
+    }
+    d.queue.writeBuffer(oc.views, 0, views);
+    const p = new ArrayBuffer(16);
+    new Uint32Array(p, 0, 2).set([viewCount, oc.n]);
+    new Float32Array(p, 8, 1)[0] = this.reveal;
+    d.queue.writeBuffer(oc.params, 0, p);
+    d.queue.writeBuffer(oc.visible, 0, new Uint32Array(MAX_CULL_VIEWS));
+    oc.viewCount = viewCount;
+    const cp = enc.beginComputePass({ label: "object cull", timestampWrites: this.profiler.pass("object cull") });
+    cp.setPipeline(oc.pipeline);
+    cp.setBindGroup(0, oc.bg!);
+    cp.dispatchWorkgroups(Math.ceil((viewCount * oc.n) / 64));
+    cp.end();
+  }
+
+  /** 보이는 수 읽기: 0.5초마다, 이전 읽기가 끝났을 때만 */
+  private copyCullCounts(enc: GPUCommandEncoder): boolean {
+    const oc = this.objCull!;
+    const now = performance.now();
+    if (oc.readBusy || now - oc.lastRead < 500) return false;
+    oc.lastRead = now;
+    enc.copyBufferToBuffer(oc.visible, 0, oc.visibleRead, 0, MAX_CULL_VIEWS * 4);
+    return true;
+  }
+
+  private readCullCounts() {
+    const oc = this.objCull!;
+    oc.readBusy = true;
+    const vc = oc.viewCount;
+    oc.visibleRead
+      .mapAsync(GPUMapMode.READ)
+      .then(() => {
+        oc.counts = Array.from(new Uint32Array(oc.visibleRead.getMappedRange().slice(0, vc * 4)));
+        oc.visibleRead.unmap();
+      })
+      .catch(() => {})
+      .finally(() => (oc.readBusy = false));
+  }
+
+  private cullStats(): EngineStats["cull"] {
+    const oc = this.objCull;
+    if (!oc || !this.cullActive() || !oc.counts) return null;
+    const c = oc.counts;
+    const shadowViews = Math.max(0, c.length - 2);
+    // 분모: 지금 그릴 수 있는 작품만 (그리드 9점은 공개 전에는 그리지 않으므로 제외)
+    const total = this.instances.filter((x) => !(x.kind === 1 && this.reveal <= 0.001)).length;
+    return { main: c[0] ?? 0, refl: c[1] ?? 0, shadow: c.slice(2).reduce((a, b) => a + b, 0), shadowViews, total };
+  }
+
+  /** 작품 그리기: 컬링 중이면 compute 가 만든 간접 인자로(보이지 않으면 instanceCount 0), 아니면 직접 */
+  private drawCanvases(pass: GPURenderPassEncoder, ranges: DrawRange[], view: number) {
+    if (this.cullThisFrame && this.objCull?.args && view < this.objCull.viewCount) {
+      const n = this.objCull.n;
+      for (const r of ranges) pass.drawIndexedIndirect(this.objCull.args, (view * n + r.instance) * 20);
+      return;
+    }
+    for (const r of ranges) {
+      if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
+      pass.drawIndexed(r.indexCount, 1, r.firstIndex, r.baseVertex, r.instance);
+    }
+  }
+
+  /**
+   * 개발용 측정: 같은 시점에서 frames 장을 연달아 그려 GPU 패스 시간(timestamp-query)과 CPU 기록 시간을 평균낸다.
+   * culling 을 지정하면 그 상태로 잰 뒤 원래 설정으로 돌린다.
+   */
+  async benchmark(frames = 120, culling?: boolean) {
+    const prev = this.settings.render.culling;
+    if (culling !== undefined) this.settings = { ...this.settings, render: { ...this.settings.render, culling } };
+    const gpu: Record<string, number> = {};
+    let gpuSum = 0;
+    let gpuSpan = 0;
+    let gpuN = 0;
+    let cpu = 0;
+    for (let i = 0; i < frames + 5; i++) {
+      this.shadowDirty = true; // 그림자 패스도 매번 포함해 비교
+      const t0 = performance.now();
+      this.render(t0 / 1000);
+      const t1 = performance.now();
+      await this.device.queue.onSubmittedWorkDone();
+      const t = await this.profiler.collect();
+      if (i < 5) continue; // 워밍업
+      cpu += t1 - t0;
+      if (t) {
+        gpuN++;
+        gpuSum += t.sum;
+        gpuSpan += t.span;
+        for (const [k, v] of Object.entries(t.passes)) gpu[k] = (gpu[k] ?? 0) + v;
+      }
+    }
+    if (culling !== undefined) this.settings = { ...this.settings, render: { ...this.settings.render, culling: prev } };
+    const avg = (v: number, n: number) => (n ? Math.round((v / n) * 1000) / 1000 : null);
+    return {
+      culling: culling ?? prev !== false,
+      frames,
+      cpuEncodeMs: avg(cpu, frames),
+      gpuSupported: this.profiler.supported,
+      gpuSumMs: avg(gpuSum, gpuN),
+      gpuSpanMs: avg(gpuSpan, gpuN),
+      passesMs: Object.fromEntries(Object.entries(gpu).map(([k, v]) => [k, avg(v, gpuN)])),
+      visible: this.objCull?.counts ?? null,
+    };
+  }
+
+  private drawScene(pass: GPURenderPassEncoder, pStatic: GPURenderPipeline, pCanvas: GPURenderPipeline, pHero?: GPURenderPipeline, view = 0) {
     pass.setPipeline(pStatic);
     pass.setVertexBuffer(0, this.roomVB);
     pass.setIndexBuffer(this.roomIB, "uint32");
@@ -1396,10 +1638,7 @@ export class Engine {
     pass.setPipeline(pCanvas);
     pass.setVertexBuffer(0, this.canvasVB);
     pass.setIndexBuffer(this.canvasIB, "uint32");
-    for (const r of this.drawRanges) {
-      if (this.instances[r.instance].kind === 1 && this.reveal <= 0.001) continue;
-      pass.drawIndexed(r.indexCount, 1, r.firstIndex, r.baseVertex, r.instance);
-    }
+    this.drawCanvases(pass, this.drawRanges, view);
 
     if (pHero && this.gridVB && this.gridIB) {
       pass.setPipeline(pHero);

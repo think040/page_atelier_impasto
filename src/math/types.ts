@@ -5,6 +5,21 @@ export type float4 = [number, number, number, number];
 /** (x, y, z, w) */
 export type quaternion = [number, number, number, number];
 export type float4x4 = Float32Array;
+/**
+ * 듀얼 쿼터니언 q = real + ε·dual (<참고_dq> UtilityCS.hlsl 의 DualQuaternion).
+ * 강체 변환 x ↦ R(real)·x + t,  dual = ½ (t,0) ⊗ real
+ */
+export interface dualquaternion {
+  real: quaternion;
+  dual: quaternion;
+}
+/** 스크류 파라미터: 회전각 o, 축 방향 이동 d, 축 방향 l(단위), 축의 모멘트 m (축 위의 점 = cross(l, m)) */
+export interface screw {
+  o: number;
+  d: number;
+  l: float3;
+  m: float3;
+}
 
 export const DEG = Math.PI / 180;
 
@@ -15,6 +30,7 @@ export function float4x4Identity(): float4x4 {
 }
 
 export const quaternionIdentity = (): quaternion => [0, 0, 0, 1];
+export const dualquaternionIdentity = (): dualquaternion => ({ real: [0, 0, 0, 1], dual: [0, 0, 0, 0] });
 
 // ── float3 스칼라 연산 ──
 // 숫자 3~4개짜리 덧셈·내적은 JS↔wasm 호출 비용이 계산보다 크므로 TS 로 둔다.

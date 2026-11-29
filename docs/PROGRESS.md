@@ -90,6 +90,7 @@
 |---|---|
 | CPU 수학 (wasm SIMD, Unity mathematics 스타일) | `wasm/math.wat` → `public/wasm/math.wasm` (wabt, `scripts/build-wasm.mjs`, predev/prebuild 자동) · 래퍼 `src/math/wasm.ts` · 테스트 `scripts/test-math.mjs` |
 | GPU 수학 (.wgsl 별도) | `src/gpu/shaders/math.wgsl` |
+| 듀얼 쿼터니언 (<참고_dq> `docs/UtilityCS.hlsl` 포팅) | wasm `dq_*` · WGSL `DualQuaternion`/`dq_*` · TS `math.dqScLerp`, `math.scLerpPose(posA, rotA, posB, rotB, t)`. 곱셈 규약 `dq_mul(a,b)` = a∘b (= HLSL `mul(b,a)`). 원본 대비 수정: 모든 각도에서 스크류 보간(0.9 분기 제거, 작은 회전은 순수 이동 극한), 회전각 atan2, Normalize(|real| 로 나눔 + real·dual=0). WGSL 검증: 개발 모드 콘솔 `await __atelier.dqCheck()` |
 | CPU 멀티스레드 (Worker + wasm) | `src/workers/geometry.worker.ts` + `src/gpu/geometry.ts` (메시 생성, wasm 정점 일괄 변환). 프로덕션에서도 Worker 동작 확인 |
 | GPU compute | Forward+ 컬링 `cull.wgsl`, SSAO `ssao.wgsl`, 반사 블러 `blur.wgsl`, 하이트맵 전처리 `preprocess.wgsl` |
 | 렌더링 | `src/gpu/engine.ts` — 섀도우 → 깊이·노멀 사전 패스 → SSAO → 타일 컬링(사전 패스 깊이로 2.5D) → 반사 → 메인(MSAA HDR) → 톤매핑 |
@@ -131,7 +132,12 @@ scripts/                   build-wasm, test-math, make-placeholder-art(npm run a
 4. 히어로: A·D 키가 안 먹힘 → 원인(충돌 로직이 좌우 이동까지 막음) 수정
 5. 히어로: **카메라 조작만 <참고1>과 완전히 같게** → 충돌·이동 제한·보간 제거
 6. 전시실: 작품 왼쪽 벽으로, 반사 고해상도(1.5x·2x) + 해상도 설정, 2D 보기 → 작가의 한마디, 조명 체크박스 표시 오류 수정, 작품 사진 교체(WebP 변환·비율), SSAO 반경 0.3 / 히어로: 반사 고해상도, 구 충돌체 + 미끄러짐 + 스프링 암, 벽 3면 + 천장 추가 
-7. 관리자: 탭 순서·아틀리에 명칭, 작품 스케일을 조명·렌더 전시실로 이동, 기본 시점(위치·회전·FOV) 편집, 아틀리에 Paint Surface, 전시 작품 썸네일 넘침 수정, FPS 표시 / 히어로: Renderer의 Rasterize 탭 제거 (현재 상태)
+7. 관리자: 탭 순서·아틀리에 명칭, 작품 스케일을 렌더링 전시실로 이동, 기본 시점(위치·회전·FOV) 편집, 아틀리에 Paint Surface, 전시 작품 썸네일 넘침 수정, FPS 표시 / 히어로: Renderer의 Rasterize 탭 제거
+8. <참고_dq> 쿼터니언·듀얼 쿼터니언을 math.wat·math.wgsl 로 포팅 
+9. 카메라 보간에 ScLERP 적용: 전시실 투어(가까운 이동은 ScLERP 한 번의 곡선 — 이전/다음 작품·처음↔1번·모아보기↔8번, 먼 이동·경로가 복도 밖이면 복도 경로), 히어로 「기본 시점」 버튼 부드러운 전환(오빗 리그를 ScLERP + 스프링 암, 조작 시 그 자리에서 정지), 관리자 「기본 시점으로 이동」
+10. 관리자 렌더링: Hierarchy 그룹 접기(Lights·Artworks·Settings, localStorage `atelier.admin.hierarchy`), 조명 Rail Offset(작품 중심 기준 레일 좌우 이동 + 작품 조준 유지), Main Camera 「미리보기와 연동」(직접 조작 시 기본 시점 값 갱신, 전시실은 quat_to_euler_zxy), 저장 안 된 변경 표시(● 저장·탭 점·이탈 경고, `settingsStore.dirty()`) / wasm·WGSL `quat_to_euler_zxy` 추가
+11. 관리자 「조명 · 렌더」 → 「렌더링」. Hierarchy 그룹·항목과 Inspector 패널 표시 순서 바꾸기(끌어서 놓기 · ▲▼ · Alt+↑/↓, `Sortable`·`useOrder`, localStorage `atelier.admin.order.*`, 「순서 초기화」), 기본 순서 Main Camera → Settings → Lights → Artworks, 조명 Transform 패널 분리 + 「기본 위치·회전으로」, 미리보기 연동 기본 꺼짐
+12. 전시실 작품 절두체 컬링: compute `shaders/objcull.wgsl`(시점 × 작품, viewProj 에서 6평면 → 경계 구 early-out + OBB) → `drawIndexedIndirect`. 시점 = 메인(사전 패스·SSAO 공용)·반사·그림자 레이어. 기기 기능 `indirect-first-instance` 필요(없으면 직접 그리기), 설정 `render.culling`(관리자 Render › Frustum Culling). GPU 패스 시간 측정 `src/gpu/profiler.ts`(timestamp-query), 개발용 `engine.benchmark(frames, culling)`. 측정 결과: 켬/끔 차이 측정 오차 이내(전체 GPU ≈3.4~4.0ms, 컬링 compute 0.002~0.005ms) (현재 상태)
 
 ---
 

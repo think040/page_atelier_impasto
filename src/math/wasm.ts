@@ -4,7 +4,7 @@
 // 메모리 배치
 //   [0, 4096)      스크래치 슬롯 (단일 연산 인자/결과)
 //   [65536, ...)   배치 힙 (정점 버퍼, 행렬 배열 등) — alloc()/free() 로 관리
-import type { float3, float4x4, quaternion } from "./types";
+import type { dualquaternion, float3, float4x4, quaternion, screw } from "./types";
 
 interface MathExports {
   memory: WebAssembly.Memory;
@@ -28,6 +28,27 @@ interface MathExports {
   quat_axis_angle(out: number, axis: number, angle: number): void;
   quat_look_rotation(out: number, forward: number, up: number): void;
   quat_slerp(out: number, a: number, b: number, t: number): void;
+  quat_conjugate(out: number, q: number): void;
+  quat_to_euler_zxy(out: number, q: number): void;
+  quat_to_mat3(out: number, q: number): void;
+  quat_from_mat3(out: number, m: number): void;
+  dq_from_rt(out: number, r: number, t: number): void;
+  dq_from_mat3(out: number, m: number, t: number): void;
+  dq_from_mat4(out: number, m: number): void;
+  dq_to_rt(outR: number, outT: number, q: number): void;
+  dq_to_mat4(out: number, q: number): void;
+  dq_conjugate0(out: number, q: number): void;
+  dq_conjugate1(out: number, q: number): void;
+  dq_mul(out: number, a: number, b: number): void;
+  dq_transform(out: number, q: number, v: number): void;
+  dq_scale(out: number, q: number, s: number): void;
+  dq_dot(a: number, b: number): number;
+  dq_normalize(out: number, q: number): void;
+  dq_lerp(out: number, a: number, b: number, t: number): void;
+  dq_to_screw(out: number, q: number): void;
+  dq_from_screw(out: number, o: number, d: number, l: number, m: number): void;
+  dq_sclerp(out: number, a: number, b: number, t: number): void;
+  dq_sclerp_debug(out: number, dbg: number, a: number, b: number, t: number): void;
 }
 
 // 스크래치 슬롯 (바이트 오프셋, 16B 정렬)
@@ -38,6 +59,9 @@ const S_V0 = 512;
 const S_V1 = 528;
 const S_V2 = 544;
 const S_V3 = 560;
+const S_DBG = 320; // dq_sclerp_debug 출력 3 × float3 (16B 간격)
+const S_SCREW = 384; // 스크류 파라미터 48B
+// 3072~3135 는 wasm 내부 스크래치(dq_sclerp)
 const HEAP_BASE = 65536;
 
 export class WasmMath {
@@ -223,6 +247,13 @@ export class WasmMath {
     return this.get4(S_V0);
   }
 
+  /** eulerZXY 의 역: 쿼터니언 → (x = pitch, y = yaw, z = roll) 라디안 */
+  toEulerZXY(q: quaternion): float3 {
+    this.put(S_V0, q);
+    this.x.quat_to_euler_zxy(S_V1, S_V0);
+    return this.get3(S_V1);
+  }
+
   axisAngle(axis: float3, angle: number): quaternion {
     this.put(S_V0, [axis[0], axis[1], axis[2], 0]);
     this.x.quat_axis_angle(S_V1, S_V0, angle);
@@ -241,6 +272,163 @@ export class WasmMath {
     this.put(S_V1, b);
     this.x.quat_slerp(S_V3, S_V0, S_V1, t);
     return this.get4(S_V3);
+  }
+
+  qconjugate(q: quaternion): quaternion {
+    this.put(S_V0, q);
+    this.x.quat_conjugate(S_V1, S_V0);
+    return this.get4(S_V1);
+  }
+
+  /** 회전 행렬 (열우선 3열, 각 열 float3) — <참고_dq> Quaternion::toMat */
+  quatToMat3(q: quaternion): [float3, float3, float3] {
+    this.put(S_V0, q);
+    this.x.quat_to_mat3(S_OUT, S_V0);
+    return [this.get3(S_OUT), this.get3(S_OUT + 16), this.get3(S_OUT + 32)];
+  }
+
+  /** 회전 행렬(열 3개) → 쿼터니언 — <참고_dq> Quaternion::fromMat */
+  quatFromMat3(cols: [float3, float3, float3]): quaternion {
+    cols.forEach((c, i) => this.put(S_A + i * 16, [c[0], c[1], c[2], 0]));
+    this.x.quat_from_mat3(S_V0, S_A);
+    return this.get4(S_V0);
+  }
+
+  // ── dual quaternion (<참고_dq> UtilityCS.hlsl) ──
+  // 곱셈 규약: dqMul(a, b) = a∘b (b 를 먼저 적용) — HLSL DualQuaternion::mul(b, a) 와 같은 결과
+  private putDq(ptr: number, q: dualquaternion) {
+    this.put(ptr, q.real);
+    this.put(ptr + 16, q.dual);
+  }
+
+  private getDq(ptr: number): dualquaternion {
+    return { real: this.get4(ptr), dual: this.get4(ptr + 16) };
+  }
+
+  /** 회전·이동 → DQ (fromRigidParam) */
+  dqFromRT(r: quaternion, t: float3): dualquaternion {
+    this.put(S_V0, r);
+    this.put(S_V1, [t[0], t[1], t[2], 0]);
+    this.x.dq_from_rt(S_OUT, S_V0, S_V1);
+    return this.getDq(S_OUT);
+  }
+
+  /** 열우선 강체 행렬(스케일 없음) → DQ */
+  dqFromMat4(m: ArrayLike<number>): dualquaternion {
+    this.put(S_A, m);
+    this.x.dq_from_mat4(S_OUT, S_A);
+    return this.getDq(S_OUT);
+  }
+
+  /** DQ → 회전·이동 (toRigidParam) */
+  dqToRT(q: dualquaternion): { r: quaternion; t: float3 } {
+    this.putDq(S_A, q);
+    this.x.dq_to_rt(S_V0, S_V1, S_A);
+    return { r: this.get4(S_V0), t: this.get3(S_V1) };
+  }
+
+  /** DQ → 열우선 강체 행렬 */
+  dqToMat4(q: dualquaternion, out?: float4x4): float4x4 {
+    this.putDq(S_A, q);
+    this.x.dq_to_mat4(S_OUT, S_A);
+    return this.getMat(S_OUT, out);
+  }
+
+  /** 쿼터니언 켤레 (단위 DQ 의 역변환) */
+  dqConjugate0(q: dualquaternion): dualquaternion {
+    this.putDq(S_A, q);
+    this.x.dq_conjugate0(S_OUT, S_A);
+    return this.getDq(S_OUT);
+  }
+
+  /** 쿼터니언 켤레 + 듀얼 수 켤레 */
+  dqConjugate1(q: dualquaternion): dualquaternion {
+    this.putDq(S_A, q);
+    this.x.dq_conjugate1(S_OUT, S_A);
+    return this.getDq(S_OUT);
+  }
+
+  /** a∘b : b 를 먼저 적용한 뒤 a */
+  dqMul(a: dualquaternion, b: dualquaternion): dualquaternion {
+    this.putDq(S_A, a);
+    this.putDq(S_B, b);
+    this.x.dq_mul(S_OUT, S_A, S_B);
+    return this.getDq(S_OUT);
+  }
+
+  /** 점 변환 R·v + t */
+  dqTransform(q: dualquaternion, v: float3): float3 {
+    this.putDq(S_A, q);
+    this.put(S_V0, [v[0], v[1], v[2], 0]);
+    this.x.dq_transform(S_V1, S_A, S_V0);
+    return this.get3(S_V1);
+  }
+
+  dqScale(q: dualquaternion, s: number): dualquaternion {
+    this.putDq(S_A, q);
+    this.x.dq_scale(S_OUT, S_A, s);
+    return this.getDq(S_OUT);
+  }
+
+  dqDot(a: dualquaternion, b: dualquaternion): number {
+    this.putDq(S_A, a);
+    this.putDq(S_B, b);
+    return this.x.dq_dot(S_A, S_B);
+  }
+
+  /** 단위 DQ 로 정규화 (|real| = 1, real·dual = 0) */
+  dqNormalize(q: dualquaternion): dualquaternion {
+    this.putDq(S_A, q);
+    this.x.dq_normalize(S_OUT, S_A);
+    return this.getDq(S_OUT);
+  }
+
+  /** 이동은 선형, 회전은 slerp 로 따로 보간 (<참고_dq> Lerp) */
+  dqLerp(a: dualquaternion, b: dualquaternion, t: number): dualquaternion {
+    this.putDq(S_A, a);
+    this.putDq(S_B, b);
+    this.x.dq_lerp(S_OUT, S_A, S_B, t);
+    return this.getDq(S_OUT);
+  }
+
+  dqToScrew(q: dualquaternion): screw {
+    this.putDq(S_A, q);
+    this.x.dq_to_screw(S_SCREW, S_A);
+    const h = this.get4(S_SCREW);
+    return { o: h[0], d: h[1], l: this.get3(S_SCREW + 16), m: this.get3(S_SCREW + 32) };
+  }
+
+  dqFromScrew(s: screw): dualquaternion {
+    this.put(S_V0, [s.l[0], s.l[1], s.l[2], 0]);
+    this.put(S_V1, [s.m[0], s.m[1], s.m[2], 0]);
+    this.x.dq_from_screw(S_OUT, s.o, s.d, S_V0, S_V1);
+    return this.getDq(S_OUT);
+  }
+
+  /**
+   * 스크류 선형 보간 (ScLERP, <참고_dq> scLerp). a → b 를 하나의 나선 운동으로 등속 보간한다.
+   * 원본과 달리 모든 각도에서 스크류를 쓰고, 회전이 거의 없으면 순수 이동으로 처리한다.
+   */
+  dqScLerp(a: dualquaternion, b: dualquaternion, t: number): dualquaternion {
+    this.putDq(S_A, a);
+    this.putDq(S_B, b);
+    this.x.dq_sclerp(S_OUT, S_A, S_B, t);
+    return this.getDq(S_OUT);
+  }
+
+  /** ScLERP + 디버그(<참고_dq> scLerp_debug): rp 스크류 축 위의 점, rb·rl 축 방향 이동의 시작·끝 (월드) */
+  dqScLerpDebug(a: dualquaternion, b: dualquaternion, t: number): { q: dualquaternion; rp: float3; rb: float3; rl: float3 } {
+    this.putDq(S_A, a);
+    this.putDq(S_B, b);
+    this.x.dq_sclerp_debug(S_OUT, S_DBG, S_A, S_B, t);
+    return { q: this.getDq(S_OUT), rp: this.get3(S_DBG), rb: this.get3(S_DBG + 16), rl: this.get3(S_DBG + 32) };
+  }
+
+  /** 카메라 등에 쓰는 편의 함수: 두 위치·회전 사이를 ScLERP 로 보간 */
+  scLerpPose(posA: float3, rotA: quaternion, posB: float3, rotB: quaternion, t: number): { pos: float3; rot: quaternion } {
+    const q = this.dqScLerp(this.dqFromRT(rotA, posA), this.dqFromRT(rotB, posB), t);
+    const r = this.dqToRT(q);
+    return { pos: r.t, rot: r.r };
   }
 
   /** 회전의 forward(+z) 축 */
@@ -272,6 +460,7 @@ const imports = {
     cos: Math.cos,
     acos: (x: number) => Math.acos(Math.min(1, Math.max(-1, x))),
     tan: Math.tan,
+    atan2: Math.atan2,
   },
 };
 
