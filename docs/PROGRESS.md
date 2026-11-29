@@ -1,6 +1,6 @@
 # 로그아웃 아틀리에 — 진행 상황 (이어서 작업하기용)
 
-> 마지막 정리: 2026-11-28
+> 마지막 정리: 2026-11-29
 > 원본 요청서: `D:\WebProgramming\AI_hompage_data\Prompt\page_atelier_impasto.txt`
 > 참고 프로젝트: <참고1> `../page_wgpu_hmap` · <참고2> `../page_lecture_site` · <참고4> GitHub `think040/page_atelier_impasto` (카피 문서만)
 
@@ -32,7 +32,9 @@
 | 강의 구조 | **section / lesson 사용** (오프라인은 회차별 날짜·시간·장소) |
 | 히어로 작품 높이 | 눈높이 **1.45m** (<참고1>과 동일) |
 | 히어로 인스펙터 | **방문자 체험용** (저장 안 됨). 사이트 반영값은 관리자 페이지에서만 저장 |
-| 히어로 카메라 | **<참고1>과 똑같은 조작** (충돌·이동 제한 없음, 벽 통과 가능) — 최종 결정 |
+| 히어로 카메라 | 조작은 **<참고1>과 동일** + **구 충돌체(반경 4cm) · 면 따라 미끄러짐 · 스프링 암** (튕김 없음). 닫힌 방(벽 4면+천장)과 캔버스 상자 안으로 못 들어감 |
+| 전시 작품 위치 | 처음 시점 기준 **왼쪽 벽**, 가까운 쪽부터 1~9번 |
+| 작품 크기 입력 | **긴 변 cm** 만 입력, 짧은 변은 사진 비율로 자동 계산 |
 | 글꼴 | <참고1> 분위기: **Geist + Geist Mono + Pretendard(자체 호스팅, dynamic subset)** |
 | 결제 | 토스페이먼츠 **테스트 모드만** (샘플 사이트) |
 
@@ -43,15 +45,16 @@
 ### 아틀리에 (소개) `/`
 - 히어로 3D 감상실: Rasterize만, **Directional 조명만**, 바닥 평면 반사(은은하게), 하이트맵 임파스토(변위 + 자기그림자 + Horizon AO)
 - 카메라: <참고1>과 동일 — 좌클릭 회전 / 우클릭·Shift 이동 / 캔버스 클릭 후 휠 줌·WASD·QE·방향키 / Esc 해제 / 터치는 "3D 조작" 켤 때만
+- 충돌: 방(벽 4면·바닥·천장, 폭 8 · 깊이 7 · 높이 3.4m)과 캔버스 상자(물감 두께~벽 틈 포함). 회전 중심이 막히면 W 전진량은 다가가는 데 사용, 줌아웃은 벽 앞에서 멈춤 (`src/scene/heroCamera.ts`)
 - 인스펙터: <참고1> 디자인, 탭은 **Directional Light · Render** 두 개만. Auto Rotate(°/s)로 빛 회전. 품질 프리셋 변경 시 렌더러 재시작, 물감 두께 변경 시 노멀/AO GPU 재계산
 - "빛 움직이기" 버튼은 제거됨
 - 본문: <참고4> 카피를 바탕으로 절제된 문구 (공감 → 손끝·물감·빛 → 임파스토 설명 → 대상 → 클래스 → 전시 → 오시는 길)
 
 ### 전시실 `/exhibition`
-- WebGPU 긴 복도(폭 4.2 · 높이 3.4 · 길이 27.6m), 오른쪽 벽에 작품 9점(두께 있는 3D 캔버스 메시, 일반 사진 텍스처)
+- WebGPU 긴 복도(폭 4.2 · 높이 3.4 · 길이 27.6m), **왼쪽 벽**에 작품 9점(두께 있는 3D 캔버스 메시, 일반 사진 텍스처)
 - 시작: 좁은 벽에서 반대편 좁은 벽을 바라봄
 - 작품 클릭 → ① 가는 방향 복도 끝을 보도록 회전 → ② 이동 → ③ 작품을 보도록 회전 (다음 작품이 화면 끝에 살짝 보이게)
-- "이미지로 보기" → 인스타그램 형식 2D 카드
+- "이미지로 보기" → **작가의 한마디** 카드 (사진 + 제목·연도·재료·크기 + 작가 글, `ArtistNoteViewer`)
 - 9점 모두 보면 끝 벽에 **3×3 그리드** 등장 + "모아 보기" / "처음 위치로"
 - PC 수동 조작: WASD·QE·드래그·휠, 이동 범위 제한 / 모바일: 탭·좌우 스와이프
 - 천장 스포트 조명 9 + 그리드 조명 3 + 채움광, 바닥 반사, **SSAO**(모서리 음영 확대, 직접광에도 60% 적용)
@@ -69,7 +72,11 @@
 - 카카오 버튼(목업 로그인), 구글은 "준비 중", 강사 체험 계정 버튼
 
 ### 관리자 `/admin` (강사만)
-- **조명 · 렌더**: Unity 풍 Hierarchy / 실시간 미리보기 / Inspector
+- **전시 작품**: 9점의 제목·연도·재료·작가의 한마디 편집, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 캔버스 메시 비율 자동 변경 — `src/scene/artworkStore.ts` (정보 localStorage `atelier.artworks`, 사진 IndexedDB `atelier/images`)
+- **조명 · 렌더**: Unity 풍 Hierarchy / 실시간 미리보기 / Inspector (반사 해상도 1/4~2x). 탭 순서 [아틀리에] [전시실]
+  - Hierarchy **Main Camera**: 기본 시점(전시실 위치·Yaw·Pitch / 아틀리에 Pivot·Yaw·Pitch·Distance)·FOV, "현재 미리보기 시점을 기본으로" → `settings.camera` (처음 화면 · 처음 위치로 / 기본 시점 버튼)
+  - 전시실 Hierarchy **Artworks**: 작품별 Scale(긴 변 cm) 슬라이더 → 미리보기 캔버스 즉시 갱신 (artworkStore, 바로 저장)
+  - 아틀리에 **Paint Surface** (Height Scale·Gloss·AO·Self-Shadow), Render › **FPS 표시**(디버그, `render.showFps`, 멈춰 있으면 idle)
   - 조명별: 위치·회전·색·색온도·세기·범위·각도·그림자(종류·세기·Bias·Normal Bias·Near·Softness), Auto Rotate(Directional), "작품 쪽으로 조준"
   - 그림자 해상도·PCSS 샘플, 바닥 반사, **SSAO**(반경·세기·직접광 영향·샘플·Bias·블러·해상도·AO만 보기), Render(품질·MSAA·렌더 배율·와이어프레임·기즈모·노출 등), Camera
   - 저장 / 되돌리기 / 기본값
@@ -91,7 +98,7 @@
 
 ### 주요 파일
 ```
-src/scene/settings.ts      조명·그림자·반사·SSAO·렌더 설정 + 스토어 (SETTINGS_VERSION = 4, localStorage "atelier.settings")
+src/scene/settings.ts      조명·그림자·반사·SSAO·렌더 설정 + 스토어 (SETTINGS_VERSION = 5, v4 저장값은 migrateV4 로 자동 변환)
 src/scene/layout.ts        복도·히어로 공간 치수, 작품 배치
 src/scene/artworks.ts      작품 9점 정보 (제목·크기·설명)
 src/scene/heroCamera.ts    히어로 카메라 기본값·범위 (<참고1>과 동일)
@@ -122,7 +129,9 @@ scripts/                   build-wasm, test-math, make-placeholder-art(npm run a
 2. 히어로: 카메라 <참고1>처럼(근접 질감), "빛 움직이기" 제거, 인스펙터(Directional·Render) 추가 / 전시실: SSAO + 모서리 음영 확대 → 반영
 3. 히어로: W로 다가갈 때 일찍 밀림 → 카메라 기준 충돌로 수정 / 글꼴 <참고1> 분위기 → Geist + Pretendard
 4. 히어로: A·D 키가 안 먹힘 → 원인(충돌 로직이 좌우 이동까지 막음) 수정
-5. 히어로: **카메라 조작만 <참고1>과 완전히 같게** → 충돌·이동 제한·보간 제거 (현재 상태)
+5. 히어로: **카메라 조작만 <참고1>과 완전히 같게** → 충돌·이동 제한·보간 제거
+6. 전시실: 작품 왼쪽 벽으로, 반사 고해상도(1.5x·2x) + 해상도 설정, 2D 보기 → 작가의 한마디, 조명 체크박스 표시 오류 수정, 작품 사진 교체(WebP 변환·비율), SSAO 반경 0.3 / 히어로: 반사 고해상도, 구 충돌체 + 미끄러짐 + 스프링 암, 벽 3면 + 천장 추가 
+7. 관리자: 탭 순서·아틀리에 명칭, 작품 스케일을 조명·렌더 전시실로 이동, 기본 시점(위치·회전·FOV) 편집, 아틀리에 Paint Surface, 전시 작품 썸네일 넘침 수정, FPS 표시 / 히어로: Renderer의 Rasterize 탭 제거 (현재 상태)
 
 ---
 
@@ -130,8 +139,10 @@ scripts/                   build-wasm, test-math, make-placeholder-art(npm run a
 
 - 데이터는 모두 **브라우저 localStorage 목업** (결제·로그인·영상 없음)
 - 전시 작품·클래스·키트·수강생 작품 이미지는 **임시 이미지**, 상세페이지 이미지는 "SAMPLE" 표시가 있는 생성 이미지
-- 설정 버전이 4로 올라가 이전에 관리자에서 저장한 조명값은 초기화됨
-- 히어로 카메라는 이제 벽을 통과할 수 있음 (<참고1>과 동일 — 사용자 결정)
+- 설정 v5: 저장값은 유지하고 작품 조명 위치·방향, 반사 해상도·블러, SSAO 반경만 새 기본값으로 갱신
+- 설정 v6: 저장값 유지 + camera.position/yaw/pitch/distance, render.showFps 만 기본값으로 채움
+- 업로드한 작품 사진은 이 브라우저 IndexedDB 에만 있음 (다른 기기·브라우저에는 안 보임 → 3단계에서 Supabase Storage)
+- Safari 는 브라우저 안 WebP 인코딩이 제한적이라 JPG 로 저장될 수 있음 (관리자 화면에 안내 표시)
 - 실제 기기 fps·모바일 화면은 아직 사용자 확인 전
 - GitHub: `think040/page_atelier_impasto` 의 **`main`** 에 병합 완료 (작업 브랜치 `feat/phase1-client` 는 삭제됨)
 

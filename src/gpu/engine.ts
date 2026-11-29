@@ -148,6 +148,8 @@ export class Engine {
   renderedFrames = 0;
   private fpsTime = 0;
   private fps = 0;
+  /** 마지막으로 그린 시각 — 쉬다가 다시 그릴 때 쉰 시간이 fps 계산에 섞이지 않게 */
+  private lastRenderAt = 0;
   private resizeObserver?: ResizeObserver;
   private intersection?: IntersectionObserver;
   private geometryThread: "worker" | "main" = "main";
@@ -475,17 +477,17 @@ export class Engine {
     this.roomCount = geo.room.indices.length;
     this.roomEdges = geo.room.edges.length;
 
-    if (!this.canvasVB) {
-      this.canvasVB = make("canvas vb", geo.canvas.vertices, V);
-      this.canvasIB = make("canvas ib", geo.canvas.indices, I);
-      this.canvasEB = make("canvas edges", geo.canvas.edges, I);
-      const n = this.setup.canvases.length;
-      this.drawRanges = geo.canvas.ranges.slice(0, n).map((r, i) => ({ ...r, instance: i }));
-      this.shadowRanges =
-        this.setup.kind === "hero"
-          ? [{ ...geo.canvas.ranges[n], instance: 0 }]
-          : this.drawRanges.slice();
-    }
+    // 캔버스 메시는 작품 크기(비율)가 바뀌면 다시 만든다
+    this.canvasVB?.destroy();
+    this.canvasIB?.destroy();
+    this.canvasEB?.destroy();
+    this.canvasVB = make("canvas vb", geo.canvas.vertices, V);
+    this.canvasIB = make("canvas ib", geo.canvas.indices, I);
+    this.canvasEB = make("canvas edges", geo.canvas.edges, I);
+    const n = this.setup.canvases.length;
+    this.drawRanges = geo.canvas.ranges.slice(0, n).map((r, i) => ({ ...r, instance: i }));
+    this.shadowRanges =
+      this.setup.kind === "hero" ? [{ ...geo.canvas.ranges[n], instance: 0 }] : this.drawRanges.slice();
     if (geo.heroGrid && !this.gridVB) {
       this.gridVB = make("grid vb", geo.heroGrid.uvs, V);
       this.gridIB = make("grid ib", geo.heroGrid.indices, I);
@@ -496,9 +498,50 @@ export class Engine {
     }
   }
 
+  private mips?: MipGenerator;
+  /** 작품 텍스처 배열의 레이어별 이미지 URL (바뀐 레이어만 다시 올린다) */
+  private loadedImages: string[] = [];
+  private artworkUpdate: Promise<void> = Promise.resolve();
+
+  /**
+   * 작품 정보·사진이 바뀌었을 때 (관리자 "전시 작품" 탭): 캔버스 크기·배치, 메시, 바뀐 레이어 텍스처만 갱신.
+   * 연속 호출은 순서대로 처리한다.
+   */
+  updateArtworks(setup: SceneSetup): Promise<void> {
+    this.artworkUpdate = this.artworkUpdate.then(async () => {
+      if (this.disposed || this.setup.kind !== "gallery") return;
+      const prevHighlight = this.instances.map((x) => x.highlight);
+      this.setup = setup;
+      this.instances = setup.canvases.map((c, i) => ({ ...c.instance, highlight: prevHighlight[i] ?? 0 }));
+      this.instancesDirty = true;
+      const geo = await requestGeometry(this.geometryRequest());
+      if (this.disposed) return;
+      this.uploadGeometry(geo);
+      const d = this.device;
+      const size = this.artTex.width;
+      const changed = setup.images.map((u, i) => (u !== this.loadedImages[i] ? i : -1)).filter((i) => i >= 0);
+      if (changed.length) {
+        const bitmaps = await Promise.all(changed.map((i) => fetchBitmap(setup.images[i], { resize: [size, size] })));
+        if (this.disposed) return;
+        changed.forEach((layer, k) => {
+          d.queue.copyExternalImageToTexture({ source: bitmaps[k] }, { texture: this.artTex, origin: [0, 0, layer] }, [size, size]);
+          bitmaps[k].close();
+          this.loadedImages[layer] = setup.images[layer];
+        });
+        const enc = d.createCommandEncoder();
+        this.mips!.generate(enc, this.artTex, changed);
+        d.queue.submit([enc.finish()]);
+      }
+      this.shadowDirty = true;
+      this.requestRender();
+    });
+    return this.artworkUpdate;
+  }
+
   private async loadTextures(report: (r: number, label: string) => void) {
     const d = this.device;
-    const mips = new MipGenerator(d);
+    const mips = (this.mips = new MipGenerator(d));
+    this.loadedImages = this.setup.images.slice();
     if (this.setup.kind === "gallery") {
       const size = this.quality.artTextureSize;
       let done = 0;
@@ -699,6 +742,11 @@ export class Engine {
       this.disposed = true;
       return;
     }
+    if (now - this.lastRenderAt > 1000) {
+      this.frameCount = 0;
+      this.fpsTime = now;
+    }
+    this.lastRenderAt = now;
     this.frameCount++;
     this.renderedFrames++;
     if (now - this.fpsTime > 500) {
@@ -905,8 +953,8 @@ export class Engine {
     this.hdrMsaa = msaa > 1 ? d.createTexture({ label: "hdr msaa", size: [rw, rh], format: HDR_FORMAT, sampleCount: msaa, usage: T.RENDER_ATTACHMENT }) : undefined;
     this.depthTex = d.createTexture({ label: "depth", size: [rw, rh], format: DEPTH_FORMAT, sampleCount: msaa, usage: T.RENDER_ATTACHMENT });
 
-    this.reflW = Math.max(1, Math.round(rw * reflScale));
-    this.reflH = Math.max(1, Math.round(rh * reflScale));
+    this.reflW = Math.min(maxDim, Math.max(1, Math.round(rw * reflScale)));
+    this.reflH = Math.min(maxDim, Math.max(1, Math.round(rh * reflScale)));
     this.reflTex = d.createTexture({ label: "refl", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
     this.reflTmp = d.createTexture({ label: "refl tmp", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
     this.reflBlur = d.createTexture({ label: "refl blur", size: [this.reflW, this.reflH], format: HDR_FORMAT, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });

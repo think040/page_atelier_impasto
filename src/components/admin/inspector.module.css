@@ -240,8 +240,17 @@
   content: "▸";
 }
 
+.panelWrap {
+  position: relative;
+}
+
 .panelRight {
-  margin-left: auto;
+  position: absolute;
+  top: 0;
+  right: 10px;
+  height: 31px;
+  display: flex;
+  align-items: center;
 }
 
 .panelBody {
@@ -404,4 +413,25 @@
   .hierarchy {
     max-height: 180px;
   }
+}
+
+/* 작품 인스펙터 썸네일 */
+.artPreview {
+  height: 140px;
+  margin: 4px 10px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1b1815;
+  border-radius: 3px;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.artPreview img {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
 }

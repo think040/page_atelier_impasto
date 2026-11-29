@@ -25,7 +25,7 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     artTextureSize: 1024,
     maxShadowResolution: 4096,
     pcfSamples: 16,
-    maxReflectionScale: 1,
+    maxReflectionScale: 2,
   },
   medium: {
     level: "medium",
@@ -36,7 +36,7 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     artTextureSize: 1024,
     maxShadowResolution: 2048,
     pcfSamples: 12,
-    maxReflectionScale: 0.5,
+    maxReflectionScale: 1,
   },
   low: {
     level: "low",
@@ -47,7 +47,7 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     artTextureSize: 512,
     maxShadowResolution: 1024,
     pcfSamples: 8,
-    maxReflectionScale: 0.25,
+    maxReflectionScale: 0.5,
   },
 };
 

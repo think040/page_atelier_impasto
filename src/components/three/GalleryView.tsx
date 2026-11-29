@@ -2,19 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TourController, type TourState } from "@/gpu/controllers/tour";
-import { ARTWORKS } from "@/scene/artworks";
+import type { Artwork } from "@/scene/artworks";
+import { useArtworks } from "@/scene/useArtworks";
+import { useSiteSettings } from "@/scene/useSiteSettings";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
-import ImageViewer from "./ImageViewer";
+import ArtistNoteViewer from "./ArtistNoteViewer";
+import FpsBadge from "./FpsBadge";
 import Loader from "./Loader";
 import styles from "./gallery.module.css";
 
-const N = ARTWORKS.length;
 
 export default function GalleryView() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [tour, setTour] = useState<TourState | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
+  const ARTWORKS = useArtworks();
+  const N = ARTWORKS.length;
+  const gs = useSiteSettings().gallery;
 
   useEffect(() => {
     setIsDesktop(window.matchMedia("(pointer: fine)").matches);
@@ -22,7 +27,7 @@ export default function GalleryView() {
 
   const make = useCallback<ControllerFactory<TourController>>(
     (math, engine, settings) => {
-      const c = new TourController(math, engine, settings.camera.fov);
+      const c = new TourController(math, engine, settings.camera.fov, settings.camera);
       c.moveSpeed = settings.camera.moveSpeed;
       c.lookSpeed = settings.camera.lookSpeed;
       c.onState = setTour;
@@ -37,6 +42,12 @@ export default function GalleryView() {
   const h = useSceneEngine("gallery", canvasRef, make);
   const ctrl = h.controller;
 
+  // 관리자가 처음 위치를 바꾸면 '처음 위치로'의 목적지를 갱신
+  const cam = gs.camera;
+  useEffect(() => {
+    ctrl?.setHome({ position: cam.position, yaw: cam.yaw, pitch: cam.pitch });
+  }, [ctrl, cam.position, cam.yaw, cam.pitch]);
+
   // 강조: 현재 보는 작품
   useEffect(() => {
     h.engine?.setHighlight(tour?.focus ?? -1);
@@ -50,8 +61,9 @@ export default function GalleryView() {
     <div className={styles.root}>
       <canvas ref={canvasRef} className={styles.canvas} aria-label="3D 전시실. 작품을 눌러 감상할 수 있습니다." />
 
+      {gs.render.showFps && h.status === "ready" && <FpsBadge stats={h.stats} className={styles.fps} />}
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
-      {h.status === "error" && <Fallback message={h.error} onOpen={setViewer} />}
+      {h.status === "error" && <Fallback message={h.error} onOpen={setViewer} artworks={ARTWORKS} />}
 
       {h.status === "ready" && tour && ctrl && (
         <>
@@ -78,7 +90,7 @@ export default function GalleryView() {
 
           {tour.atHome && visitedCount === 0 && !tour.moving && (
             <div className={styles.intro}>
-              <p>오른쪽 벽의 작품을 누르면 그 앞으로 걸어갑니다.</p>
+              <p>왼쪽 벽의 작품을 누르면 그 앞으로 걸어갑니다.</p>
               <button className="btn" onClick={() => ctrl.goTo(0)}>
                 첫 작품부터 보기
               </button>
@@ -148,13 +160,13 @@ export default function GalleryView() {
       )}
 
       {viewer !== null && (
-        <ImageViewer index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} />
+        <ArtistNoteViewer artworks={ARTWORKS} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} />
       )}
     </div>
   );
 }
 
-function Fallback({ message, onOpen }: { message: string | null; onOpen: (i: number) => void }) {
+function Fallback({ message, onOpen, artworks }: { message: string | null; onOpen: (i: number) => void; artworks: Artwork[] }) {
   return (
     <div className={styles.fallback}>
       <div className={styles.fallbackHead}>
@@ -163,7 +175,7 @@ function Fallback({ message, onOpen }: { message: string | null; onOpen: (i: num
         {message && <p className={styles.fallbackErr}>{message}</p>}
       </div>
       <div className={styles.fallbackGrid}>
-        {ARTWORKS.map((a, i) => (
+        {artworks.map((a, i) => (
           <button key={a.id} onClick={() => onOpen(i)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={a.image} alt={a.title} />

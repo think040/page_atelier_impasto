@@ -1,0 +1,25 @@
+.badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 30;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 62%);
+  color: #b8f5a0;
+  font: 500 11px/1.4 var(--font-mono, ui-monospace, monospace);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.badge b {
+  font-weight: 600;
+  min-width: 46px;
+}
+
+.badge span {
+  color: rgb(255 255 255 / 70%);
+}

@@ -128,13 +128,17 @@ export function Vec3Field({ label, value, onChange, step = 0.05 }: { label: stri
 
 export function Panel({ title, children, icon, right }: { title: string; children: React.ReactNode; icon?: string; right?: React.ReactNode }) {
   return (
-    <details className={styles.panel} open>
-      <summary className={styles.panelHead}>
-        {icon && <span className={styles.icon}>{icon}</span>}
-        <span>{title}</span>
-        {right && <span className={styles.panelRight} onClick={(e) => e.preventDefault()}>{right}</span>}
-      </summary>
-      <div className={styles.panelBody}>{children}</div>
-    </details>
+    // 제목줄 오른쪽 컨트롤(활성 체크박스 등)은 <summary> 밖에 둔다.
+    // summary 안에서 클릭 기본 동작을 막으면 체크 상태는 바뀌어도 체크 표시가 되돌아가는 문제가 있었다.
+    <div className={styles.panelWrap}>
+      <details className={styles.panel} open>
+        <summary className={styles.panelHead}>
+          {icon && <span className={styles.icon}>{icon}</span>}
+          <span>{title}</span>
+        </summary>
+        <div className={styles.panelBody}>{children}</div>
+      </details>
+      {right && <span className={styles.panelRight}>{right}</span>}
+    </div>
   );
 }

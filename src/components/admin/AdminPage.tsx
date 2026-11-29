@@ -5,15 +5,17 @@ import { useState } from "react";
 import { resetDb, useDb, won } from "@/data/db";
 import { useSession } from "@/data/session";
 import SceneInspector from "./SceneInspector";
+import ArtworkManager from "./ArtworkManager";
 import CourseManager from "./CourseManager";
 import KitManager from "./KitManager";
 import WorksManager from "./WorksManager";
 import styles from "./admin.module.css";
 
-type Tab = "scene" | "courses" | "kits" | "works" | "orders";
+type Tab = "scene" | "artworks" | "courses" | "kits" | "works" | "orders";
 
 const TABS: [Tab, string][] = [
   ["scene", "조명 · 렌더"],
+  ["artworks", "전시 작품"],
   ["courses", "클래스"],
   ["kits", "DIY 키트"],
   ["works", "수강생 작품"],
@@ -47,6 +49,7 @@ export default function AdminPage() {
         <span className={styles.tabsNote}>1단계 목업: 브라우저(localStorage)에 저장 · 3단계에서 Supabase 로 연결</span>
       </nav>
       {tab === "scene" && <SceneInspector />}
+      {tab === "artworks" && <ArtworkManager />}
       {tab === "courses" && <CourseManager />}
       {tab === "kits" && <KitManager />}
       {tab === "works" && <WorksManager />}

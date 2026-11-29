@@ -101,9 +101,11 @@ export class MipGenerator {
     return p;
   }
 
-  generate(encoder: GPUCommandEncoder, texture: GPUTexture): void {
+  /** layers 를 주면 그 레이어만 다시 만든다 (작품 사진 교체 시) */
+  generate(encoder: GPUCommandEncoder, texture: GPUTexture, layers?: number[]): void {
     const pipeline = this.pipeline(texture.format);
-    for (let layer = 0; layer < texture.depthOrArrayLayers; layer++) {
+    const list = layers ?? Array.from({ length: texture.depthOrArrayLayers }, (_, i) => i);
+    for (const layer of list) {
       for (let level = 1; level < texture.mipLevelCount; level++) {
         const view = (lv: number) =>
           texture.createView({ dimension: "2d", baseMipLevel: lv, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 });

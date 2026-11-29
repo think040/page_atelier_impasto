@@ -1,7 +1,8 @@
 // 엔진에 넘길 장면 구성 (캔버스 인스턴스, 이미지, 그림자 범위)
 import type { WasmMath } from "@/math/wasm";
 import type { SceneSetup } from "@/gpu/engine";
-import { ARTWORKS, HERO_ARTWORK } from "./artworks";
+import { HERO_ARTWORK } from "./artworks";
+import { artworkStore } from "./artworkStore";
 import { GALLERY, HERO_TARGET, gridPlacement, heroPlacement, wallPlacement, type Placement } from "./layout";
 
 function instanceFrom(math: WasmMath, p: Placement, layer: number, kind: number) {
@@ -16,14 +17,16 @@ function instanceFrom(math: WasmMath, p: Placement, layer: number, kind: number)
   };
 }
 
+/** 전시실 구성. 작품 크기·사진은 artworkStore(관리자 편집값)를 따른다 */
 export function gallerySetup(math: WasmMath): SceneSetup {
+  const arts = artworkStore.get();
   const canvases = [
-    ...ARTWORKS.map((_, i) => ({ instance: instanceFrom(math, wallPlacement(i), i, 0), withFront: true })),
-    ...ARTWORKS.map((_, i) => ({ instance: instanceFrom(math, gridPlacement(i), i, 1), withFront: true })),
+    ...arts.map((_, i) => ({ instance: instanceFrom(math, wallPlacement(i), i, 0), withFront: true })),
+    ...arts.map((_, i) => ({ instance: instanceFrom(math, gridPlacement(i), i, 1), withFront: true })),
   ];
   return {
     kind: "gallery",
-    images: ARTWORKS.map((a) => a.image),
+    images: arts.map((a) => a.image),
     canvases,
     dirShadowCenter: [0, 1.5, GALLERY.length / 2],
     dirShadowHalf: GALLERY.length / 2,

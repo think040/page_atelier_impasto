@@ -19,7 +19,7 @@ export const ARTIST = {
   location: "서울 · 성수",
 };
 
-export const ARTWORKS: Artwork[] = [
+export const DEFAULT_ARTWORKS: Artwork[] = [
   {
     id: "w01",
     title: "퇴근길의 붉은 결",
@@ -119,3 +119,5 @@ export const HERO_ARTWORK = {
   color: "/art/hero/color.webp",
   height: "/art/hero/height.webp",
 };
+
+export const ARTWORK_COUNT = DEFAULT_ARTWORKS.length;

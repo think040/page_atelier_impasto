@@ -254,8 +254,8 @@ export function buildGalleryRoom(math: WasmMath, fixtures: FixtureSpec[]): Mesh 
 
   m.plane([x0, 0, 0], [W, 0, 0], [0, 0, L], [0, 1, 0], MAT.floor); // 바닥
   m.plane([x0, H, L], [W, 0, 0], [0, 0, -L], [0, -1, 0], MAT.ceiling); // 천장
-  m.plane([x0, 0, L], [0, 0, -L], [0, H, 0], [1, 0, 0], MAT.wall); // 왼쪽 벽
-  m.plane([x1, 0, 0], [0, 0, L], [0, H, 0], [-1, 0, 0], MAT.wall); // 오른쪽 벽 (작품)
+  m.plane([x0, 0, L], [0, 0, -L], [0, H, 0], [1, 0, 0], MAT.wall); // 왼쪽 벽 (작품)
+  m.plane([x1, 0, 0], [0, 0, L], [0, H, 0], [-1, 0, 0], MAT.wall); // 오른쪽 벽
   m.plane([x0, 0, 0], [W, 0, 0], [0, H, 0], [0, 0, 1], MAT.wall); // 시작 벽
   m.plane([x1, 0, L], [-W, 0, 0], [0, H, 0], [0, 0, -1], MAT.endwall); // 끝 벽 (3x3 그리드)
 
@@ -267,8 +267,8 @@ export function buildGalleryRoom(math: WasmMath, fixtures: FixtureSpec[]): Mesh 
   m.box([x0, 0, 0], [x1, bh, bd], MAT.trim, true);
   m.box([x0, 0, L - bd], [x1, bh, L], MAT.trim, true);
 
-  // 천장 조명 레일
-  const railX = W / 2 - 1.25;
+  // 천장 조명 레일 (작품이 걸린 왼쪽 벽 쪽)
+  const railX = -W / 2 + 1.25;
   m.box([railX - 0.02, H - 0.035, 1.2], [railX + 0.02, H, L - 2.6], MAT.metal);
   m.box([-1.6, H - 0.035, L - 1.72], [1.6, H, L - 1.68], MAT.metal);
 
@@ -277,12 +277,24 @@ export function buildGalleryRoom(math: WasmMath, fixtures: FixtureSpec[]): Mesh 
 }
 
 // ── 히어로 감상실 ────────────────────────────────────────────
+// 전시실처럼 벽 4면 + 천장으로 닫힌 방. 작품 벽은 z = 0, 관람자 쪽은 -z.
+// 벽·천장은 그림자를 드리우지 않으므로(그림자는 캔버스만) Directional 조명은 그대로 작품을 비춘다.
 export function buildHeroRoom(): Mesh {
   const m = new MeshBuilder();
-  const { wallHalfW: W, wallTop, floorDepth } = HERO;
-  m.plane([W, 0, 0], [-2 * W, 0, 0], [0, wallTop, 0], [0, 0, -1], MAT.wall);
-  m.plane([-W, 0, -floorDepth], [2 * W, 0, 0], [0, 0, floorDepth], [0, 1, 0], MAT.floor);
-  m.box([-W, 0, -0.014], [W, 0.085, 0], MAT.trim, true);
+  const { wallHalfW: W, height: H, floorDepth: D } = HERO;
+  m.plane([W, 0, 0], [-2 * W, 0, 0], [0, H, 0], [0, 0, -1], MAT.wall); // 작품 벽
+  m.plane([-W, 0, -D], [2 * W, 0, 0], [0, 0, D], [0, 1, 0], MAT.floor); // 바닥
+  m.plane([-W, H, 0], [2 * W, 0, 0], [0, 0, -D], [0, -1, 0], MAT.ceiling); // 천장
+  m.plane([-W, 0, 0], [0, 0, -D], [0, H, 0], [1, 0, 0], MAT.wall); // 왼쪽 벽
+  m.plane([W, 0, -D], [0, 0, D], [0, H, 0], [-1, 0, 0], MAT.wall); // 오른쪽 벽
+  m.plane([-W, 0, -D], [2 * W, 0, 0], [0, H, 0], [0, 0, 1], MAT.wall); // 뒤쪽 벽
+  // 걸레받이
+  const bh = 0.085;
+  const bd = 0.014;
+  m.box([-W, 0, -bd], [W, bh, 0], MAT.trim, true);
+  m.box([-W, 0, -D], [-W + bd, bh, 0], MAT.trim, true);
+  m.box([W - bd, 0, -D], [W, bh, 0], MAT.trim, true);
+  m.box([-W, 0, -D], [W, bh, -D + bd], MAT.trim, true);
   return m.build();
 }
 

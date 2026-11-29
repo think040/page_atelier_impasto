@@ -1,21 +1,26 @@
 "use client";
 // 조명·그림자·반사·렌더 설정 (Unity Lighting / Light Inspector 참고)
-// 좌: Hierarchy(조명 목록) · 가운데: 실시간 미리보기 · 우: Inspector
+// 좌: Hierarchy(조명 · 카메라 · 작품) · 가운데: 실시간 미리보기 · 우: Inspector
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { TourController } from "@/gpu/controllers/tour";
 import type { Controller } from "@/gpu/engine";
-import { ARTWORKS } from "@/scene/artworks";
+import { ARTWORK_COUNT } from "@/scene/artworks";
 import { GALLERY, gridPlacement, paintingCenter } from "@/scene/layout";
-import { HERO_CAMERA_DEFAULT, HERO_CAMERA_LIMITS } from "@/scene/heroCamera";
+import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera";
+import { artworkStore, sizeForAspect } from "@/scene/artworkStore";
+import { useArtworks } from "@/scene/useArtworks";
+import { useSiteSettings } from "@/scene/useSiteSettings";
 import {
   aimRotation,
   cssColorOfLight,
   settingsStore,
+  type CameraSettings,
   type LightSettings,
   type SceneSettings,
   type ShadowType,
+  REFLECTION_SCALES,
 } from "@/scene/settings";
 import { useSceneEngine, type ControllerFactory } from "@/components/three/useSceneEngine";
 import Loader from "@/components/three/Loader";
@@ -23,22 +28,21 @@ import { ColorField, Panel, Select, Slider, Toggle, Vec3Field } from "./fields";
 import styles from "./inspector.module.css";
 
 type SceneKey = "gallery" | "hero";
-type Selection = { kind: "light"; index: number } | { kind: "quality" };
+type Selection = { kind: "light"; index: number } | { kind: "quality" } | { kind: "camera" } | { kind: "artwork"; index: number };
+type PreviewRef = React.MutableRefObject<Controller | null>;
 
-function useSettings() {
-  return useSyncExternalStore(
-    (l) => settingsStore.subscribe(l),
-    () => settingsStore.get(),
-    () => settingsStore.get(),
-  );
-}
+const useSettings = useSiteSettings;
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export default function SceneInspector() {
-  const [scene, setScene] = useState<SceneKey>("gallery");
+  const [scene, setScene] = useState<SceneKey>("hero");
   const all = useSettings();
   const s = all[scene];
   const [sel, setSel] = useState<Selection>({ kind: "light", index: 0 });
   const [saved, setSaved] = useState<string | null>(null);
+  const preview: PreviewRef = useRef<Controller | null>(null);
+  const arts = useArtworks();
 
   const update = (fn: (s: SceneSettings) => SceneSettings) => settingsStore.update(scene, fn);
   const setLight = (i: number, patch: Partial<LightSettings>) =>
@@ -52,11 +56,11 @@ export default function SceneInspector() {
     <div className={styles.layout}>
       <div className={styles.toolbar}>
         <div className={styles.seg}>
+          <button className={scene === "hero" ? styles.segOn : ""} onClick={() => setScene("hero")}>
+            아틀리에 (Directional)
+          </button>
           <button className={scene === "gallery" ? styles.segOn : ""} onClick={() => setScene("gallery")}>
             전시실 (Spot · Forward+)
-          </button>
-          <button className={scene === "hero" ? styles.segOn : ""} onClick={() => setScene("hero")}>
-            소개 감상실 (Directional)
           </button>
         </div>
         <div className={styles.toolbarRight}>
@@ -87,6 +91,32 @@ export default function SceneInspector() {
             <small>{l.kind === "spot" ? "Spot" : "Dir"}</small>
           </button>
         ))}
+        <button className={`${styles.hItem} ${sel.kind === "camera" ? styles.hOn : ""}`} onClick={() => setSel({ kind: "camera" })}>
+          <span className={styles.icon}>◉</span>
+          Main Camera
+          <small>기본 시점</small>
+        </button>
+        {scene === "gallery" && (
+          <>
+            <p className={styles.hTitle} style={{ marginTop: 12 }}>
+              Artworks
+            </p>
+            {arts.map((a, i) => (
+              <button
+                key={a.id}
+                className={`${styles.hItem} ${sel.kind === "artwork" && sel.index === i ? styles.hOn : ""}`}
+                onClick={() => {
+                  setSel({ kind: "artwork", index: i });
+                  if (preview.current instanceof TourController) preview.current.goTo(i);
+                }}
+              >
+                <span className={styles.icon}>▭</span>
+                {String(i + 1).padStart(2, "0")} {a.title}
+                <small>{Math.max(a.widthCm, a.heightCm)}cm</small>
+              </button>
+            ))}
+          </>
+        )}
         <p className={styles.hTitle} style={{ marginTop: 12 }}>
           Settings
         </p>
@@ -97,12 +127,16 @@ export default function SceneInspector() {
       </aside>
 
       {/* Preview */}
-      <Preview scene={scene} key={scene} />
+      <Preview scene={scene} key={scene} controllerRef={preview} />
 
       {/* Inspector */}
       <aside className={styles.inspector}>
         {light && sel.kind === "light" && <LightInspector scene={scene} light={light} index={sel.index} set={(p) => setLight(sel.index, p)} />}
-        {sel.kind === "quality" && <QualityInspector s={s} update={update} />}
+        {sel.kind === "quality" && <QualityInspector scene={scene} s={s} update={update} />}
+        {sel.kind === "camera" && (
+          <CameraInspector scene={scene} cam={s.camera} set={(p) => update((cur) => ({ ...cur, camera: { ...cur.camera, ...p } }))} preview={preview} />
+        )}
+        {sel.kind === "artwork" && arts[sel.index] && <ArtworkInspector index={sel.index} preview={preview} />}
       </aside>
     </div>
   );
@@ -116,7 +150,7 @@ function LightInspector({ scene, light, index, set }: { scene: SceneKey; light: 
     let target: [number, number, number] | null = null;
     if (light.id.startsWith("spot-")) {
       const i = Number(light.id.slice(5)) - 1;
-      if (i >= 0 && i < ARTWORKS.length) {
+      if (i >= 0 && i < ARTWORK_COUNT) {
         const c = paintingCenter(i);
         target = [c[0], c[1] - 0.05, c[2]];
       }
@@ -196,7 +230,7 @@ function Row2({ label, value }: { label: string; value: string }) {
   );
 }
 
-function QualityInspector({ s, update }: { s: SceneSettings; update: (fn: (s: SceneSettings) => SceneSettings) => void }) {
+function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSettings; update: (fn: (s: SceneSettings) => SceneSettings) => void }) {
   const set = <K extends keyof SceneSettings>(key: K, patch: Partial<SceneSettings[K]>) =>
     update((cur) => ({ ...cur, [key]: { ...cur[key], ...patch } }));
   return (
@@ -231,12 +265,7 @@ function QualityInspector({ s, update }: { s: SceneSettings; update: (fn: (s: Sc
         <Select
           label="Resolution"
           value={s.reflection.resolutionScale}
-          options={[
-            [0.25, "1/4"],
-            [0.5, "1/2"],
-            [0.75, "3/4"],
-            [1, "Full"],
-          ]}
+          options={REFLECTION_SCALES}
           onChange={(v) => set("reflection", { resolutionScale: v })}
         />
         <Slider label="Blur Radius" value={s.reflection.blurRadius} min={0} max={12} step={0.5} onChange={(v) => set("reflection", { blurRadius: v })} />
@@ -308,39 +337,55 @@ function QualityInspector({ s, update }: { s: SceneSettings; update: (fn: (s: Sc
           onChange={(v) => set("render", { wireframe: v })}
         />
         <Toggle label="Light Gizmos" value={s.render.showGizmos} onChange={(v) => set("render", { showGizmos: v })} />
+        <Toggle label="FPS 표시 (디버그)" value={s.render.showFps} onChange={(v) => set("render", { showFps: v })} />
         <Slider label="Exposure" value={s.render.exposure} min={0.2} max={3} onChange={(v) => set("render", { exposure: v })} />
         <Slider label="Ambient" value={s.render.ambient} min={0} max={1} onChange={(v) => set("render", { ambient: v })} />
         <Slider label="Vignette" value={s.render.vignette} min={0} max={1} onChange={(v) => set("render", { vignette: v })} />
-        <Slider label="Fixture Emission" value={s.render.emissive} min={0} max={20} step={0.1} onChange={(v) => set("render", { emissive: v })} />
-        <Slider label="Varnish Gloss" value={s.render.gloss} min={0} max={1} onChange={(v) => set("render", { gloss: v })} />
+        {scene === "gallery" && (
+          <>
+            <Slider label="Fixture Emission" value={s.render.emissive} min={0} max={20} step={0.1} onChange={(v) => set("render", { emissive: v })} />
+            <Slider label="Varnish Gloss" value={s.render.gloss} min={0} max={1} onChange={(v) => set("render", { gloss: v })} />
+          </>
+        )}
       </Panel>
-      <Panel title="Camera" icon="◉">
-        <Slider label="Field of View" value={s.camera.fov} min={20} max={80} step={0.5} onChange={(v) => set("camera", { fov: v })} />
-        <Slider label="Move Speed" value={s.camera.moveSpeed} min={0.5} max={6} step={0.1} onChange={(v) => set("camera", { moveSpeed: v })} />
-        <Slider label="Look Speed" value={s.camera.lookSpeed} min={0.05} max={0.5} step={0.01} onChange={(v) => set("camera", { lookSpeed: v })} />
-      </Panel>
+      {scene === "hero" && (
+        <Panel title="Paint Surface" icon="▨">
+          <Slider label="Height Scale (mm)" value={s.render.heightScale} min={0} max={12} step={0.1} onChange={(v) => set("render", { heightScale: v })} hint="물감 높낮이" />
+          <Slider label="Gloss" value={s.render.gloss} min={0} max={1} onChange={(v) => set("render", { gloss: v })} />
+          <Slider label="AO Strength" value={s.render.aoStrength} min={0} max={1} onChange={(v) => set("render", { aoStrength: v })} />
+          <Toggle label="Heightfield Self-Shadow" value={s.render.microShadow} onChange={(v) => set("render", { microShadow: v })} />
+          <p className={styles.note}>히어로 인스펙터 Render › Paint Surface 와 같은 항목입니다. 저장하면 방문자가 처음 보는 값이 됩니다.</p>
+        </Panel>
+      )}
+      <p className={styles.note}>카메라 FOV · 기본 시점은 Hierarchy 의 Main Camera 에서 바꿉니다.</p>
       <p className={styles.note}>MSAA · Render Scale · Quality 변경 시 렌더 타깃을 다시 만듭니다. Quality 는 새로고침 후 적용돼요.</p>
     </>
   );
 }
 
-function Preview({ scene }: { scene: SceneKey }) {
+function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: PreviewRef }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const make = useCallback<ControllerFactory<Controller>>(
     (math, engine, settings) => {
       if (scene === "gallery") {
-        const c = new TourController(math, engine, settings.camera.fov);
+        const c = new TourController(math, engine, settings.camera.fov, settings.camera);
         c.moveSpeed = settings.camera.moveSpeed;
         c.lookSpeed = settings.camera.lookSpeed;
         return { controller: c, cleanup: c.attach(canvasRef.current!) };
       }
-      const c = new OrbitController(math, { ...HERO_CAMERA_DEFAULT, fov: settings.camera.fov }, HERO_CAMERA_LIMITS, () => engine.canvasAspect());
+      const c = new OrbitController(math, { ...heroPose(settings.camera), fov: settings.camera.fov }, HERO_CAMERA_LIMITS, () => engine.canvasAspect(), HERO_COLLIDER);
       return { controller: c, cleanup: c.attach(canvasRef.current!, { allowTouch: () => true }) };
     },
     [scene],
   );
   const h = useSceneEngine(scene, canvasRef, make);
   const tour = h.controller instanceof TourController ? h.controller : null;
+  useEffect(() => {
+    controllerRef.current = h.controller;
+    return () => {
+      controllerRef.current = null;
+    };
+  }, [h.controller, controllerRef]);
 
   // 카메라 FOV 를 설정과 동기화
   const fov = useSettings()[scene].camera.fov;
@@ -377,5 +422,89 @@ function Preview({ scene }: { scene: SceneKey }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Main Camera: 기본 시점(처음 화면 · '처음 위치로' / '기본 시점' 버튼의 목적지) */
+function CameraInspector({ scene, cam, set, preview }: { scene: SceneKey; cam: CameraSettings; set: (p: Partial<CameraSettings>) => void; preview: PreviewRef }) {
+  const L = HERO_CAMERA_LIMITS;
+  const gallery = scene === "gallery";
+  const jump = (c: CameraSettings) => {
+    const ctrl = preview.current;
+    if (ctrl instanceof TourController) ctrl.setHome(c, true);
+    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c), true);
+  };
+  // 값을 바꾸면 미리보기도 그 시점으로 옮겨 바로 확인
+  const apply = (p: Partial<CameraSettings>) => {
+    set(p);
+    jump({ ...cam, ...p });
+  };
+  const capture = () => {
+    const ctrl = preview.current;
+    if (ctrl instanceof TourController) {
+      const p = ctrl.getPose();
+      apply({ position: [r2(p.position[0]), r2(p.position[1]), r2(p.position[2])], yaw: r1(p.yaw), pitch: r1(p.pitch) });
+    } else if (ctrl instanceof OrbitController) {
+      const p = ctrl.getPose();
+      apply({ position: [r2(p.target[0]), r2(p.target[1]), r2(p.target[2])], yaw: r1(p.yaw), pitch: r1(p.pitch), distance: r2(p.distance) });
+    }
+  };
+  return (
+    <>
+      <Panel title="Main Camera" icon="◉">
+        <Vec3Field label={gallery ? "Position" : "Pivot"} value={cam.position} step={0.01} onChange={(v) => apply({ position: v })} />
+        <Slider label="Yaw" value={cam.yaw} min={gallery ? -180 : L.yaw[0]} max={gallery ? 180 : L.yaw[1]} step={0.5} onChange={(v) => apply({ yaw: v })} hint="0 = 정면(+z)" />
+        <Slider label="Pitch" value={cam.pitch} min={gallery ? -35 : L.pitch[0]} max={gallery ? 35 : L.pitch[1]} step={0.5} onChange={(v) => apply({ pitch: v })} hint="아래를 볼수록 +" />
+        {!gallery && <Slider label="Distance (m)" value={cam.distance} min={L.distance[0]} max={L.distance[1]} step={0.01} onChange={(v) => apply({ distance: v })} />}
+        <Slider label="Field of View" value={cam.fov} min={20} max={80} step={0.5} onChange={(v) => set({ fov: v })} />
+        <div className={styles.rowBtn}>
+          <button className="btn btn-sm" onClick={capture}>
+            현재 미리보기 시점을 기본으로
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => jump(cam)}>
+            기본 시점으로 이동
+          </button>
+        </div>
+        <p className={styles.note}>
+          {gallery
+            ? "전시실 시작 위치이자 '처음 위치로' 버튼의 목적지입니다. 위치는 복도 이동 범위 안으로 맞춰집니다."
+            : "히어로 감상실 첫 화면이자 '기본 시점' 버튼의 목적지입니다. Pivot 은 회전 중심으로, 벽·캔버스 밖으로 맞춰지고 거리는 벽에 막히면 그 앞에서 멈춥니다."}{" "}
+          저장을 눌러야 사이트에 반영됩니다.
+        </p>
+      </Panel>
+      {gallery && (
+        <Panel title="Controls" icon="✥">
+          <Slider label="Move Speed" value={cam.moveSpeed} min={0.5} max={6} step={0.1} onChange={(v) => set({ moveSpeed: v })} />
+          <Slider label="Look Speed" value={cam.lookSpeed} min={0.05} max={0.5} step={0.01} onChange={(v) => set({ lookSpeed: v })} />
+        </Panel>
+      )}
+    </>
+  );
+}
+
+/** 작품 스케일: 긴 변 실제 길이(cm). 짧은 변은 사진 비율대로 — 미리보기에서 벽·조명과의 비율을 바로 확인 */
+function ArtworkInspector({ index, preview }: { index: number; preview: PreviewRef }) {
+  const a = useArtworks()[index];
+  const aspect = a.widthCm / a.heightCm;
+  const long = Math.max(a.widthCm, a.heightCm);
+  const setLong = (v: number) => {
+    if (v >= 10 && v <= 300) artworkStore.update(index, sizeForAspect(v, aspect));
+  };
+  return (
+    <Panel title={`${String(index + 1).padStart(2, "0")} ${a.title}`} icon="▭">
+      <div className={styles.artPreview}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={a.image} alt="" />
+      </div>
+      <Slider label="Scale (긴 변 cm)" value={long} min={10} max={300} step={1} onChange={setLong} />
+      <Row2 label="Size" value={`${a.widthCm} × ${a.heightCm} cm`} />
+      <Row2 label="Ratio" value={aspect >= 1 ? `${aspect.toFixed(2)} : 1` : `1 : ${(1 / aspect).toFixed(2)}`} />
+      <div className={styles.rowBtn}>
+        <button className="btn btn-sm btn-ghost" onClick={() => preview.current instanceof TourController && preview.current.goTo(index)}>
+          이 작품 앞으로
+        </button>
+      </div>
+      <p className={styles.note}>크기는 바로 저장됩니다(위쪽 저장 버튼과 별개). 제목·사진·작가의 한마디는 「전시 작품」 탭에서 바꿉니다.</p>
+    </Panel>
   );
 }

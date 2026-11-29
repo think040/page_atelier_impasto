@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { HeroInspector } from "@/components/hero/HeroInspector";
 import { HERO_ARTWORK } from "@/scene/artworks";
-import { HERO_CAMERA_DEFAULT, HERO_CAMERA_LIMITS } from "@/scene/heroCamera";
+import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera";
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
+import { useSiteSettings } from "@/scene/useSiteSettings";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import Loader from "./Loader";
+import FpsBadge from "./FpsBadge";
 import styles from "./hero.module.css";
 
 /**
@@ -37,7 +39,7 @@ export default function HeroView() {
   }, [dirty]);
 
   const make = useCallback<ControllerFactory<OrbitController>>((math, engine, settings) => {
-    const c = new OrbitController(math, { ...HERO_CAMERA_DEFAULT, fov: settings.camera.fov }, HERO_CAMERA_LIMITS, () => engine.canvasAspect());
+    const c = new OrbitController(math, { ...heroPose(settings.camera), fov: settings.camera.fov }, HERO_CAMERA_LIMITS, () => engine.canvasAspect(), HERO_COLLIDER);
     const detach = c.attach(canvasRef.current!, { allowTouch: () => touchRef.current });
     return { controller: c, cleanup: detach };
   }, []);
@@ -51,6 +53,13 @@ export default function HeroView() {
   useEffect(() => {
     h.engine?.setSettings(local);
   }, [local, h.engine]);
+
+  // 관리자가 기본 시점을 바꾸면 '기본 시점' 버튼의 목적지를 갱신 (fps 표시도 관리자 설정을 따른다)
+  const site = useSiteSettings().hero;
+  const cam = site.camera;
+  useEffect(() => {
+    h.controller?.setHome(heroPose(cam));
+  }, [h.controller, cam]);
 
   const change = (next: SceneSettings) => {
     setLocal(next);
@@ -67,6 +76,7 @@ export default function HeroView() {
         onBlur={() => setFocused(false)}
         aria-label={`3D 작품 감상실: ${HERO_ARTWORK.title}. 드래그해서 각도를 바꾸고, 클릭 후 휠로 가까이 볼 수 있습니다.`}
       />
+      {site.render.showFps && h.status === "ready" && <FpsBadge stats={h.stats} />}
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
       {h.status === "error" && (
         <div className={styles.fallback}>

@@ -2,7 +2,9 @@
 //  - 좌클릭 드래그: 회전 / 우클릭·중클릭·Shift+드래그: 이동(팬)
 //  - 캔버스 포커스 시: 휠 줌, W A S D 이동(수평), Q E 상하, 방향키 회전, Esc 조작 해제
 //  - 터치(3D 조작 켰을 때): 한 손가락 회전, 두 손가락 핀치 줌 + 이동
-//  - 입력은 보간 없이 바로 반영하고, 이동 범위·충돌 제한은 두지 않는다 (yaw/pitch/distance 범위만)
+//  - 입력은 보간 없이 바로 반영한다
+//  - 충돌(선택, collider): 회전 중심·카메라에 작은 구 충돌체 → 벽·캔버스에 닿으면 면을 따라 미끄러지고(collide & slide),
+//    회전 중심 → 카메라 사이에 막힌 곳이 있으면 그 앞에서 멈춘다(스프링 암). 튕겨 나가지 않는다.
 // 회전은 wasm 쿼터니언(EulerZXY)으로 계산한다. 좌표계: 왼손, yaw 0 = 벽(+z)을 정면으로 봄.
 // <참고1>은 오른손 좌표계라 yaw 부호가 반대이며, 화면에서 보이는 움직임은 같다.
 
@@ -24,6 +26,14 @@ export interface OrbitLimits {
   distance: [number, number];
 }
 
+/** 구 충돌체 기반 공간 제약 */
+export interface OrbitCollider {
+  /** 구 중심 p 가 들어갈 수 없는 곳이면 가장 가까운 허용 위치로 밀어낸다 (면을 따라 미끄러짐) */
+  resolve(p: float3): float3;
+  /** origin 에서 단위 방향 dir 로 maxLen 까지 갈 때 구가 막히기 전까지의 거리 */
+  cast(origin: float3, dir: float3, maxLen: number): number;
+}
+
 export class OrbitController implements Controller {
   camera: CameraState;
   enabled = true;
@@ -43,9 +53,11 @@ export class OrbitController implements Controller {
     init: OrbitPose & { fov: number },
     private limits: OrbitLimits,
     private getAspect: () => number,
+    private collider?: OrbitCollider,
   ) {
     const { fov, ...pose } = init;
     this.fov = fov;
+    if (collider) pose.target = collider.resolve(pose.target);
     this.pose = { ...pose, target: [...pose.target] };
     this.home = { ...pose, target: [...pose.target] };
     this.camera = { position: [0, 0, 0], rotation: [0, 0, 0, 1], fovY: fov };
@@ -62,13 +74,22 @@ export class OrbitController implements Controller {
   private apply() {
     const q = this.math.eulerZXY(this.pose.pitch * DEG, this.pose.yaw * DEG, 0);
     this.camera.rotation = q;
-    this.camera.position = f3.sub(this.pose.target, f3.scale(this.math.forward(q), this.pose.distance));
+    const fwd = this.math.forward(q);
+    // 스프링 암: 회전 중심 → 카메라 방향으로 막히는 곳이 있으면 그 앞까지만
+    const arm = this.armLength(fwd);
+    const pos = f3.sub(this.pose.target, f3.scale(fwd, arm));
+    this.camera.position = this.collider ? this.collider.resolve(pos) : pos;
     this.camera.fovY = this.effectiveFov();
+  }
+
+  private armLength(fwd: float3): number {
+    if (!this.collider) return this.pose.distance;
+    return this.collider.cast(this.pose.target, f3.scale(fwd, -1), this.pose.distance);
   }
 
   private patch(p: Partial<OrbitPose>) {
     const L = this.limits;
-    if (p.target) this.pose.target = [...p.target];
+    if (p.target) this.pose.target = this.collider ? this.collider.resolve(p.target) : [...p.target];
     if (p.yaw !== undefined) this.pose.yaw = clamp(p.yaw, L.yaw[0], L.yaw[1]);
     if (p.pitch !== undefined) this.pose.pitch = clamp(p.pitch, L.pitch[0], L.pitch[1]);
     if (p.distance !== undefined) this.pose.distance = clamp(p.distance, L.distance[0], L.distance[1]);
@@ -93,11 +114,17 @@ export class OrbitController implements Controller {
       const mu = k("KeyE") - k("KeyQ");
       const move = f3.add(f3.add(f3.scale(flatFwd, mf * speed), f3.scale(right, mr * speed)), [0, mu * speed, 0]);
       const rot = 60 * dt;
+      const want = f3.add(c.target, move);
       this.patch({
-        target: f3.add(c.target, move),
+        target: want,
         yaw: c.yaw - (k("ArrowLeft") - k("ArrowRight")) * rot,
         pitch: c.pitch + (k("ArrowUp") - k("ArrowDown")) * rot,
       });
+      // 회전 중심이 벽·캔버스에 막혀 못 간 전진량(W)은 시선 방향으로 다가가는 데 쓴다 → 멈추지 않고 표면 가까이까지 접근
+      if (this.collider && mf > 0) {
+        const blocked = f3.dot(f3.sub(want, this.pose.target), flatFwd);
+        if (blocked > 1e-5) this.patch({ distance: this.pose.distance - blocked });
+      }
     }
     const changed = this.dirty;
     this.dirty = false;
@@ -152,7 +179,7 @@ export class OrbitController implements Controller {
         if (this.pointers.size >= 2) {
           const next = this.pinchState();
           if (this.pinch.dist > 0 && next.dist > 0) {
-            this.patch({ distance: (this.pose.distance * this.pinch.dist) / next.dist });
+            this.zoom((this.pose.distance * this.pinch.dist) / next.dist);
             this.pan(next.cx - this.pinch.cx, next.cy - this.pinch.cy);
           }
           this.pinch = next;
@@ -176,7 +203,7 @@ export class OrbitController implements Controller {
         // 페이지 스크롤을 막지 않도록, 캔버스가 포커스된 경우에만 줌
         if (!this.enabled || document.activeElement !== el) return;
         e.preventDefault();
-        this.patch({ distance: this.pose.distance * Math.exp(e.deltaY * 0.0012) });
+        this.zoom(this.pose.distance * Math.exp(e.deltaY * 0.0012));
       },
       { signal: abort.signal, passive: false },
     );
@@ -203,6 +230,18 @@ export class OrbitController implements Controller {
     };
   }
 
+  /**
+   * 줌: 벽에 막혀 더 물러날 수 없으면 거리를 막힌 지점까지만 늘린다.
+   * (보이지 않게 거리 값만 커져서 다시 줌인할 때 반응이 없어지는 것을 막는다)
+   */
+  private zoom(distance: number) {
+    this.patch({ distance });
+    if (!this.collider) return;
+    const fwd = this.math.forward(this.math.eulerZXY(this.pose.pitch * DEG, this.pose.yaw * DEG, 0));
+    const arm = this.armLength(fwd);
+    if (arm < this.pose.distance) this.pose.distance = Math.max(this.limits.distance[0], arm);
+  }
+
   /** 시점 프리셋 */
   setPose(p: Partial<OrbitPose>) {
     this.patch(p);
@@ -210,6 +249,25 @@ export class OrbitController implements Controller {
 
   reset() {
     this.patch({ ...this.home });
+  }
+
+  /** 기본 시점 변경 (관리자 설정). jump 면 바로 그 시점으로 옮긴다 */
+  setHome(p: OrbitPose, jump = false) {
+    const L = this.limits;
+    const target = this.collider ? this.collider.resolve(p.target) : ([...p.target] as float3);
+    this.home = {
+      target,
+      yaw: clamp(p.yaw, L.yaw[0], L.yaw[1]),
+      pitch: clamp(p.pitch, L.pitch[0], L.pitch[1]),
+      distance: clamp(p.distance, L.distance[0], L.distance[1]),
+    };
+    if (jump) this.reset();
+  }
+
+  /** 현재 시점 (막힌 경우 실제 카메라까지의 거리) */
+  getPose(): OrbitPose {
+    const fwd = this.math.forward(this.math.eulerZXY(this.pose.pitch * DEG, this.pose.yaw * DEG, 0));
+    return { target: [...this.pose.target], yaw: this.pose.yaw, pitch: this.pose.pitch, distance: Math.min(this.pose.distance, this.armLength(fwd)) };
   }
 
   /** FOV 변경 (설정 연동) */

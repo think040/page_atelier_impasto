@@ -1,6 +1,6 @@
 // 공간 배치 (미터). 좌표계: 왼손, x = right, y = up, z = forward. 바닥은 y = 0.
 import type { float3 } from "@/math/types";
-import { ARTWORKS } from "./artworks";
+import { artworkStore } from "./artworkStore";
 
 /** 캔버스(나무틀을 감싼 천) 공통 치수 */
 export const CANVAS = {
@@ -9,7 +9,7 @@ export const CANVAS = {
   wallGap: 0.012,
 };
 
-// ── 전시실: 긴 복도. 시작 벽 z = 0, 끝 벽 z = length, 작품은 오른쪽 벽(x = +width/2) ──
+// ── 전시실: 긴 복도. 시작 벽 z = 0, 끝 벽 z = length, 작품은 왼쪽 벽(x = -width/2, 처음 시점 기준) ──
 export const GALLERY = {
   width: 4.2,
   height: 3.4,
@@ -24,17 +24,20 @@ export const GALLERY = {
   startZ: 0.9,
 };
 
-export const WALL_X = GALLERY.width / 2;
+/** 작품이 걸린 벽 (왼쪽 벽) */
+export const WALL_X = -GALLERY.width / 2;
+/** 작품 벽에서 복도 안쪽을 향하는 x 부호 */
+export const WALL_INWARD = 1;
 
-/** 작품의 실제 크기 (m) */
+/** 작품의 실제 크기 (m) — 관리자 "전시 작품" 탭에서 바꾼 값 반영 */
 export function paintingSize(i: number): [number, number] {
-  const a = ARTWORKS[i];
+  const a = artworkStore.get()[i];
   return [a.widthCm / 100, a.heightCm / 100];
 }
 
 /** 벽 작품 앞면 중심 */
 export function paintingCenter(i: number): float3 {
-  return [WALL_X - CANVAS.wallGap - CANVAS.depth, GALLERY.centerY, GALLERY.firstZ + i * GALLERY.spacing];
+  return [WALL_X + WALL_INWARD * (CANVAS.wallGap + CANVAS.depth), GALLERY.centerY, GALLERY.firstZ + i * GALLERY.spacing];
 }
 
 export interface Placement {
@@ -45,11 +48,11 @@ export interface Placement {
   size: [number, number];
 }
 
-/** 벽 작품: 로컬 +z → 월드 +x (오른쪽 벽 안쪽) */
+/** 벽 작품: 로컬 +z(벽 안쪽) → 월드 -x (왼쪽 벽) */
 export function wallPlacement(i: number): Placement {
   return {
-    position: [WALL_X - CANVAS.wallGap, GALLERY.centerY, GALLERY.firstZ + i * GALLERY.spacing],
-    forward: [1, 0, 0],
+    position: [WALL_X + WALL_INWARD * CANVAS.wallGap, GALLERY.centerY, GALLERY.firstZ + i * GALLERY.spacing],
+    forward: [-WALL_INWARD, 0, 0],
     size: paintingSize(i),
   };
 }
@@ -84,17 +87,18 @@ export function startViewpoint(): { pos: float3; target: float3 } {
 
 /** 카메라 이동 범위 (수동 조작) */
 export const GALLERY_BOUNDS = {
-  min: [-GALLERY.width / 2 + 0.45, 0.9, 0.45] as float3,
-  max: [GALLERY.width / 2 - 0.75, 2.4, GALLERY.length - 0.6] as float3,
+  min: [-GALLERY.width / 2 + 0.75, 0.9, 0.45] as float3,
+  max: [GALLERY.width / 2 - 0.45, 2.4, GALLERY.length - 0.6] as float3,
 };
 
-// ── 히어로 감상실: 벽 z = 0 (관람자 쪽 = -z), 작품 중심 높이 1.45 (눈높이) ──
+// ── 히어로 감상실: 작품 벽 z = 0 (관람자 쪽 = -z), 작품 중심 높이 1.45 (눈높이) ──
+// 전시실처럼 벽 4면 + 천장으로 닫힌 방: x ∈ [-wallHalfW, wallHalfW], y ∈ [0, height], z ∈ [-floorDepth, 0]
 export const HERO = {
   paintW: 0.9,
   paintH: 0.9,
   centerY: 1.45,
-  wallHalfW: 5,
-  wallTop: 4,
+  wallHalfW: 4,
+  height: 3.4,
   floorDepth: 7,
 };
 

@@ -7,7 +7,9 @@ import type { EngineStats } from "@/gpu/engine";
 import type { QualityProfile } from "@/scene/quality";
 import {
   cssColorOfLight,
+  REFLECTION_SCALES,
   type LightSettings,
+  type ReflectionScale,
   type QualitySetting,
   type SceneSettings,
   type ShadowResolution,
@@ -143,11 +145,6 @@ export function HeroInspector({
               </p>
             </Section>
             <Section title="Renderer">
-              <div className={styles.segmented} role="radiogroup" aria-label="렌더링 방식">
-                <button type="button" role="radio" aria-checked data-active>
-                  Rasterize
-                </button>
-              </div>
               <Select<1 | 4>
                 label="MSAA"
                 value={r.msaa}
@@ -181,6 +178,12 @@ export function HeroInspector({
               aside={<input type="checkbox" className={styles.checkbox} checked={refl.enabled} aria-label="반사 사용" onChange={(e) => patchRefl({ enabled: e.target.checked })} />}
             >
               <Slider label="Strength" value={refl.strength} min={0} max={1} step={0.01} onChange={(strength) => patchRefl({ strength })} />
+              <Select<ReflectionScale>
+                label="Resolution"
+                value={refl.resolutionScale}
+                options={REFLECTION_SCALES.filter(([v]) => v <= profile.maxReflectionScale).map(([value, label]) => ({ value, label }))}
+                onChange={(resolutionScale) => patchRefl({ resolutionScale })}
+              />
               <Slider label="Blur" value={refl.blurRadius} min={0} max={12} step={0.5} unit="px" onChange={(blurRadius) => patchRefl({ blurRadius })} />
               <Slider label="Height Fade" value={refl.fade} min={0} max={4} step={0.05} onChange={(fade) => patchRefl({ fade })} />
             </Section>

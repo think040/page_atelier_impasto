@@ -366,3 +366,10 @@
   width: 100%;
   border-radius: 6px;
 }
+
+/* 디버그 fps (관리자 설정) — 상단 가운데 */
+.fps {
+  top: calc(var(--header-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}

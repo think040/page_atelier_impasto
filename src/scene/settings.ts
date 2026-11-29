@@ -3,13 +3,22 @@
 // 1단계: localStorage 저장. 3단계에서 Supabase(site_settings 테이블)로 교체.
 
 import type { float3 } from "@/math/types";
-import { ARTWORKS } from "./artworks";
-import { GALLERY, paintingCenter } from "./layout";
+import { ARTWORK_COUNT } from "./artworks";
+import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
 
 export type ShadowType = "none" | "hard" | "soft";
 export type ShadowResolution = 512 | 1024 | 2048 | 4096;
 export type WireframeMode = "off" | "overlay" | "only";
 export type QualitySetting = "auto" | "low" | "medium" | "high";
+export type ReflectionScale = 0.25 | 0.5 | 0.75 | 1 | 1.5 | 2;
+export const REFLECTION_SCALES: [ReflectionScale, string][] = [
+  [0.25, "1/4"],
+  [0.5, "1/2"],
+  [0.75, "3/4"],
+  [1, "1x"],
+  [1.5, "1.5x (고해상도)"],
+  [2, "2x (고해상도)"],
+];
 
 /** Unity Light 컴포넌트 */
 export interface LightSettings {
@@ -47,7 +56,8 @@ export interface ShadowQuality {
 export interface ReflectionSettings {
   enabled: boolean;
   strength: number; // 0..1
-  resolutionScale: 0.25 | 0.5 | 0.75 | 1;
+  /** 렌더 해상도 대비 반사 텍스처 배율. 1.5·2 는 고해상도(선명한 반사), 기기 품질에 따라 상한 적용 */
+  resolutionScale: ReflectionScale;
   blurRadius: number; // px (반사 텍스처 기준)
   fresnel: number; // 0 = 각도와 무관, 1 = 비스듬할수록 강함
   fade: number; // 바닥에서 1m 멀어질 때의 감쇠 지수
@@ -69,6 +79,8 @@ export interface RenderSettings {
   heightScale: number; // mm
   microShadow: boolean;
   aoStrength: number;
+  /** 디버그: 화면에 fps 표시 */
+  showFps: boolean;
 }
 
 /** SSAO (Screen Space Ambient Occlusion) — 깊이·노멀 사전 패스 + compute */
@@ -90,6 +102,12 @@ export interface CameraSettings {
   fov: number; // 수직 FOV(도)
   moveSpeed: number; // m/s
   lookSpeed: number; // 도/px
+  /** 기본 시점 — 전시실: 카메라 위치 / 아틀리에(히어로): 회전 중심 */
+  position: float3;
+  yaw: number; // 도 (0 = +z)
+  pitch: number; // 도 (아래가 +)
+  /** 아틀리에 전용: 회전 중심 → 카메라 거리 (m) */
+  distance: number;
 }
 
 export interface SceneSettings {
@@ -107,7 +125,7 @@ export interface SiteSettings {
   gallery: SceneSettings;
 }
 
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 6;
 
 const DEG = Math.PI / 180;
 
@@ -152,10 +170,10 @@ function baseLight(partial: Partial<LightSettings> & Pick<LightSettings, "id" | 
 
 function defaultGalleryLights(): LightSettings[] {
   const { width, height, length } = GALLERY;
-  const lights: LightSettings[] = ARTWORKS.map((_, i) => {
+  const lights: LightSettings[] = Array.from({ length: ARTWORK_COUNT }, (_, i) => {
     const c = paintingCenter(i);
-    // 천장 레일에서 작품 중심을 약 30° 각도로 비추는 미술관 표준 배치
-    const pos: float3 = [width / 2 - 1.25, height - 0.08, c[2] - 0.35];
+    // 천장 레일(작품이 걸린 왼쪽 벽 쪽)에서 작품 중심을 약 30° 각도로 비추는 미술관 표준 배치
+    const pos: float3 = [-width / 2 + 1.25, height - 0.08, c[2] - 0.35];
     return baseLight({
       id: `spot-${i + 1}`,
       name: `작품 조명 ${i + 1}`,
@@ -211,15 +229,15 @@ export function defaultGallerySettings(): SceneSettings {
     reflection: {
       enabled: true,
       strength: 0.4,
-      resolutionScale: 0.5,
-      blurRadius: 3,
+      resolutionScale: 1,
+      blurRadius: 1,
       fresnel: 0.5,
       fade: 0.45,
-      distortion: 0.0012,
+      distortion: 0.0006,
     },
     ssao: {
       enabled: true,
-      radius: 1.2,
+      radius: 0.3,
       intensity: 2.6,
       samples: 16,
       bias: 0.03,
@@ -242,8 +260,9 @@ export function defaultGallerySettings(): SceneSettings {
       heightScale: 3.2,
       microShadow: false,
       aoStrength: 0.6,
+      showFps: false,
     },
-    camera: { fov: 50, moveSpeed: 2.2, lookSpeed: 0.18 },
+    camera: { fov: 50, moveSpeed: 2.2, lookSpeed: 0.18, position: [0, GALLERY.eyeY, GALLERY.startZ], yaw: 0, pitch: 0, distance: 0 },
   };
 }
 
@@ -269,11 +288,11 @@ export function defaultHeroSettings(): SceneSettings {
     reflection: {
       enabled: true,
       strength: 0.55,
-      resolutionScale: 0.5,
-      blurRadius: 4,
+      resolutionScale: 1,
+      blurRadius: 1.5,
       fresnel: 0.45,
       fade: 0.55,
-      distortion: 0.0012,
+      distortion: 0.0006,
     },
     ssao: {
       enabled: false,
@@ -300,13 +319,58 @@ export function defaultHeroSettings(): SceneSettings {
       heightScale: 3.2,
       microShadow: true,
       aoStrength: 0.65,
+      showFps: false,
     },
-    camera: { fov: 38, moveSpeed: 1, lookSpeed: 0.25 },
+    // 왼손 좌표계라 <참고1>의 yaw 14° 는 -14°
+    camera: { fov: 38, moveSpeed: 1, lookSpeed: 0.25, position: [HERO_TARGET[0], HERO_TARGET[1], HERO_TARGET[2]], yaw: -14, pitch: 4, distance: 1.75 },
   };
 }
 
 export function defaultSettings(): SiteSettings {
   return { version: SETTINGS_VERSION, hero: defaultHeroSettings(), gallery: defaultGallerySettings() };
+}
+
+/**
+ * v4 → v5: 관리자가 저장한 다른 값은 유지하고 이번 변경분만 갱신
+ *  - 전시실 작품 조명: 작품이 왼쪽 벽으로 옮겨졌으므로 위치·방향만 새 기본값
+ *  - 반사: 고해상도 기본값(해상도·블러·일렁임)
+ *  - SSAO 반경 0.3
+ */
+function migrateV4(s: SiteSettings): SiteSettings {
+  const d = defaultSettings();
+  const refl = (cur: ReflectionSettings, def: ReflectionSettings): ReflectionSettings => ({
+    ...cur,
+    resolutionScale: def.resolutionScale,
+    blurRadius: def.blurRadius,
+    distortion: def.distortion,
+  });
+  const lights = s.gallery.lights.map((l) => {
+    const def = d.gallery.lights.find((x) => x.id === l.id);
+    return def && l.id.startsWith("spot-") ? { ...l, position: def.position, rotation: def.rotation } : l;
+  });
+  return {
+    version: 5,
+    hero: { ...s.hero, reflection: refl(s.hero.reflection, d.hero.reflection) },
+    gallery: {
+      ...s.gallery,
+      lights,
+      reflection: refl(s.gallery.reflection, d.gallery.reflection),
+      ssao: { ...s.gallery.ssao, radius: d.gallery.ssao.radius },
+    },
+  };
+}
+
+/**
+ * v5 → v6: 기본 시점(위치·회전·거리)과 fps 표시 항목 추가. 저장된 다른 값(FOV 포함)은 그대로.
+ */
+function migrateV5(s: SiteSettings): SiteSettings {
+  const d = defaultSettings();
+  const fill = (cur: SceneSettings, def: SceneSettings): SceneSettings => ({
+    ...cur,
+    render: { ...def.render, ...cur.render, showFps: cur.render.showFps ?? false },
+    camera: { ...def.camera, ...cur.camera },
+  });
+  return { version: SETTINGS_VERSION, hero: fill(s.hero, d.hero), gallery: fill(s.gallery, d.gallery) };
 }
 
 // ── 스토어 ───────────────────────────────────────────────────
@@ -362,6 +426,8 @@ class SettingsStore {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as SiteSettings;
+      if (parsed.version === 4) return migrateV5(migrateV4(parsed));
+      if (parsed.version === 5) return migrateV5(parsed);
       return parsed.version === SETTINGS_VERSION ? parsed : null;
     } catch {
       return null;

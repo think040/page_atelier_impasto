@@ -10,8 +10,8 @@
 import type { float3, quaternion } from "@/math/types";
 import { DEG, clamp, easeInOutCubic, f3 } from "@/math/types";
 import type { WasmMath } from "@/math/wasm";
-import { ARTWORKS } from "@/scene/artworks";
-import { GALLERY, GALLERY_BOUNDS, gridViewpoint, paintingCenter, paintingSize, startViewpoint } from "@/scene/layout";
+import { ARTWORK_COUNT } from "@/scene/artworks";
+import { GALLERY, GALLERY_BOUNDS, WALL_INWARD, gridViewpoint, paintingCenter, paintingSize, startViewpoint } from "@/scene/layout";
 import type { CameraState, Controller, Engine } from "../engine";
 
 interface Pose {
@@ -26,6 +26,13 @@ interface Segment {
   t: number;
 }
 
+/** 시작(처음 위치) 시점 — 관리자 설정 camera.position / yaw / pitch */
+export interface TourStart {
+  position: float3;
+  yaw: number;
+  pitch: number;
+}
+
 export interface TourState {
   focus: number | null;
   moving: boolean;
@@ -35,7 +42,7 @@ export interface TourState {
   atHome: boolean;
 }
 
-const N = ARTWORKS.length;
+const N = ARTWORK_COUNT;
 
 export class TourController implements Controller {
   camera: CameraState;
@@ -48,6 +55,7 @@ export class TourController implements Controller {
   private segs: Segment[] = [];
   private pending: (() => void) | null = null;
   private keys = new Set<string>();
+  private home: Pose;
   private revealT = 0;
   private revealing = false;
   private state: TourState = {
@@ -63,9 +71,41 @@ export class TourController implements Controller {
     private math: WasmMath,
     private engine: Engine,
     fov: number,
+    start?: TourStart,
   ) {
-    const s = startViewpoint();
-    this.camera = { position: s.pos, rotation: this.look(s.pos, s.target), fovY: fov };
+    if (start) this.home = this.poseFrom(start);
+    else {
+      const s = startViewpoint();
+      this.home = { pos: s.pos, rot: this.look(s.pos, s.target) };
+    }
+    this.camera = { position: [...this.home.pos], rotation: [...this.home.rot], fovY: fov };
+  }
+
+  private poseFrom(s: TourStart): Pose {
+    const pos = f3.clamp(s.position, GALLERY_BOUNDS.min, GALLERY_BOUNDS.max);
+    return { pos, rot: this.math.eulerZXY(clamp(s.pitch, -35, 35) * DEG, s.yaw * DEG, 0) };
+  }
+
+  /** 처음 위치 변경 (관리자 설정). jump 면 바로 그 시점으로 옮긴다 */
+  setHome(s: TourStart, jump = false) {
+    this.home = this.poseFrom(s);
+    if (!jump) return;
+    this.segs = [];
+    this.pending = null;
+    this.camera.position = [...this.home.pos];
+    this.camera.rotation = [...this.home.rot];
+    this.emit({ moving: false, focus: null, atHome: true, atGrid: false });
+    this.engine.requestRender();
+  }
+
+  /** 현재 카메라 시점 (위치 · yaw · pitch, 도) */
+  getPose(): TourStart {
+    const f = this.math.forward(this.camera.rotation);
+    return {
+      position: [...this.camera.position],
+      yaw: Math.atan2(f[0], f[2]) / DEG,
+      pitch: Math.asin(clamp(-f[1], -1, 1)) / DEG,
+    };
   }
 
   getState() {
@@ -86,7 +126,8 @@ export class TourController implements Controller {
   }
 
   /**
-   * 작품 i 를 보는 위치/회전. 다음 작품(+z, 화면 왼쪽)의 앞 가장자리가 화면 끝에 살짝 걸리도록 yaw 를 준다.
+   * 작품 i 를 보는 위치/회전. 작품은 왼쪽 벽에 있어 카메라는 복도 쪽(+x)에서 -x 를 바라본다.
+   * 다음 작품(+z, 화면 오른쪽)의 앞 가장자리가 화면 끝에 살짝 걸리도록 yaw 를 준다.
    * 화면이 좁으면 현재 작품이 한쪽으로 치우치지 않도록 회전량을 제한한다.
    */
   viewFor(i: number): Pose {
@@ -97,14 +138,14 @@ export class TourController implements Controller {
     const D = portrait ? 2.6 : 1.85;
     const halfH = Math.atan(Math.tan((this.camera.fovY * DEG) / 2) * aspect);
     const back = portrait ? 0 : 0.3;
-    const pos: float3 = [c[0] - D, GALLERY.eyeY, c[2] - back];
+    const pos: float3 = [c[0] + WALL_INWARD * D, GALLERY.eyeY, c[2] - back];
     let theta = 0;
     if (i < N - 1) {
       const n = paintingCenter(i + 1);
       const [wn] = paintingSize(i + 1);
       const nearEdge = Math.atan2(n[2] - wn / 2 + 0.12 - pos[2], D);
       const want = nearEdge - halfH * 0.94;
-      // 현재 작품의 왼쪽(-z) 가장자리가 화면 안에 남도록 제한
+      // 현재 작품의 -z 쪽(화면 왼쪽) 가장자리가 화면 안에 남도록 제한
       const farEdge = Math.atan2(c[2] - w / 2 - 0.08 - pos[2], D);
       const maxTheta = farEdge + halfH * 0.96;
       // 현재 작품 중심이 화면 가운데에서 반폭의 35% 이상 벗어나지 않게
@@ -112,13 +153,12 @@ export class TourController implements Controller {
       const keepCentered = centerAngle + halfH * 0.35;
       theta = clamp(Math.min(want, maxTheta, keepCentered), 0, 28 * DEG);
     }
-    const dir: float3 = [Math.cos(theta), (c[1] - GALLERY.eyeY) / D * 0.6, Math.sin(theta)];
+    const dir: float3 = [-WALL_INWARD * Math.cos(theta), (c[1] - GALLERY.eyeY) / D * 0.6, Math.sin(theta)];
     return { pos, rot: this.math.lookRotation(dir, [0, 1, 0]) };
   }
 
   private homePose(): Pose {
-    const s = startViewpoint();
-    return { pos: s.pos, rot: this.look(s.pos, s.target) };
+    return { pos: [...this.home.pos], rot: [...this.home.rot] };
   }
 
   private gridPose(): Pose {

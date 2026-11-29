@@ -6,6 +6,7 @@ import { loadMath, type WasmMath } from "@/math/wasm";
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { gallerySetup, heroSetup } from "@/scene/setups";
+import { artworkStore } from "@/scene/artworkStore";
 
 export type EngineStatus = "loading" | "ready" | "error";
 
@@ -69,6 +70,8 @@ export function useSceneEngine<C extends Controller>(
     (async () => {
       try {
         const math = await loadMath();
+        // 전시실: 관리자가 바꾼 작품 정보·사진(IndexedDB)을 먼저 불러온다
+        if (kind === "gallery") await artworkStore.load();
         const setup = kind === "hero" ? heroSetup(math) : gallerySetup(math);
         const settings = initialRef.current?.() ?? settingsStore.get()[kind];
         const quality = resolveQuality(settings.render.quality);
@@ -92,7 +95,38 @@ export function useSceneEngine<C extends Controller>(
         const made = makeRef.current(math, eng, settings);
         eng.controller = made.controller;
         cleanup = made.cleanup;
-        if (followStore) unsub = settingsStore.subscribe((s) => eng?.setSettings(s[kind]));
+        const unsubs: (() => void)[] = [];
+        if (followStore) unsubs.push(settingsStore.subscribe((s) => eng?.setSettings(s[kind])));
+        // 전시 작품 정보·사진이 바뀌면 캔버스 크기·메시·텍스처만 갱신
+        if (kind === "gallery") {
+          // 제목·글만 바뀐 경우는 3D 를 다시 만들 필요가 없으므로 크기·사진이 바뀔 때만 갱신
+          const sig = () => artworkStore.get().map((a) => `${a.image}|${a.widthCm}|${a.heightCm}`).join(";");
+          let last = sig();
+          // 스케일 슬라이더처럼 연달아 바뀔 때는 진행 중인 갱신이 끝난 뒤 최신 값으로 한 번만 다시 만든다
+          let busy = false;
+          let again = false;
+          const rebuild = async () => {
+            if (busy) {
+              again = true;
+              return;
+            }
+            busy = true;
+            do {
+              again = false;
+              await eng?.updateArtworks(gallerySetup(math));
+            } while (again && !cancelled);
+            busy = false;
+          };
+          unsubs.push(
+            artworkStore.subscribe(() => {
+              const next = sig();
+              if (next === last) return;
+              last = next;
+              void rebuild();
+            }),
+          );
+        }
+        unsub = () => unsubs.forEach((u) => u());
         eng.requestRender();
         if (process.env.NODE_ENV !== "production") {
           (window as unknown as { __atelier?: unknown }).__atelier = { engine: eng, controller: made.controller, settingsStore };
