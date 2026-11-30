@@ -8,7 +8,7 @@
 
 ## 0. 다음에 시작할 때 먼저 볼 것
 
-- **Git 상태**: 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬에 남아 있음(삭제는 요청 시)
+- **Git 상태**: 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
 - 개발 서버: 사용자가 **포트 3000** 에서 직접 띄워 둔 경우가 많음. 그 서버가 켜져 있으면 `npm run dev -- --port 3210` 은 "Another next dev server" 로 실패 → 3000 을 그대로 사용 (사용자 브라우저 저장소이므로 **저장하지 말고, 테스트 후 되돌리기**)
 - 작업 규칙: 새 요청은 **가능 여부 + 추천안(A, 추천) 제시 → "승인" 후 진행** (9장)
@@ -230,7 +230,7 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 - 모아보기 기억은 페이지를 열 때만 확인 → 열어 둔 채 기간이 지나도 새로고침 전까지는 공개 상태 유지
 - 확인 못 한 것(15): 로그아웃(방문자) 상태에서 디버그 패널 숨김(코드 조건 `role === "instructor"` 로만 확인). 모바일 폭 배치는 16에서 390px iframe 으로 확인
 - 보류된 선택지: 관리자 Artworks 순서 = **실제 전시 순서** 변경(B안), 히어로 방문자 버튼 「조명 · 렌더 설정」 명칭 변경
-- GitHub: `think040/page_atelier_impasto` — 19번까지 **`main`** 에 병합됨 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 는 남아 있음)
+- GitHub: `think040/page_atelier_impasto` — 19번까지 **`main`** 에 병합됨 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
 
 ---
 
