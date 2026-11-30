@@ -217,6 +217,10 @@ struct Surface {
   albedo: float3,
   rough: f32,
   f0: float3,
+  // PBR 전용 (frame.pbr): diffuse = Base Color × (1 - metallic), Clear Coat 층
+  diffuse: float3,
+  coat: f32,
+  coatRough: f32,
   shadowP: float3,
   impasto: bool,
   h0: f32,
@@ -235,6 +239,9 @@ fn shadeLight(light: Light, s: Surface, noise: f32) -> float3 {
       sh *= microShadow(s.uv, s.h0, quat_rotate(s.qinv, ls.L), light);
     }
     sh = mix(1.0, sh, light.shadowStrength);
+  }
+  if (frame.pbr > 0.5) {
+    return brdfPbr(s.N, s.V, ls.L, s.diffuse, s.f0, s.rough, s.coat, s.coatRough) * ls.radiance * sh;
   }
   return brdf(s.N, s.V, ls.L, s.albedo, s.rough, s.f0) * ls.radiance * sh;
 }
@@ -268,8 +275,18 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
   s.h0 = 0.0;
   s.uv = in.uv;
   s.qinv = quat_identity();
+  s.diffuse = float3(0.0);
+  s.coat = 0.0;
+  s.coatRough = 0.1;
   var ao = 1.0;
   var emissive = float3(0.0);
+
+  // PBR 재질 (벽·천장·바닥·캔버스). PBR 이 꺼져 있으면 요철 배율 1 = 이전과 같음
+  let pbr = frame.pbr > 0.5;
+  let mi = materialIndex(in.material);
+  let mat = frame.materials[min(mi, 3u)];
+  let usesMat = pbr && mi < 4u;
+  let nk = select(1.0, mat.normal, usesMat);
 
   var layer = 0;
   var rotation = quat_identity();
@@ -285,7 +302,7 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
       let p2 = float2(dot(s.P, B[0]), s.P.y);
       s.albedo = wallAlbedo(p2, frame.wallTone);
       if (in.material == MAT_ENDWALL) { s.albedo *= float3(0.58, 0.55, 0.52); }
-      s.N = wallNormal(p2, B[0], B[1], s.Ng);
+      s.N = wallNormal(p2, B[0], B[1], s.Ng, nk);
       s.rough = 0.92;
       ao = mix(0.72, 1.0, smoothstep(0.0, 0.3, s.P.y - frame.floorY));
     }
@@ -297,6 +314,7 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
         s.albedo *= 0.5;
         s.rough = 0.32;
       }
+      if (usesMat) { s.N = floorNormal(s.P.xz, nk); }
     }
     case 2u: { // 캔버스 옆면 (그림 가장자리 색을 감싼 gallery wrap)
       s.albedo = textureSampleGrad(artTex, linSampler, in.uv, layer, duvx, duvy).rgb * 0.9;
@@ -310,15 +328,15 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
       s.albedo = textureSampleGrad(artTex, linSampler, in.uv, layer, duvx, duvy).rgb;
       let w = vnoise(in.uv * float2(700.0, 700.0)) - 0.5;
       let T = quat_rotate(rotation, float3(1.0, 0.0, 0.0));
-      s.N = normalize(s.Ng + T * w * 0.04);
-      s.rough = paintRoughness(frame.gloss) + 0.12;
+      s.N = normalize(s.Ng + T * w * 0.04 * nk);
+      s.rough = frame.paintRough + 0.12;
     }
     case 5u: { // 히어로 임파스토 (하이트맵)
       s.albedo = textureSampleGrad(artTex, linSampler, in.uv, 0, duvx, duvy).rgb;
       let nm = textureSampleGrad(normalTex, linSampler, in.uv, duvx, duvy);
-      s.N = normalize(quat_rotate(rotation, float3(nm.x, nm.y, -nm.z)));
+      s.N = normalize(quat_rotate(rotation, float3(nm.x * nk, nm.y * nk, -nm.z)));
       ao = mix(1.0, nm.w, frame.aoStrength);
-      s.rough = paintRoughness(frame.gloss);
+      s.rough = frame.paintRough;
       s.h0 = paintHeight(in.uv);
       s.impasto = true;
       s.shadowP = in.basePos;
@@ -344,6 +362,28 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
     default: {}
   }
 
+  // PBR: Metallic-Roughness → diffuse / F0. 재질이 없는 부품(하우징·몰딩)은 위 값 그대로
+  s.diffuse = s.albedo;
+  if (usesMat) {
+    let base = s.albedo * mat.tint;
+    s.albedo = base;
+    s.diffuse = base * (1.0 - mat.metallic);
+    s.f0 = mix(float3(0.16 * mat.specular * mat.specular), base, mat.metallic);
+    if (mi == MATI_CANVAS) {
+      // 그림면은 위에서 정한 물감 roughness(= 캔버스 roughness), 옆면은 조금 더 거칠게, 뒷면 리넨은 그대로
+      if (in.material == MAT_SIDE) { s.rough = saturate(mat.roughness + 0.15); }
+      if (in.material != MAT_BACK) {
+        s.coat = mat.clearCoat;
+        s.coatRough = mat.coatRough;
+      }
+    } else {
+      s.rough = mat.roughness;
+      s.coat = mat.clearCoat;
+      s.coatRough = mat.coatRough;
+    }
+  }
+  if (pbr) { s.rough = clamp(s.rough, 0.045, 1.0); }
+
   // SSAO: 환경광 전체 + 직접광 일부(aoDirect)를 가린다 → 벽·바닥·천장 모서리 음영
   var ssao = 1.0;
   if (frame.ssaoMode > 0.5 && !isRefl) {
@@ -351,7 +391,20 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
     if (frame.ssaoMode > 1.5) { return float4(float3(ssao), 1.0); }
   }
 
-  var color = s.albedo * envColor(s.N, frame.ambient) * ao * ssao + emissive;
+  // 평면 반사 샘플 (바닥만. 균일 제어 흐름 밖에서 쓰므로 textureSampleLevel)
+  var planar = float4(0.0);
+  if (!isRefl && in.material == MAT_FLOOR && frame.reflStrength > 0.0) {
+    let grain = (vnoise(s.P.xz * float2(3.0, 40.0)) - 0.5) * frame.reflDistort;
+    let suv = in.clip.xy / frame.rtSize + float2(grain, grain * 0.3);
+    planar = textureSampleLevel(reflTex, linSampler, suv, 0.0);
+  }
+
+  var color: float3;
+  if (pbr) {
+    color = ambientPbr(s, planar, in.material == MAT_FLOOR && !isRefl) * ao * ssao + emissive;
+  } else {
+    color = s.albedo * envColor(s.N, frame.ambient) * ao * ssao + emissive;
+  }
   var direct = float3(0.0);
 
   let dirCount = u32(frame.dirCount);
@@ -378,17 +431,54 @@ fn fsMain(in: VSOut) -> @location(0) float4 {
     return float4(color, max(s.P.y - frame.floorY, 0.0));
   }
 
-  // 바닥 평면 반사 (은은하게: 강도 × 프레넬 × 바닥에서 멀수록 감쇠)
-  if (in.material == MAT_FLOOR && frame.reflStrength > 0.0) {
-    let grain = (vnoise(s.P.xz * float2(3.0, 40.0)) - 0.5) * frame.reflDistort;
-    let suv = in.clip.xy / frame.rtSize + float2(grain, grain * 0.3);
-    let r = textureSampleLevel(reflTex, linSampler, suv, 0.0);
-    let fade = exp(-r.a * frame.reflFade);
+  // 바닥 평면 반사 (은은하게: 강도 × 프레넬 × 바닥에서 멀수록 감쇠). PBR 은 ambientPbr 에서 처리
+  if (!pbr && in.material == MAT_FLOOR && frame.reflStrength > 0.0) {
+    let fade = exp(-planar.a * frame.reflFade);
     let F = 0.04 + 0.96 * schlickWeight(saturate(dot(s.N, s.V)));
     let fres = mix(1.0, F * 4.0, frame.reflFresnel);
-    color += r.rgb * frame.reflStrength * fade * fres;
+    color += planar.rgb * frame.reflStrength * fade * fres;
   }
   return float4(color, 1.0);
+}
+
+// 머티리얼 ID → 관리자 재질 슬롯 (4 = 재질 없음)
+fn materialIndex(m: u32) -> u32 {
+  switch (m) {
+    case 0u, 10u: { return MATI_WALL; }
+    case 6u: { return MATI_CEILING; }
+    case 1u: { return MATI_FLOOR; }
+    case 2u, 3u, 4u, 5u: { return MATI_CANVAS; }
+    default: { return 4u; }
+  }
+}
+
+// PBR 환경광: 확산(반구 환경) + 반사(split-sum 근사 × 반사 방향 환경). Clear Coat 는 위에 한 층 더.
+// 바닥은 평면 반사 텍스처가 가장 매끈한 층(코트가 있으면 코트, 없으면 기본층)의 반사 방향 환경을 대신한다.
+// 평면 반사 Strength 0.5 = 물리값 그대로, 1 = 2배.
+fn ambientPbr(s: Surface, planar: float4, isFloor: bool) -> float3 {
+  let NoV = max(dot(s.N, s.V), 1e-4);
+  let envN = envColor(s.N, frame.ambient);
+  // 거칠수록 반사 방향 환경이 노멀 방향 쪽으로 퍼진다
+  var envR = mix(envColor(reflect(-s.V, s.N), frame.ambient), envN, s.rough * s.rough);
+  var envC = mix(envColor(reflect(-s.V, s.N), frame.ambient), envN, s.coatRough * s.coatRough);
+
+  if (isFloor && frame.reflStrength > 0.0) {
+    let w = exp(-planar.a * frame.reflFade);
+    let refl = planar.rgb * (2.0 * frame.reflStrength);
+    if (s.coat > 0.0) {
+      envC = mix(envC, refl, w);
+    } else {
+      envR = mix(envR, refl, w * (1.0 - s.rough));
+    }
+  }
+
+  var c = s.diffuse * envN + envBRDFApprox(s.f0, s.rough, NoV) * envR;
+  if (s.coat > 0.0) {
+    let Fc = F_Schlick1(0.04, 1.0, NoV) * s.coat;
+    let Ec = envBRDFApprox(float3(0.04), s.coatRough, NoV).x * s.coat;
+    c = c * (1.0 - Fc) + Ec * envC;
+  }
+  return c;
 }
 
 // ── 깊이·노멀 사전 패스 (SSAO / 타일 깊이 범위) ─────────────────

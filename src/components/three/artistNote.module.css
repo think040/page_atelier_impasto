@@ -37,6 +37,7 @@
 }
 
 .media {
+  position: relative;
   background: #1b1815;
   display: grid;
   place-items: center;
@@ -49,6 +50,34 @@
   max-height: calc(100dvh - 180px);
   object-fit: contain;
   box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+}
+
+/* 사진 크게 보기 버튼 (사진 오른쪽 아래) */
+.zoomBtn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 6px;
+  background: rgb(20 18 16 / 62%);
+  color: #f4f0e8;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.zoomBtn:hover,
+.zoomBtn:focus-visible {
+  opacity: 1;
+  background: rgb(20 18 16 / 85%);
+}
+
+.media img {
+  cursor: zoom-in;
 }
 
 .text {

@@ -5,6 +5,9 @@ import { TourController, type TourState } from "@/gpu/controllers/tour";
 import type { Artwork } from "@/scene/artworks";
 import { useArtworks } from "@/scene/useArtworks";
 import { useSiteSettings } from "@/scene/useSiteSettings";
+import { rememberMs, settingsStore } from "@/scene/settings";
+import { forgetReveal, formatRemaining, rememberReveal, revealRemaining } from "@/scene/tourMemory";
+import { useSession } from "@/data/session";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import ArtistNoteViewer from "./ArtistNoteViewer";
 import FpsBadge from "./FpsBadge";
@@ -20,6 +23,8 @@ export default function GalleryView() {
   const ARTWORKS = useArtworks();
   const N = ARTWORKS.length;
   const gs = useSiteSettings().gallery;
+  const { user } = useSession();
+  const [hidden, setHidden] = usePanelHidden();
 
   useEffect(() => {
     setIsDesktop(window.matchMedia("(pointer: fine)").matches);
@@ -32,6 +37,9 @@ export default function GalleryView() {
       c.lookSpeed = settings.camera.lookSpeed;
       c.onState = setTour;
       c.onOpenImage = setViewer;
+      // 모아보기 성공 기억: 기간 안이면 그리드가 공개된 상태로 시작, 새로 성공하면 시각을 기록
+      if (revealRemaining(rememberMs(settings.tour)) !== null) c.restoreRevealed();
+      c.onRevealed = () => rememberReveal(rememberMs(settingsStore.get().gallery.tour));
       setTour(c.getState());
       const detach = c.attach(canvasRef.current!);
       return { controller: c, cleanup: detach };
@@ -61,7 +69,7 @@ export default function GalleryView() {
     <div className={styles.root}>
       <canvas ref={canvasRef} className={styles.canvas} aria-label="3D 전시실. 작품을 눌러 감상할 수 있습니다." />
 
-      {gs.render.showFps && h.status === "ready" && <FpsBadge stats={h.stats} className={styles.fps} />}
+      {gs.render.showFps && user?.role === "instructor" && h.status === "ready" && <FpsBadge stats={h.stats} placement="top-center" />}
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
       {h.status === "error" && <Fallback message={h.error} onOpen={setViewer} artworks={ARTWORKS} />}
 
@@ -122,8 +130,34 @@ export default function GalleryView() {
             </div>
           )}
 
-          {tour.revealed && !tour.moving && (
-            <div className={styles.finale}>
+          {gs.tour.debugPanel && user?.role === "instructor" &&
+            (hidden.debug ? (
+              <button className={`${styles.panelTab} ${styles.debugTab}`} onClick={() => setHidden("debug", false)} aria-label="디버그 패널 펼치기">
+                DEBUG
+              </button>
+            ) : (
+              <DebugPanel
+                revealed={tour.revealed}
+                periodMs={rememberMs(gs.tour)}
+                onGrid={(v) => (v ? ctrl.revealNow() : ctrl.hideGrid())}
+                onHide={() => setHidden("debug", true)}
+              />
+            ))}
+
+          {tour.revealed && !tour.moving && hidden.finale && (
+            <button className={`${styles.panelTab} ${styles.finaleTab}`} onClick={() => setHidden("finale", false)} aria-label="모아보기 패널 펼치기">
+              ◎ 모아보기
+            </button>
+          )}
+
+          {tour.revealed && !tour.moving && !hidden.finale && (
+            <div className={styles.finale} style={{ "--panel-alpha": gs.tour.panelOpacity } as React.CSSProperties}>
+              <div className={styles.panelHead}>
+                <span>모아보기</span>
+                <button className={styles.panelHide} onClick={() => setHidden("finale", true)} aria-label="모아보기 패널 숨기기" title="숨기기">
+                  –
+                </button>
+              </div>
               {!tour.atGrid ? (
                 <>
                   <p>9점을 모두 보셨어요. 복도 끝 벽에 작품이 모였습니다.</p>
@@ -162,6 +196,59 @@ export default function GalleryView() {
       {viewer !== null && (
         <ArtistNoteViewer artworks={ARTWORKS} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} />
       )}
+    </div>
+  );
+}
+
+/** 전시실 패널 숨김 상태 (패널별, 이 브라우저에 기억) */
+type PanelKey = "finale" | "debug";
+const PANELS_KEY = "atelier.gallery.panels";
+function usePanelHidden() {
+  const [hidden, set] = useState<Partial<Record<PanelKey, boolean>>>({});
+  useEffect(() => {
+    try {
+      set(JSON.parse(window.localStorage.getItem(PANELS_KEY) ?? "{}"));
+    } catch {
+      /* 무시 */
+    }
+  }, []);
+  const setHidden = useCallback((k: PanelKey, v: boolean) => {
+    set((cur) => {
+      const next = { ...cur, [k]: v };
+      window.localStorage.setItem(PANELS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  return [hidden, setHidden] as const;
+}
+
+/** 강사 전용 디버그 패널 (관리자 › 렌더링 › 전시실 › 관람 › 디버그 패널 표시). 방문자에게는 보이지 않는다 */
+function DebugPanel({ revealed, periodMs, onGrid, onHide }: { revealed: boolean; periodMs: number; onGrid: (v: boolean) => void; onHide: () => void }) {
+  // 남은 기억 시간: 패널이 보일 때만 1초마다 다시 읽는다 (localStorage, 네트워크 없음)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const left = revealRemaining(periodMs, now);
+  return (
+    <div className={styles.debug} role="group" aria-label="디버그 (강사 전용)">
+      <div className={styles.panelHead}>
+        <span className={styles.debugTitle}>DEBUG · 강사 전용</span>
+        <button className={styles.panelHide} onClick={onHide} aria-label="디버그 패널 숨기기" title="숨기기">
+          –
+        </button>
+      </div>
+      <label className={styles.debugRow}>
+        <input type="checkbox" checked={revealed} onChange={(e) => onGrid(e.target.checked)} />
+        그리드 보기
+      </label>
+      <p className={styles.debugInfo}>
+        모아보기 기억: {periodMs <= 0 ? "꺼짐" : left !== null ? `남은 시간 ${formatRemaining(left)}` : "기록 없음"}
+      </p>
+      <button className={styles.debugBtn} onClick={() => (forgetReveal(), setNow(Date.now()))} disabled={left === null}>
+        모아보기 기록 지우기
+      </button>
     </div>
   );
 }

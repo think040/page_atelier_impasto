@@ -2,9 +2,10 @@
 import type { float3, quaternion } from "@/math/types";
 import { DEG } from "@/math/types";
 import type { WasmMath } from "@/math/wasm";
-import { dirFromRotation, lightColor, type SceneSettings, type ShadowType } from "@/scene/settings";
+import { MATERIAL_KEYS, dirFromRotation, hexToLinear, lightColor, type SceneSettings, type ShadowType } from "@/scene/settings";
 
-export const FRAME_FLOATS = 104; // 416 B
+export const FRAME_FLOATS = 152; // 608 B (기본 104 + 재질 4 × 12)
+export const MATERIAL_FLOATS = 12; // 48 B — common.wgsl Material
 export const LIGHT_FLOATS = 40; // 160 B
 export const INSTANCE_FLOATS = 16; // 64 B
 export const MAX_LIGHTS = 32;
@@ -33,7 +34,7 @@ export const F = {
   aoStrength: 81,
   microShadow: 82,
   microSteps: 83,
-  gloss: 84,
+  paintRough: 84,
   reveal: 85,
   hover: 86,
   sceneKind: 87,
@@ -49,6 +50,8 @@ export const F = {
   aoDirect: 99,
   depthBounds: 100,
   aoScale: 101,
+  pbr: 102,
+  materials: 104,
 } as const;
 
 export interface GpuLight {
@@ -193,6 +196,24 @@ export function packLights(lights: GpuLight[], out: Float32Array) {
     out[o + 22] = l.nearPlane;
     out[o + 23] = l.depthRange;
     out.set(l.viewProj, o + 24);
+  });
+}
+
+/** 재질 4종 (벽·천장·바닥·캔버스) → Frame.materials. 순서는 common.wgsl MATI_* 와 같다 */
+export function packMaterials(s: SceneSettings, out: Float32Array, offset: number) {
+  MATERIAL_KEYS.forEach((k, i) => {
+    const m = s.materials[k];
+    const o = offset + i * MATERIAL_FLOATS;
+    out.set(hexToLinear(m.color), o);
+    out[o + 3] = m.roughness;
+    out[o + 4] = m.metallic;
+    out[o + 5] = m.specular;
+    out[o + 6] = m.normal;
+    out[o + 7] = m.clearCoat;
+    out[o + 8] = m.clearCoatRoughness;
+    out[o + 9] = 0;
+    out[o + 10] = 0;
+    out[o + 11] = 0;
   });
 }
 

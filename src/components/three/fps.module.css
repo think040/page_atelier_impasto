@@ -1,11 +1,11 @@
 .badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
   z-index: 30;
   display: flex;
   gap: 8px;
   align-items: baseline;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
   padding: 3px 8px;
   border-radius: 4px;
   background: rgb(0 0 0 / 62%);
@@ -15,6 +15,19 @@
   white-space: nowrap;
 }
 
+/* 아틀리에(히어로) */
+.topLeft {
+  top: 10px;
+  left: 10px;
+}
+
+/* 전시실: 헤더 아래 가운데 */
+.topCenter {
+  top: calc(var(--header-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
 .badge b {
   font-weight: 600;
   min-width: 46px;
@@ -22,4 +35,6 @@
 
 .badge span {
   color: rgb(255 255 255 / 70%);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

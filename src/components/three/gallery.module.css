@@ -222,21 +222,99 @@
   font-weight: 500;
 }
 
+/* 모아보기 · 처음 위치: 작품(왼쪽 벽)·그리드(가운데)를 가리지 않도록 오른쪽 가장자리 */
 .finale {
   position: absolute;
-  top: calc(var(--header-h) + 80px);
-  left: 50%;
-  transform: translateX(-50%);
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  width: 200px;
   display: grid;
-  justify-items: center;
   gap: 10px;
-  padding: 14px 18px;
+  padding: 12px 14px 14px;
   border-radius: 14px;
-  background: rgb(20 18 16 / 70%);
-  backdrop-filter: blur(10px);
+  /* 배경 불투명도: 관리자 › 렌더링 › 전시실 › 관람 (글자·버튼은 그대로) */
+  background: rgb(20 18 16 / var(--panel-alpha, 0.7));
+  backdrop-filter: blur(calc(var(--panel-alpha, 0.7) * 14px));
+  font-size: 13px;
+  line-height: 1.5;
+  animation: side 0.5s ease;
+}
+
+/* 패널 제목 줄 + 숨기기 버튼 */
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #a59c8f;
+}
+
+.panelHide {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid rgb(241 235 225 / 20%);
+  background: transparent;
+  color: #e6dfd4;
   font-size: 14px;
-  text-align: center;
-  animation: up 0.5s ease;
+  line-height: 1;
+}
+
+.panelHide:hover {
+  background: rgb(241 235 225 / 12%);
+}
+
+/* 숨긴 패널: 오른쪽 가장자리에 작은 탭으로 접힌다 */
+.panelTab {
+  position: absolute;
+  right: 0;
+  height: 30px;
+  padding: 0 12px 0 14px;
+  border-radius: 15px 0 0 15px;
+  border: 1px solid rgb(241 235 225 / 22%);
+  border-right: 0;
+  background: rgb(20 18 16 / 72%);
+  color: #e6dfd4;
+  font-size: 12px;
+  animation: side-tab 0.3s ease;
+}
+
+.finaleTab {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.debugTab {
+  top: calc(var(--header-h) + 72px);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #ffc400;
+  border-color: rgb(255 196 0 / 55%);
+  border-style: dashed;
+}
+
+@keyframes side-tab {
+  from {
+    opacity: 0;
+  }
+}
+
+.finale p {
+  margin: 0;
+}
+
+@keyframes side {
+  from {
+    opacity: 0;
+    transform: translate(10px, -50%);
+  }
 }
 
 .finale :global(.btn) {
@@ -252,8 +330,57 @@
 }
 
 .finaleBtns {
-  display: flex;
+  display: grid;
   gap: 8px;
+}
+
+/* 강사 전용 디버그 패널 (오른쪽 위) */
+.debug {
+  position: absolute;
+  top: calc(var(--header-h) + 72px);
+  right: 16px;
+  width: 200px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgb(255 196 0 / 55%);
+  background: rgb(20 18 16 / 78%);
+  font-size: 12px;
+  color: #e6dfd4;
+}
+
+.debugTitle {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #ffc400;
+}
+
+.debugRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.debugInfo {
+  margin: 0;
+  color: #a59c8f;
+}
+
+.debugBtn {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgb(241 235 225 / 25%);
+  background: transparent;
+  color: #e6dfd4;
+  font-size: 12px;
+}
+
+.debugBtn:disabled {
+  opacity: 0.4;
 }
 
 .toolbar {
@@ -308,6 +435,41 @@
 
   .help {
     display: none;
+  }
+
+  /* 모바일: 오른쪽 아래, 작품 설명 카드 위 */
+  .finale {
+    top: auto;
+    bottom: 210px;
+    right: 12px;
+    transform: none;
+    width: 168px;
+    padding: 12px;
+    font-size: 12px;
+    animation: up-side 0.5s ease;
+  }
+
+  .debug {
+    top: calc(var(--header-h) + 112px);
+    right: 12px;
+    width: 168px;
+  }
+
+  .finaleTab {
+    top: auto;
+    bottom: 210px;
+    transform: none;
+  }
+
+  .debugTab {
+    top: calc(var(--header-h) + 112px);
+  }
+}
+
+@keyframes up-side {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
 }
 
@@ -367,9 +529,3 @@
   border-radius: 6px;
 }
 
-/* 디버그 fps (관리자 설정) — 상단 가운데 */
-.fps {
-  top: calc(var(--header-h) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-}

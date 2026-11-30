@@ -61,6 +61,8 @@ export function HeroInspector({
     onChange({ ...settings, lights: settings.lights.map((l, i) => (i === li ? { ...l, ...p } : l)) });
   const patchRender = (p: Partial<SceneSettings["render"]>) => onChange({ ...settings, render: { ...r, ...p } });
   const patchRefl = (p: Partial<SceneSettings["reflection"]>) => onChange({ ...settings, reflection: { ...refl, ...p } });
+  const patchCanvas = (p: Partial<SceneSettings["materials"]["canvas"]>) =>
+    onChange({ ...settings, materials: { ...settings.materials, canvas: { ...settings.materials.canvas, ...p } } });
 
   return (
     <aside className={styles.panel} aria-label="조명 및 렌더 설정">
@@ -169,7 +171,7 @@ export function HeroInspector({
             </Section>
             <Section title="Paint Surface">
               <Slider label="Height Scale" value={r.heightScale} min={0} max={12} step={0.1} unit="mm" onChange={(heightScale) => patchRender({ heightScale })} />
-              <Slider label="Gloss" value={r.gloss} min={0} max={1} step={0.01} onChange={(gloss) => patchRender({ gloss })} />
+              <Slider label="Roughness" value={settings.materials.canvas.roughness} min={0} max={1} step={0.01} onChange={(roughness) => patchCanvas({ roughness })} />
               <Slider label="AO Strength" value={r.aoStrength} min={0} max={1} step={0.01} onChange={(aoStrength) => patchRender({ aoStrength })} />
               <Toggle label="Heightfield Self-Shadow" checked={r.microShadow} onChange={(microShadow) => patchRender({ microShadow })} />
             </Section>

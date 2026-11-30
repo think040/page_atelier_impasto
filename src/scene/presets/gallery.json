@@ -1,0 +1,843 @@
+{
+  "version": 9,
+  "active": null,
+  "slots": [
+    {
+      "name": "프리셋 1",
+      "savedAt": "2026-11-30T09:45:11.314Z",
+      "data": {
+        "lights": [
+          {
+            "enabled": true,
+            "color": "#fb00ff",
+            "useTemperature": true,
+            "temperature": 6700,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              3.25
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-1",
+            "name": "작품 조명 1",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 7250,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              5.19
+            ],
+            "rotation": {
+              "x": 50,
+              "y": -49.9
+            },
+            "range": 6.45,
+            "spotAngle": 89,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-2",
+            "name": "작품 조명 2",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 7150,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              8.450000000000001
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 5.2,
+            "spotAngle": 68.5,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-3",
+            "name": "작품 조명 3",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              11.05
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-4",
+            "name": "작품 조명 4",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              13.65
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-5",
+            "name": "작품 조명 5",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              16.25
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-6",
+            "name": "작품 조명 6",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              18.85
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-7",
+            "name": "작품 조명 7",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              21.45
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-8",
+            "name": "작품 조명 8",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              24.05
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-9",
+            "name": "작품 조명 9",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              -1.05,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.2,
+              "y": 3.5
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-1",
+            "name": "그리드 조명 1",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              0,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.3,
+              "y": 0
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-2",
+            "name": "그리드 조명 2",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              1.05,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.2,
+              "y": -3.5
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-3",
+            "name": "그리드 조명 3",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 4800,
+            "intensity": 0.05,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": {
+              "x": 70,
+              "y": -30
+            },
+            "range": 6,
+            "spotAngle": 46,
+            "innerSpotAngle": 26,
+            "shadowType": "none",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "fill",
+            "name": "복도 채움광",
+            "kind": "directional"
+          }
+        ],
+        "shadows": {
+          "resolution": 4096
+        },
+        "reflection": {
+          "strength": 0.75,
+          "fade": 0.1
+        },
+        "ssao": {
+          "intensity": 2.5,
+          "samples": 32,
+          "resolutionScale": 1
+        },
+        "render": {
+          "pbr": true
+        },
+        "camera": {
+          "position": [
+            1.49,
+            2.4,
+            0.49
+          ],
+          "yaw": -25,
+          "pitch": 18
+        },
+        "tour": {
+          "rememberValue": 3,
+          "rememberUnit": "minute",
+          "panelOpacity": 0.3
+        }
+      }
+    },
+    {
+      "name": "프리셋 2",
+      "savedAt": "2026-11-30T10:42:39.548Z",
+      "data": {
+        "lights": [
+          {
+            "enabled": true,
+            "color": "#00ffbf",
+            "useTemperature": true,
+            "temperature": 6700,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              3.25
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-1",
+            "name": "작품 조명 1",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 7250,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              5.19
+            ],
+            "rotation": {
+              "x": 50,
+              "y": -49.9
+            },
+            "range": 6.45,
+            "spotAngle": 89,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-2",
+            "name": "작품 조명 2",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 7150,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              8.450000000000001
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 5.2,
+            "spotAngle": 68.5,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-3",
+            "name": "작품 조명 3",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              11.05
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-4",
+            "name": "작품 조명 4",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              13.65
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-5",
+            "name": "작품 조명 5",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              16.25
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-6",
+            "name": "작품 조명 6",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              18.85
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-7",
+            "name": "작품 조명 7",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              21.45
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-8",
+            "name": "작품 조명 8",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3300,
+            "intensity": 2.3,
+            "position": [
+              -0.8500000000000001,
+              3.32,
+              24.05
+            ],
+            "rotation": {
+              "x": 56.2,
+              "y": -73.7
+            },
+            "range": 4.6,
+            "spotAngle": 44,
+            "innerSpotAngle": 24,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "spot-9",
+            "name": "작품 조명 9",
+            "kind": "spot"
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              -1.05,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.2,
+              "y": 3.5
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-1",
+            "name": "그리드 조명 1",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              0,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.3,
+              "y": 0
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-2",
+            "name": "그리드 조명 2",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 3500,
+            "intensity": 2,
+            "position": [
+              1.05,
+              3.32,
+              25.9
+            ],
+            "rotation": {
+              "x": 43.2,
+              "y": -3.5
+            },
+            "range": 4.8,
+            "spotAngle": 50,
+            "innerSpotAngle": 28,
+            "shadowType": "soft",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "grid-3",
+            "name": "그리드 조명 3",
+            "kind": "spot",
+            "revealOnly": true
+          },
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": true,
+            "temperature": 4800,
+            "intensity": 0.05,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": {
+              "x": 70,
+              "y": -30
+            },
+            "range": 6,
+            "spotAngle": 46,
+            "innerSpotAngle": 26,
+            "shadowType": "none",
+            "shadowStrength": 0.92,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.3,
+            "autoRotate": 0,
+            "id": "fill",
+            "name": "복도 채움광",
+            "kind": "directional"
+          }
+        ],
+        "shadows": {
+          "resolution": 4096
+        },
+        "reflection": {
+          "strength": 0.75,
+          "fade": 0.1
+        },
+        "ssao": {
+          "intensity": 2.5,
+          "samples": 32,
+          "resolutionScale": 1
+        },
+        "render": {
+          "pbr": true
+        },
+        "camera": {
+          "position": [
+            -0.77,
+            2.4,
+            2.88
+          ],
+          "yaw": -56.5,
+          "pitch": 32.2
+        },
+        "tour": {
+          "rememberValue": 3,
+          "rememberUnit": "minute",
+          "panelOpacity": 0.3
+        }
+      }
+    },
+    null,
+    null,
+    null
+  ]
+}

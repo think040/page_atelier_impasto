@@ -1,6 +1,6 @@
 # 로그아웃 아틀리에 — 진행 상황 (이어서 작업하기용)
 
-> 마지막 정리: 2026-11-29
+> 마지막 정리: 2026-11-30
 > 원본 요청서: `D:\WebProgramming\AI_hompage_data\Prompt\page_atelier_impasto.txt`
 > 참고 프로젝트: <참고1> `../page_wgpu_hmap` · <참고2> `../page_lecture_site` · <참고4> GitHub `think040/page_atelier_impasto` (카피 문서만) · <참고_dq> `docs/UtilityCS.hlsl` (사용자가 만든 쿼터니언·듀얼 쿼터니언 HLSL)
 
@@ -8,10 +8,21 @@
 
 ## 0. 다음에 시작할 때 먼저 볼 것
 
-- **Git 상태**: 모든 작업이 **`main` 에 병합·push 완료** (작업 브랜치 `feature/dq-camera-culling` 은 로컬·원격 모두 삭제됨, 브랜치는 `main` 하나)
-- 커밋하지 않은 변경 없음
+- **Git 상태**: 14~19 작업은 브랜치 **`feature/pbr-presets-camera`** 에 커밋·push 완료 (**`main` 에는 아직 병합 안 됨**). 이어서 작업할 때는 이 브랜치에서 시작하거나, 병합 요청 시 PR/병합
+- 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
 - 개발 서버: 사용자가 **포트 3000** 에서 직접 띄워 둔 경우가 많음. 그 서버가 켜져 있으면 `npm run dev -- --port 3210` 은 "Another next dev server" 로 실패 → 3000 을 그대로 사용 (사용자 브라우저 저장소이므로 **저장하지 말고, 테스트 후 되돌리기**)
 - 작업 규칙: 새 요청은 **가능 여부 + 추천안(A, 추천) 제시 → "승인" 후 진행** (9장)
+- **2026-11-30 작업 요약** (6장 14~19, 브랜치 `feature/pbr-presets-camera` 에 커밋·push)
+  - 14 PBR(Unreal·Filament + Clear Coat + Burley) · 관리자 PBR 토글 · Materials(벽·천장·바닥·캔버스)
+  - 15 모아보기 성공 기억(관리자 기간) · 모아보기→처음 위치 크레인 이동 · 패널 오른쪽 · 강사 디버그 패널
+  - 16 FPS 표시 화면 밖 문제 수정 · 패널 배경 불투명도 · 패널 숨기기(오른쪽 탭)
+  - 17 렌더링 **프리셋 5개 + 배포 기본(★)**(`src/scene/presets/*.json`, 개발 서버에서만 저장) · 「초기값(코드)」 · **FPS 표시 강사 전용**
+  - 18 프리셋 불러오기 → 미리보기 카메라가 프리셋 기본 시점으로 이동 · 전시실 작품 사진 크게 보기(`PhotoZoom`)
+  - 19 Hierarchy **Cameras › Main Camera** · Inspector **Transform(항상 연동, 저장 안 함) / 기본 시점 / Camera / Controls** · 「미리보기와 연동」 삭제
+- **다음에 할 일 후보**
+  - 요청 시 `feature/pbr-presets-camera` → `main` 병합(PR). 커밋에는 **사용자가 개발 서버에서 저장한 프리셋**(아틀리에 1~3번, 전시실 1~2번, ★ 없음)이 포함됨 → 배포하면 관리자 프리셋으로 보임
+  - 미확인 항목 직접 확인(7장): 사진 보기 핀치·⛶ 전체 화면·모바일 폭, 전시실 비로그인 FPS 숨김, 화면 캡처(이번엔 스크린샷 불가)
+  - 3단계(인증·Supabase·Mux·토스) 시작 시 프리셋 저장(`writePresets`)도 서버 저장으로 교체 검토
 
 ---
 
@@ -20,7 +31,7 @@
 | 단계 | 상태 |
 |---|---|
 | 1단계 · 클라이언트 (3D 포함) | ✅ 완료 + 수정 요청 반영 완료 |
-| 2단계 · 중간 점검 | 🔄 진행 중 (사용자 피드백 반영 반복, 이력 13건) |
+| 2단계 · 중간 점검 | 🔄 진행 중 (사용자 피드백 반영 반복, 이력 19건) |
 | 3단계 · 인증 / Supabase / Mux / 토스 | ⏳ 시작 전 |
 
 - 샘플 사이트(실존 업체 아님). 업체명 **로그아웃 아틀리에**, 작가명 "한결"(가상)
@@ -50,6 +61,17 @@
 | 작품 컬링 | 전시실만. 경계 구 + OBB, compute → `drawIndexedIndirect`. 지금 장면에서는 성능 차이 없음(측정) — 확장 대비 구조 |
 | 글꼴 | **Geist + Geist Mono + Pretendard(자체 호스팅, dynamic subset)** |
 | 결제 | 토스페이먼츠 **테스트 모드만** (샘플 사이트) |
+| PBR | **Unreal·Filament Standard**: GGX · Height-correlated Smith · Schlick(F0 = 0.16·specular², metallic) · **Burley 확산(Unity)** + **Clear Coat**(캔버스 바니시·바닥 도장, Kelemen V) + 환경 반사(EnvBRDFApprox). 장면별 토글, **기본 꺼짐**(끄면 이전 셰이딩 그대로) |
+| 재질 | 관리자 Hierarchy **Materials**: 벽·천장·바닥·캔버스 (Base Color·Roughness·Metallic·Specular·Normal, 바닥·캔버스는 Clear Coat). 장면별 저장 |
+| 모아보기 기억 | 성공(9점 감상 → 그리드 공개) 시각을 **이 브라우저 localStorage** `atelier.gallery.revealedAt` 에 기록, 관리자 기간(기본 24시간, 0 = 끔) 안이면 **공개된 상태로 시작**(카메라는 처음 위치). 기간은 성공 시각부터 |
+| 모아보기 → 처음 위치 | 회전 없이 뒤로 물러나는 한 번의 이동: **위치 직선 + 크레인(최고 0.35m)·시선 6° 아래**, 회전은 ScLERP 회전부. 3~5초. 처음 위치가 뒤쪽·같은 방향이 아니거나 경로가 복도 밖이면 기존 복도 경로 |
+| 전시실 패널 | 모아보기/처음 위치 패널은 **오른쪽 가장자리 중간**(모바일: 오른쪽 아래). 배경 불투명도는 관리자 관람(기본 70%, 글자·버튼은 그대로). 패널마다 「–」로 숨기면 오른쪽 가장자리 탭으로 접힘(localStorage `atelier.gallery.panels`) |
+| FPS 표시 위치 | `FpsBadge placement` 로 `fps.module.css` 한 곳에서만 지정 (다른 CSS 모듈과 섞으면 불러오는 순서에 따라 화면 밖으로 나갔음) |
+| 디버그 패널 | 관리자 「디버그 패널 표시」 + **강사 로그인일 때만** 전시실 오른쪽 위: 그리드 보기(기록 안 남김) · 남은 기억 시간 · 기록 지우기 |
+| 렌더링 프리셋 | 장면마다 **슬롯 5개 + 「배포 기본」(★)**. 파일 `src/scene/presets/{hero,gallery}.json` 이 **빌드에 포함** → 커밋·배포하면 적용. 저장·이름 변경·★·비우기는 **개발 서버 전용**(`/api/dev-presets`, 배포에서는 404 · 관리자 화면은 불러오기만). 슬롯에는 **코드 초기값과 다른 항목만** 저장(새 설정 항목은 코드 값으로 채워짐), **FPS 표시·디버그 패널은 제외**. 값 순서: 이 브라우저 저장값 → ★ 프리셋 → 코드 초기값. 3단계에서 `writePresets` 만 서버 저장으로 교체 |
+| 작품 사진 크게 보기 | 작품 카드 사진 오른쪽 아래 「⤢」(또는 사진 더블클릭) → 화면 가득 사진 보기(`PhotoZoom`): 맞춤에서 시작, 휠(커서 기준)·핀치·드래그·더블클릭(2배 ↔ 맞춤), 버튼 − + 맞춤 ⛶(지원 브라우저만) ✕, 키 Esc(카드로 돌아감)·+/−·0. 상한 = 원본 픽셀 2배, 맞춤보다 작게는 안 됨, 사진이 화면 밖으로 밀려나지 않게 제한 |
+| FPS 표시 권한 | 설정이 켜져 있어도 **강사(관리자) 로그인일 때만** 아틀리에·전시실에 표시 |
+| 물감 광택 | 이전 Gloss → **캔버스 Roughness** (v7 자동 변환, 같은 식이라 PBR 꺼짐 화면 동일) |
 
 ---
 
@@ -66,11 +88,12 @@
 ### 전시실 `/exhibition`
 - WebGPU 긴 복도(폭 4.2 · 높이 3.4 · 길이 27.6m), **왼쪽 벽**에 작품 9점(3D 캔버스 메시, 작품당 약 52 삼각형)
 - 작품 클릭 이동: **가까운 이동**(이전/다음 작품, 처음↔1번, 모아보기↔8번)은 **ScLERP 곡선 한 번**(최대 휨 7.6cm, 1.4초), **먼 이동·경로가 복도 밖**이면 ① 회전 ② 복도 따라 이동 ③ 회전 (`tour.ts planPath`)
-- "이미지로 보기" → **작가의 한마디** 카드 (`ArtistNoteViewer`)
-- 9점 모두 보면 끝 벽에 **3×3 그리드** 등장(그리드 조명 3개도 이때 켜짐) + "모아 보기" / "처음 위치로"
+- "이미지로 보기" → **작가의 한마디** 카드 (`ArtistNoteViewer`) → 사진 「⤢」/더블클릭 → **사진 크게 보기**(`PhotoZoom`: 휠·핀치·드래그·− + 맞춤 ⛶ ✕, Esc 는 카드로)
+- 9점 모두 보면 끝 벽에 **3×3 그리드** 등장(그리드 조명 3개도 이때 켜짐) + "모아 보기" / "처음 위치로" (오른쪽 패널). 성공은 기간 동안 기억(`src/scene/tourMemory.ts`), 모아보기에서 처음 위치로는 크레인 이동(`tour.ts cranePath`)
+- 강사 전용 디버그 패널 (관리자에서 켬)
 - PC 수동 조작: WASD·QE·드래그·휠 / 모바일: 탭·좌우 스와이프
 - 스포트 조명 **12개**(작품 9 + 그리드 3, 그리드 것은 공개 후에만) + 채움광, 바닥 반사, **SSAO**
-- **작품 절두체 컬링**(설정에서 끄기 가능), FPS 표시(관리자에서 켬, 상단 가운데)
+- **작품 절두체 컬링**(설정에서 끄기 가능), FPS 표시(관리자에서 켬, 상단 가운데, **강사 로그인일 때만** — 아틀리에도 같음)
 
 ### 클래스 `/class`
 - 목록(전체/오프라인/온라인) + DIY 키트, 상세(섹션/레슨, 회차 선택, 이미지형 상세페이지), 강의실(플레이어 자리), 키트 상세, 장바구니, 결제 완료(목업), 내 강의실
@@ -84,14 +107,21 @@
 ### 관리자 `/admin` (강사만)
 - **전시 작품**: 9점의 제목·연도·재료·작가의 한마디, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 크기·비율 표시 — `src/scene/artworkStore.ts` (정보 localStorage `atelier.artworks`, 사진 IndexedDB `atelier/images`)
 - **렌더링** (구 "조명 · 렌더"): Unity 풍 Hierarchy / 실시간 미리보기 / Inspector. 탭 [아틀리에] [전시실] (변경 있으면 탭에 노란 점)
-  - **Hierarchy**: 기본 순서 **Main Camera → Settings → Lights → Artworks**. 그룹 접기(localStorage `atelier.admin.hierarchy`), 그룹·항목 순서 바꾸기(끌어서 놓기 · ▲▼ · Alt+↑/↓), 「순서 초기화」 (localStorage `atelier.admin.order.*`)
-  - **Inspector 패널 순서**도 같은 방식으로 바꾸기 (조명 Transform·Light·Shadows / 그림자·반사·렌더 / Main Camera·Controls)
-  - **Main Camera**: 기본 시점(전시실 위치·Yaw·Pitch / 아틀리에 Pivot·Yaw·Pitch·Distance)·FOV, 「현재 미리보기 시점을 기본으로」, 「기본 시점으로 이동」(ScLERP), **「미리보기와 연동」**(기본 꺼짐 — 켜면 직접 조작 시 값이 따라 바뀜, 전시실 회전은 `quat_to_euler_zxy`, 자동 투어 이동은 제외)
+  - **Hierarchy**: 기본 순서 **Cameras(› Main Camera, 접기 가능) → Settings → Lights → Materials → Artworks**. 그룹 접기(localStorage `atelier.admin.hierarchy`), 그룹·항목 순서 바꾸기(끌어서 놓기 · ▲▼ · Alt+↑/↓), 「순서 초기화」 (localStorage `atelier.admin.order.*`)
+  - **Inspector 패널 순서**도 같은 방식으로 바꾸기 (조명 Transform·Light·Shadows / 그림자·반사·렌더 / Main Camera: Transform·기본 시점·Camera·Controls — 순서 키 `insp.mainCamera.*`)
+  - **Main Camera** (Unity 방식으로 분리)
+    - **Transform** = 지금 미리보기 카메라: 전시실 Position·Yaw·Pitch / 아틀리에 Pivot·Yaw·Pitch·Distance + Camera Pos(읽기 전용). **항상 연동**(초당 10회 읽기 — 드래그·키·휠·자동 이동·ScLERP 모두, 전시실 회전은 `quat_to_euler_zxy`), 값을 고치면 카메라가 이동(`setPose`). **설정에는 기록 안 함**. 「기본 시점으로 저장」으로만 아래 기본 시점에 옮김(이미 같으면 비활성)
+    - **기본 시점**(저장 값: 첫 화면 · 처음 위치로 목적지): 값 편집(미리보기도 그 시점으로) · 「기본 시점으로 이동」(ScLERP)
+    - **Camera**: FOV · **Controls**(전시실): Move·Look Speed
+    - 이전 「미리보기와 연동」 체크박스와 카메라 조작 → 설정 기록 코드는 삭제
   - **조명**: 머리 패널(이름·켜기·Type) + **Transform**(Rail Offset — 작품 중심 기준 레일 좌우 이동, 「작품 조준 유지」, Position, Rotation, Auto Rotate, 「작품 쪽으로 조준」, **「기본 위치·회전으로」**) + Light + Shadows
   - **Artworks**: 작품별 Scale(긴 변 cm), 「이 작품 앞으로」
-  - **그림자·반사·렌더**: 그림자 해상도·PCSS, Planar Reflection(해상도 1/4~2x), SSAO, Render(품질·MSAA·렌더 배율·와이어프레임·기즈모·**FPS 표시**·노출 등, 전시실은 **Frustum Culling** 토글), 아틀리에는 **Paint Surface**
+  - **Materials** (벽·천장·바닥·캔버스): Surface(Base Color·Roughness·Metallic·Specular·Normal) + Clear Coat(바닥·캔버스), 「PBR (이 장면)」 토글, 「이 재질 기본값」. PBR 꺼짐이면 안내 표시
+  - **관람** (전시실, 「그림자 · 반사 · 렌더 · 관람」 안): 모아보기 기억 기간(숫자 + 분/시간/일), 패널 배경 불투명도, 디버그 패널 표시, 이 브라우저 기록 지우기
+  - **그림자·반사·렌더**: 그림자 해상도·PCSS, Planar Reflection(해상도 1/4~2x), SSAO, Render(**PBR**·품질·MSAA·렌더 배율·와이어프레임·기즈모·**FPS 표시**·노출 등, 전시실은 **Frustum Culling** 토글), 아틀리에는 **Paint Surface**
   - 미리보기 통계: fps · 해상도 · 조명/그림자 · 타일 · 지오메트리 · **컬링(보이는 작품 n/그릴 수 있는 수 · 반사 · 그림자 n/조명×작품)** · **GPU ms**
-  - 저장 / 되돌리기 / 기본값, **저장 안 된 변경 표시**(「● 저장」·「저장 안 됨」·탭 점) + 페이지 이탈 경고
+  - **프리셋 바**(툴바 아래): 슬롯 1~5(이름, ★ = 배포 기본, = = 지금 설정과 같음) · 불러오기(관리자 화면에 바로 적용 + **미리보기 카메라가 프리셋의 기본 시점으로 부드럽게 이동**, 저장 눌러야 이 브라우저에 확정) · 이름 입력 + 현재 상태 저장 · 이름 변경 · ★ 배포 기본으로/해제 · 비우기
+  - 저장 / 되돌리기 / **초기값(코드)**(FPS·디버그 표시는 그대로), **저장 안 된 변경 표시**(「● 저장」·「저장 안 됨」·탭 점) + 페이지 이탈 경고
 - 클래스·DIY 키트·수강생 작품·주문 관리, 샘플 데이터 초기화
 
 ---
@@ -105,6 +135,7 @@
 | 듀얼 쿼터니언 (<참고_dq>) | wasm `dq_*` · WGSL `dq_*` · TS `math.dqScLerp`, `math.scLerpPose(posA, rotA, posB, rotB, t)`, `math.toEulerZXY(q)`. WGSL 검증: 개발 모드 콘솔 `await __atelier.dqCheck(n?, kind?)` (`src/math/dqGpuCheck.ts`) |
 | CPU 멀티스레드 (Worker + wasm) | `src/workers/geometry.worker.ts` + `src/gpu/geometry.ts` |
 | GPU compute | Forward+ 타일 컬링 `cull.wgsl`, **작품 절두체 컬링 `objcull.wgsl`**, SSAO `ssao.wgsl`, 반사 블러 `blur.wgsl`, 하이트맵 전처리 `preprocess.wgsl` |
+| PBR | `common.wgsl` brdfPbr · envBRDFApprox · floorNormal, `scene.wgsl` materialIndex · ambientPbr. 재질은 `Frame.materials[4]` (packing `packMaterials`, FRAME_FLOATS 152). PBR 바닥 반사: 평면 반사가 가장 매끈한 층(코트)의 반사 환경을 대신, Strength 0.5 = 물리값·1 = 2배 |
 | 렌더링 순서 | `src/gpu/engine.ts` — (전시실) 작품 컬링 → 섀도우 → 깊이·노멀 사전 패스 → SSAO → 타일 컬링 → 반사 → 메인(MSAA HDR) → 톤매핑 |
 | 작품 컬링 | 시점 × 작품 스레드, viewProj 에서 6평면(WebGPU 깊이 [0,1]) → 경계 구 early-out + OBB → 간접 그리기 인자. 시점 = 0 메인(사전 패스 공용) · 1 반사 · 2+L 그림자 레이어. 기기 기능 `indirect-first-instance` 필요(없으면 직접 그리기). 설정 `render.culling` |
 | GPU 시간 측정 | `src/gpu/profiler.ts` (timestamp-query, 패스별 ms), 개발용 `engine.benchmark(frames, culling?)` |
@@ -112,7 +143,11 @@
 
 ### 주요 파일
 ```
-src/scene/settings.ts       설정 + 스토어 (SETTINGS_VERSION = 6, v4/v5 자동 변환, dirty() 저장 안 된 변경)
+src/scene/settings.ts       설정 + 스토어 (SETTINGS_VERSION = 9, v4~v8 자동 변환, MaterialSettings, TourSettings, dirty() 저장 안 된 변경, publishedSettings() = ★ 프리셋 적용값, 스토어는 globalThis 싱글턴)
+src/scene/presets.ts        렌더링 프리셋 (diffDeep/mergeDeep, makePreset/applyPreset, publishedScene, writePresets → /api/dev-presets)
+src/scene/presets/*.json    프리셋 파일 (hero · gallery, 슬롯 5 + active) — 빌드에 포함
+src/app/api/dev-presets/    개발 전용 프리셋 저장 API (배포 404) · dev-snapshot(캡처 저장)
+src/scene/tourMemory.ts     모아보기 성공 기억 (localStorage, 기간 만료 시 삭제)
 src/scene/layout.ts         복도·히어로 치수, 작품 배치 (CANVAS 두께 등)
 src/scene/artworks.ts       작품 9점 기본 정보 · artworkStore.ts(관리자 수정분) · useArtworks.ts
 src/scene/heroCamera.ts     히어로 카메라 기본값·범위·충돌체, heroPose()
@@ -122,9 +157,9 @@ src/gpu/profiler.ts         GPU 패스 시간
 src/gpu/controllers/        orbit.ts(히어로, ScLERP 기본 시점 전환) · tour.ts(전시실 투어, planPath)
 src/gpu/shaders/            math · common · scene · shadow · cull · objcull · ssao · blur · preprocess · tonemap
 src/math/                   wasm.ts(래퍼) · types.ts(dualquaternion, screw) · dqGpuCheck.ts(개발용)
-src/components/three/       HeroView, GalleryView, ArtistNoteViewer, FpsBadge, useSceneEngine
+src/components/three/       HeroView, GalleryView, ArtistNoteViewer(+PhotoZoom 사진 크게 보기), FpsBadge, useSceneEngine
 src/components/hero/        HeroInspector (<참고1> 형식)
-src/components/admin/       SceneInspector(렌더링), Sortable + useOrder(순서 바꾸기), ArtworkManager(전시 작품), fields, 기타 매니저
+src/components/admin/       SceneInspector(렌더링 — CameraInspector/useLivePose 포함), PresetBar(프리셋 바), Sortable + useOrder(순서 바꾸기), ArtworkManager(전시 작품), fields, 기타 매니저
 src/data/                   types.ts, seed.ts, db.ts(localStorage 목업), session.ts(목업 로그인)
 scripts/                    build-wasm, test-math, make-placeholder-art, make-sample-details
 docs/UtilityCS.hlsl         <참고_dq> 원본
@@ -148,6 +183,9 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
   - 작품 이동 직후에는 React 효과(강조 표시)가 늦게 반영 → 캡처 비교 전 0.5초 대기
   - 합성 PointerEvent 는 setPointerCapture 실패로 오빗 드래그 테스트 불가 → 키보드 이벤트로 확인 (Sortable 은 window 리스너라 합성 이벤트로 테스트 가능)
   - 저장 안 된 변경이 있으면 이동 시 beforeunload 확인창이 떠 자동화가 멈춤 → 테스트 후 `settingsStore.reload()` 로 되돌린 뒤 이동
+  - 프리셋 「현재 상태 저장」은 **이미 찬 슬롯이면 confirm 창** → 탭이 멈춤(45초 타임아웃). 테스트 전에 `window.confirm = () => false`, 그리고 **사용자가 저장한 프리셋 파일은 건드리지 않기**(테스트로 저장했다면 그 슬롯만 원래대로)
+  - 설정 스토어는 `globalThis.__atelierSettingsStore` 로도 접근 가능 (프리셋 JSON 저장 시 HMR 로 모듈이 다시 실행돼도 같은 인스턴스). 스토어 코드를 고친 뒤에는 페이지 새로고침해야 새 코드 적용
+  - rAF 가 거의 멈춘 환경이라 ScLERP·자동 이동은 아주 느리게 진행 → 목적지 값으로 확인하거나 `controller.update(dt)` 직접 호출
 
 ---
 
@@ -166,6 +204,12 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 11. 관리자: 「렌더링」 명칭, Hierarchy·Inspector 순서 바꾸기, 조명 Transform 패널 + 기본 위치·회전으로, 연동 기본 꺼짐
 12. 전시실 작품 절두체 컬링 (compute + 간접 그리기) + GPU 시간 측정. FOV·화면 비율·near/far 변화 자동 반영 확인 (Near/Far 슬라이더는 사용자 요청으로 제외)
 13. 컬링 통계 분모를 "그릴 수 있는 작품 수" 기준으로 (공개 전 9 · 그림자 9×9=81 / 공개 후 18 · 12×18=216) → 커밋 `31d0757` + 이 문서 갱신, **`main` 에 병합 완료**
+14. **PBR**(A안: Unreal·Filament Standard + Clear Coat + Burley) + 관리자 PBR 토글 + Materials(벽·천장·바닥·캔버스). Gloss → 캔버스 Roughness. 검증: PBR 꺼짐 캡처가 `main` 과 히어로 **완전 동일**, 전시실 1픽셀 1/255 차이(재캡처해도 같음 — 셰이더 재구성에 따른 컴파일 차이로 봄). 성능: 전시실 메인 6.01~6.02 → 6.26ms, 히어로 메인 12.50~12.95 → 12.88~13.12ms (+0.2~0.4ms). → 브랜치 `feature/pbr-presets-camera`
+15. 전시실: 모아보기 성공 기억(관리자 기간, 새로고침해도 공개 상태) · 모아보기 → 처음 위치 크레인 이동 · 패널 오른쪽 배치 · 강사 전용 디버그 패널(그리드 보기·남은 시간·기록 지우기). 검증: 실제 9점 관람 → 기록 → 새로고침 공개 유지, 25시간 전 기록 → 만료·삭제, 크레인 경로 직선(x 0→1.65, y 1.55→2.4, 복도 안) 중간 캡처에 복도 전체+그리드, 디버그 체크 시 기록 안 남김. → 브랜치 `feature/pbr-presets-camera`
+16. 전시실: FPS 표시가 화면 밖으로 나가던 문제 수정(위치 CSS 를 FpsBadge 한 곳으로), 모아보기/처음 위치 패널 배경 불투명도 슬라이더(관람), 패널별 숨기기 「–」 → 오른쪽 탭. 검증: 1920폭 FPS x 929~991(가운데)·헤더 아래, 390폭 iframe 에서 FPS·패널·탭 모두 화면 안, 숨김 상태 새로고침 후 유지. → 브랜치 `feature/pbr-presets-camera`
+17. 렌더링 **프리셋 5개 + 배포 기본**(「기본값을 바꾸는」 대신) · 「기본값」→「초기값(코드)」 · FPS 표시 강사 전용. 검증(개발 서버): 슬롯 저장 → JSON 기록, 저장 안 된 변경이 그대로 유지(페이지 새로고침 없음), 불러오기 시 FPS 표시 유지, = 표시, ★ 지정 후 저장값 없는 방문자 = ★ 프리셋(노출 2.2·FPS 꺼짐), 아틀리에 비로그인 FPS 숨김/강사 표시, 전시실 강사 표시. 테스트 프리셋은 빈 파일로 되돌림. → 브랜치 `feature/pbr-presets-camera`
+18. 프리셋 「불러오기」 → 미리보기 카메라를 프리셋 기본 시점으로 ScLERP 이동(「기본 시점으로 이동」과 같은 동작) · 전시실 작품 카드 사진 크게 보기(A안). 검증: 불러오기 후 미리보기 시점이 프리셋 값(yaw 35 · pitch 13.4)에 도착(저장 안 하고 되돌림), 사진 보기 — 가로 작품(1470×430) 맞춤 127% · 더블클릭 200%(상한, + 비활성) · 드래그 범위 제한 · 0 맞춤 · ✕/Esc 는 카드로, 정사각 작품(1200²) 72% → 144% · 위아래 끝에서 멈춤. 핀치·실제 전체 화면 전환·모바일 폭은 미확인. → 브랜치 `feature/pbr-presets-camera`
+19. 관리자 Main Camera: Hierarchy **Cameras › Main Camera**(접기), Inspector **Transform(항상 연동·편집하면 카메라 이동·저장 안 함) / 기본 시점 / Camera / Controls** 분리, 「미리보기와 연동」 삭제 → 「기본 시점으로 저장」으로 명시 저장. 검증: 아틀리에 — 카메라 이동 시 Transform 이 따라옴(저장 안 된 변경 없음), Transform Yaw 입력 → 카메라 yaw -15, 「기본 시점으로 저장」 → 기본 시점 yaw -15·「저장 안 됨」·버튼 비활성(되돌림). 전시실 — 작품 3 자동 이동 중 Transform 갱신, setPose 반영, Cameras 접기/펼치기. → 브랜치 `feature/pbr-presets-camera`
 
 ---
 
@@ -173,13 +217,20 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 
 - 데이터는 모두 **브라우저 localStorage 목업** (결제·로그인·영상 없음)
 - 이미지 대부분 **임시 이미지** (상세페이지는 "SAMPLE" 표시 생성 이미지)
-- 설정 버전: v5(조명 위치·반사·SSAO 반경 갱신) → v6(camera.position/yaw/pitch/distance, render.showFps 추가). `render.culling` 은 버전 올리지 않고 "없으면 켬"으로 처리
+- 설정 버전: v5(조명 위치·반사·SSAO 반경 갱신) → v6(camera.position/yaw/pitch/distance, render.showFps 추가) → v7(render.pbr, materials, render.gloss 제거) → v8(tour: rememberValue·rememberUnit·debugPanel) → v9(tour.panelOpacity). `render.culling` 은 버전 올리지 않고 "없으면 켬"으로 처리
 - 업로드한 작품 사진은 이 브라우저 IndexedDB 에만 있음 → 3단계에서 Supabase Storage
 - Safari 는 WebP 인코딩 제한 → JPG 로 저장될 수 있음 (안내 표시)
 - **성능 측정 결과**(이 PC, 전시실, 120프레임 평균): GPU 패스 합 약 3.4~4.0ms — 메인 1.7~2.3 · 반사 약 1.1 · SSAO 0.33~0.43 · 반사 블러 0.31 · 그림자 12장 0.44(평소엔 변경 시에만). 컬링 켬/끔 차이는 측정 오차 이내, 컬링 compute 0.002~0.005ms. 속도 개선이 목표라면 메인·반사 패스가 대상
 - 확인 못 한 것: 작품 5번 앞에서 반사 패스가 0ms 로 측정된 이유, 실제 마우스 드래그로 카메라 연동(키보드로만 확인), 터치 기기에서 순서 끌기, beforeunload 확인창 실제 표시, 실제 기기 fps·모바일 화면
+- PBR 바닥 반사는 물리적으로 정면에서 약하고 비스듬할수록 강함 → 이전처럼 진하게 보려면 Planar Reflection Strength 를 올림(1 = 물리값 2배)
+- 이번 측정은 이전(메인 1.7~2.3ms)보다 전체가 느리게 나옴(전시실 1920×855, 히어로 1273×831 — 창 크기·GPU 상태 차이로 보임). 비교는 같은 조건의 켬/끔 차이로만 판단
+- 프리셋 JSON 저장 시 개발 서버 HMR 이 `settings.ts`·`presets.ts` 를 다시 실행함 → 스토어·프리셋 상태를 `globalThis` 싱글턴으로 둬서 저장 안 된 변경이 사라지지 않게 함. 설정 스토어 코드를 고친 뒤에는 페이지 새로고침해야 새 코드가 적용됨
+- `src/scene/presets/*.json` 에는 사용자가 개발 서버에서 저장한 프리셋(아틀리에 1~3번, 전시실 1~2번, ★ 없음)이 커밋돼 있음 — 배포에 그대로 포함
+- 저장 안 된 변경 비교는 키 순서와 무관(`stable`). 이전에 없던 키(예: `render.culling`)는 프리셋을 불러오면 값이 채워져 「저장 안 됨」으로 보일 수 있음(실제 동작 같음)
+- 모아보기 기억은 페이지를 열 때만 확인 → 열어 둔 채 기간이 지나도 새로고침 전까지는 공개 상태 유지
+- 확인 못 한 것(15): 로그아웃(방문자) 상태에서 디버그 패널 숨김(코드 조건 `role === "instructor"` 로만 확인). 모바일 폭 배치는 16에서 390px iframe 으로 확인
 - 보류된 선택지: 관리자 Artworks 순서 = **실제 전시 순서** 변경(B안), 히어로 방문자 버튼 「조명 · 렌더 설정」 명칭 변경
-- GitHub: `think040/page_atelier_impasto` — **`main`** 에 전부 병합됨 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
+- GitHub: `think040/page_atelier_impasto` — 13번까지 **`main`** 에 병합됨 (`feature/dq-camera-culling` 은 삭제됨). 14~19 는 `feature/pbr-presets-camera` (병합 전)
 
 ---
 
