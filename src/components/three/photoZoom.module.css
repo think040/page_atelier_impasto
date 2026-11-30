@@ -1,0 +1,82 @@
+/* 작품 사진 크게 보기 (PhotoZoom) — 작품 카드(z 80) 위 */
+.box {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  background: #0c0b0a;
+  touch-action: none;
+  user-select: none;
+  animation: fade 0.2s ease;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.box:active {
+  cursor: grabbing !important;
+}
+
+.img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform-origin: center;
+  will-change: transform;
+  pointer-events: none;
+  box-shadow: 0 12px 50px rgb(0 0 0 / 55%);
+}
+
+.bar {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgb(20 18 16 / 72%);
+  backdrop-filter: blur(6px);
+  color: #f4f0e8;
+}
+
+.bar button {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.bar button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+}
+
+.bar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pct {
+  min-width: 48px;
+  text-align: center;
+  font: 500 12px/1 var(--font-mono, ui-monospace, monospace);
+  color: rgb(244 240 232 / 75%);
+}
+
+@media (max-width: 700px) {
+  .bar {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}

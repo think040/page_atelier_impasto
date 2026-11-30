@@ -28,6 +28,7 @@ import {
   buildGizmoLines,
   packInstances,
   packLights,
+  packMaterials,
   resolveLights,
   type GpuLight,
   type InstanceData,
@@ -1231,7 +1232,7 @@ export class Engine {
     f[F.aoStrength] = r.aoStrength;
     f[F.microShadow] = r.microShadow ? 1 : 0;
     f[F.microSteps] = this.quality.level === "high" ? 32 : this.quality.level === "medium" ? 24 : 16;
-    f[F.gloss] = r.gloss;
+    f[F.paintRough] = s.materials.canvas.roughness;
     f[F.reveal] = this.reveal;
     f[F.hover] = -1;
     f[F.sceneKind] = this.setup.kind === "hero" ? 0 : 1;
@@ -1252,6 +1253,8 @@ export class Engine {
     f[F.aoDirect] = ssao?.directInfluence ?? 0;
     f[F.depthBounds] = !isRefl && this.prepassActive() ? 1 : 0;
     f[F.aoScale] = this.aoW / Math.max(1, this.rtW);
+    f[F.pbr] = r.pbr ? 1 : 0;
+    packMaterials(s, f, F.materials);
     this.device.queue.writeBuffer(buffer, 0, f);
   }
 

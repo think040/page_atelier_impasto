@@ -8,6 +8,7 @@ import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera"
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { useSiteSettings } from "@/scene/useSiteSettings";
+import { useSession } from "@/data/session";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import Loader from "./Loader";
 import FpsBadge from "./FpsBadge";
@@ -56,6 +57,8 @@ export default function HeroView() {
 
   // 관리자가 기본 시점을 바꾸면 '기본 시점' 버튼의 목적지를 갱신 (fps 표시도 관리자 설정을 따른다)
   const site = useSiteSettings().hero;
+  // FPS 표시는 설정이 켜져 있어도 관리자(강사) 계정에게만
+  const isAdmin = useSession().user?.role === "instructor";
   const cam = site.camera;
   useEffect(() => {
     h.controller?.setHome(heroPose(cam));
@@ -76,7 +79,7 @@ export default function HeroView() {
         onBlur={() => setFocused(false)}
         aria-label={`3D 작품 감상실: ${HERO_ARTWORK.title}. 드래그해서 각도를 바꾸고, 클릭 후 휠로 가까이 볼 수 있습니다.`}
       />
-      {site.render.showFps && h.status === "ready" && <FpsBadge stats={h.stats} />}
+      {site.render.showFps && isAdmin && h.status === "ready" && <FpsBadge stats={h.stats} />}
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
       {h.status === "error" && (
         <div className={styles.fallback}>

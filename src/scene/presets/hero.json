@@ -1,0 +1,260 @@
+{
+  "version": 9,
+  "active": null,
+  "slots": [
+    {
+      "name": "프리셋 1",
+      "savedAt": "2026-11-30T10:37:02.593Z",
+      "data": {
+        "lights": [
+          {
+            "enabled": true,
+            "color": "#ffffff",
+            "useTemperature": false,
+            "temperature": 5200,
+            "intensity": 2.26,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": {
+              "x": 53,
+              "y": 83
+            },
+            "range": 6,
+            "spotAngle": 46,
+            "innerSpotAngle": 26,
+            "shadowType": "soft",
+            "shadowStrength": 1,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.2,
+            "autoRotate": 0,
+            "id": "sun",
+            "name": "Directional Light",
+            "kind": "directional"
+          }
+        ],
+        "shadows": {
+          "resolution": 4096
+        },
+        "reflection": {
+          "strength": 1,
+          "resolutionScale": 2,
+          "blurRadius": 0,
+          "fresnel": 0.35,
+          "fade": 0.3,
+          "distortion": 0
+        },
+        "ssao": {
+          "enabled": true,
+          "samples": 32
+        },
+        "render": {
+          "quality": "high",
+          "renderScale": 1.05,
+          "pbr": true,
+          "heightScale": 12
+        },
+        "camera": {
+          "position": [
+            0.04,
+            1.59,
+            -0.36
+          ],
+          "yaw": -25.6,
+          "pitch": 27.2,
+          "distance": 1.57
+        },
+        "materials": {
+          "wall": {
+            "normal": 1.5
+          },
+          "floor": {
+            "metallic": 0.08,
+            "specular": 0.25,
+            "normal": 0.5,
+            "clearCoatRoughness": 0.04
+          },
+          "canvas": {
+            "roughness": 1,
+            "specular": 0.25,
+            "normal": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "프리셋 2",
+      "savedAt": "2026-11-30T09:44:20.794Z",
+      "data": {
+        "lights": [
+          {
+            "enabled": true,
+            "color": "#ba3ba3",
+            "useTemperature": false,
+            "temperature": 5200,
+            "intensity": 2.26,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": {
+              "x": 53,
+              "y": 83
+            },
+            "range": 6,
+            "spotAngle": 46,
+            "innerSpotAngle": 26,
+            "shadowType": "soft",
+            "shadowStrength": 1,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.2,
+            "autoRotate": 0,
+            "id": "sun",
+            "name": "Directional Light",
+            "kind": "directional"
+          }
+        ],
+        "shadows": {
+          "resolution": 4096
+        },
+        "reflection": {
+          "strength": 1,
+          "resolutionScale": 2,
+          "blurRadius": 0,
+          "fresnel": 0.35,
+          "fade": 0.3,
+          "distortion": 0
+        },
+        "ssao": {
+          "enabled": true,
+          "samples": 32
+        },
+        "render": {
+          "quality": "high",
+          "renderScale": 1.05,
+          "pbr": true,
+          "heightScale": 12
+        },
+        "camera": {
+          "position": [
+            -0.36,
+            1.53,
+            -0.31
+          ],
+          "yaw": 35,
+          "pitch": 13.4,
+          "distance": 1.28
+        },
+        "materials": {
+          "wall": {
+            "normal": 1.5
+          },
+          "floor": {
+            "metallic": 0.08,
+            "specular": 0.25,
+            "normal": 0.5,
+            "clearCoatRoughness": 0.04
+          },
+          "canvas": {
+            "roughness": 1,
+            "specular": 0.25,
+            "normal": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "프리셋 3",
+      "savedAt": "2026-11-30T09:37:47.445Z",
+      "data": {
+        "lights": [
+          {
+            "enabled": true,
+            "color": "#fff1dc",
+            "useTemperature": false,
+            "temperature": 5200,
+            "intensity": 2.26,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": {
+              "x": 53,
+              "y": 83
+            },
+            "range": 6,
+            "spotAngle": 46,
+            "innerSpotAngle": 26,
+            "shadowType": "soft",
+            "shadowStrength": 1,
+            "bias": 1,
+            "normalBias": 1.5,
+            "nearPlane": 0.1,
+            "softness": 0.2,
+            "autoRotate": 0,
+            "id": "sun",
+            "name": "Directional Light",
+            "kind": "directional"
+          }
+        ],
+        "shadows": {
+          "resolution": 4096
+        },
+        "reflection": {
+          "strength": 1,
+          "resolutionScale": 2,
+          "blurRadius": 0,
+          "fresnel": 0.35,
+          "fade": 0.3,
+          "distortion": 0
+        },
+        "ssao": {
+          "enabled": true,
+          "samples": 32
+        },
+        "render": {
+          "quality": "high",
+          "renderScale": 1.05,
+          "pbr": true,
+          "heightScale": 12
+        },
+        "camera": {
+          "position": [
+            -0.14,
+            1.69,
+            -0.4
+          ],
+          "yaw": 3.5,
+          "pitch": 26.4,
+          "distance": 3.57
+        },
+        "materials": {
+          "wall": {
+            "normal": 1.5
+          },
+          "floor": {
+            "metallic": 0.08,
+            "specular": 0.25,
+            "normal": 0.5,
+            "clearCoatRoughness": 0.04
+          },
+          "canvas": {
+            "roughness": 1,
+            "specular": 0.25,
+            "normal": 3
+          }
+        }
+      }
+    },
+    null,
+    null
+  ]
+}

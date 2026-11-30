@@ -5,6 +5,7 @@
 import type { float3 } from "@/math/types";
 import { ARTWORK_COUNT } from "./artworks";
 import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
+import { publishedScene, stable } from "./presets";
 
 export type ShadowType = "none" | "hard" | "soft";
 export type ShadowResolution = 512 | 1024 | 2048 | 4096;
@@ -74,8 +75,9 @@ export interface RenderSettings {
   emissive: number; // 조명 기구 발광 세기
   showGizmos: boolean;
   vignette: number;
+  /** PBR 셰이딩 (Unreal·Filament 방식 Metallic-Roughness + Clear Coat). 끄면 이전 셰이딩 그대로 */
+  pbr: boolean;
   // 히어로 임파스토
-  gloss: number;
   heightScale: number; // mm
   microShadow: boolean;
   aoStrength: number;
@@ -100,6 +102,50 @@ export interface SsaoSettings {
   debugView: boolean;
 }
 
+/**
+ * PBR 재질 (Unreal / Filament Standard + Clear Coat 와 같은 의미)
+ *  - color: 기본색(Base Color)에 곱하는 색 (sRGB hex, #ffffff = 그대로)
+ *  - specular: 비금속 반사율. F0 = 0.16 × specular² (0.5 → 0.04, 일반 유전체)
+ *  - normal: 표면 요철(노멀) 세기 배율 (1 = 기본)
+ *  - clearCoat / clearCoatRoughness: 바니시·도장처럼 위에 덮인 투명 층 (F0 0.04)
+ * PBR 을 끄면 캔버스 roughness 만 쓰이고(이전 Gloss) 나머지는 무시된다.
+ */
+export interface MaterialSettings {
+  color: string;
+  roughness: number;
+  metallic: number;
+  specular: number;
+  normal: number;
+  clearCoat: number;
+  clearCoatRoughness: number;
+}
+
+export type MaterialKey = "wall" | "ceiling" | "floor" | "canvas";
+export const MATERIAL_KEYS: MaterialKey[] = ["wall", "ceiling", "floor", "canvas"];
+export const MATERIAL_LABEL: Record<MaterialKey, string> = { wall: "벽", ceiling: "천장", floor: "바닥", canvas: "캔버스" };
+export type MaterialSet = Record<MaterialKey, MaterialSettings>;
+
+/** 이전 Gloss(0..1) → 물감 표면 roughness (셰이더의 옛 paintRoughness 와 같은 식) */
+export function roughnessFromGloss(gloss: number): number {
+  return 0.85 + (0.22 - 0.85) * gloss;
+}
+
+function material(p: Partial<MaterialSettings>): MaterialSettings {
+  return { color: "#ffffff", roughness: 0.9, metallic: 0, specular: 0.5, normal: 1, clearCoat: 0, clearCoatRoughness: 0.1, ...p };
+}
+
+export function defaultMaterials(scene: "hero" | "gallery", gloss = scene === "hero" ? 0.55 : 0.45): MaterialSet {
+  return {
+    // 회반죽 벽 · 무광 천장: 거친 유전체
+    wall: material({ roughness: 0.92 }),
+    ceiling: material({ roughness: 0.95 }),
+    // 원목 마루 + 우레탄 도장(Clear Coat). 히어로는 짙은 원목에 광택이 조금 더 있다
+    floor: scene === "hero" ? material({ roughness: 0.55, clearCoat: 1, clearCoatRoughness: 0.08 }) : material({ roughness: 0.6, clearCoat: 1, clearCoatRoughness: 0.1 }),
+    // 유화 물감층 + 바니시(Clear Coat)
+    canvas: material({ roughness: roughnessFromGloss(gloss), clearCoat: 0.6, clearCoatRoughness: 0.25 }),
+  };
+}
+
 export interface CameraSettings {
   fov: number; // 수직 FOV(도)
   moveSpeed: number; // m/s
@@ -119,6 +165,37 @@ export interface SceneSettings {
   ssao: SsaoSettings;
   render: RenderSettings;
   camera: CameraSettings;
+  materials: MaterialSet;
+  /** 관람(전시실 전용): 모아보기 기억 기간 · 강사용 디버그 패널 */
+  tour: TourSettings;
+}
+
+export type DurationUnit = "minute" | "hour" | "day";
+export const DURATION_UNITS: [DurationUnit, string][] = [
+  ["minute", "분"],
+  ["hour", "시간"],
+  ["day", "일"],
+];
+const UNIT_MS: Record<DurationUnit, number> = { minute: 60_000, hour: 3_600_000, day: 86_400_000 };
+
+export interface TourSettings {
+  /** 모아보기(9점 감상 → 그리드 공개) 성공을 이 브라우저에 기억하는 기간. 0 = 기억하지 않음 */
+  rememberValue: number;
+  rememberUnit: DurationUnit;
+  /** 강사로 로그인했을 때만 전시실에 디버그 패널(그리드 보기 · 기록 지우기) 표시 */
+  debugPanel: boolean;
+  /** 모아보기/처음 위치 패널 배경 불투명도 0..1 (글자·버튼은 그대로) */
+  panelOpacity: number;
+}
+
+export function defaultTour(): TourSettings {
+  return { rememberValue: 24, rememberUnit: "hour", debugPanel: false, panelOpacity: 0.7 };
+}
+
+/** 기억 기간(ms). 0 이하 = 기억하지 않음 */
+export function rememberMs(t: TourSettings | undefined): number {
+  if (!t || !(t.rememberValue > 0)) return 0;
+  return t.rememberValue * UNIT_MS[t.rememberUnit];
 }
 
 export interface SiteSettings {
@@ -127,7 +204,7 @@ export interface SiteSettings {
   gallery: SceneSettings;
 }
 
-export const SETTINGS_VERSION = 6;
+export const SETTINGS_VERSION = 9;
 
 const DEG = Math.PI / 180;
 
@@ -258,7 +335,7 @@ export function defaultGallerySettings(): SceneSettings {
       emissive: 6,
       showGizmos: false,
       vignette: 0.35,
-      gloss: 0.45,
+      pbr: false,
       heightScale: 3.2,
       microShadow: false,
       aoStrength: 0.6,
@@ -266,6 +343,8 @@ export function defaultGallerySettings(): SceneSettings {
       culling: true,
     },
     camera: { fov: 50, moveSpeed: 2.2, lookSpeed: 0.18, position: [0, GALLERY.eyeY, GALLERY.startZ], yaw: 0, pitch: 0, distance: 0 },
+    materials: defaultMaterials("gallery"),
+    tour: defaultTour(),
   };
 }
 
@@ -318,7 +397,7 @@ export function defaultHeroSettings(): SceneSettings {
       emissive: 0,
       showGizmos: false,
       vignette: 0.45,
-      gloss: 0.55,
+      pbr: false,
       heightScale: 3.2,
       microShadow: true,
       aoStrength: 0.65,
@@ -327,11 +406,23 @@ export function defaultHeroSettings(): SceneSettings {
     },
     // 왼손 좌표계라 <참고1>의 yaw 14° 는 -14°
     camera: { fov: 38, moveSpeed: 1, lookSpeed: 0.25, position: [HERO_TARGET[0], HERO_TARGET[1], HERO_TARGET[2]], yaw: -14, pitch: 4, distance: 1.75 },
+    materials: defaultMaterials("hero"),
+    tour: defaultTour(),
   };
 }
 
+/** 코드에 정한 초기값 (관리자 「초기값(코드)」) */
 export function defaultSettings(): SiteSettings {
   return { version: SETTINGS_VERSION, hero: defaultHeroSettings(), gallery: defaultGallerySettings() };
+}
+
+/** 「배포 기본」 프리셋이 적용된 값 — 이 브라우저에 저장된 설정이 없을 때 쓴다 (presets.ts) */
+export function publishedSettings(): SiteSettings {
+  return {
+    version: SETTINGS_VERSION,
+    hero: publishedScene("hero", defaultHeroSettings()),
+    gallery: publishedScene("gallery", defaultGallerySettings()),
+  };
 }
 
 /**
@@ -374,7 +465,25 @@ function migrateV5(s: SiteSettings): SiteSettings {
     render: { ...def.render, ...cur.render, showFps: cur.render.showFps ?? false },
     camera: { ...def.camera, ...cur.camera },
   });
-  return { version: SETTINGS_VERSION, hero: fill(s.hero, d.hero), gallery: fill(s.gallery, d.gallery) };
+  return { version: 6, hero: fill(s.hero, d.hero), gallery: fill(s.gallery, d.gallery) };
+}
+
+/**
+ * v6 → v7: PBR 토글(기본 꺼짐)과 재질(벽·천장·바닥·캔버스) 추가.
+ * 이전 Gloss 는 캔버스 roughness 로 옮긴다 (같은 식이라 PBR 꺼짐 화면은 그대로).
+ */
+function migrateV6(s: SiteSettings): SiteSettings {
+  const fill = (cur: SceneSettings, scene: "hero" | "gallery"): SceneSettings => {
+    const { gloss, ...render } = cur.render as RenderSettings & { gloss?: number };
+    return { ...cur, render: { ...render, pbr: false }, materials: cur.materials ?? defaultMaterials(scene, gloss) };
+  };
+  return { version: 7, hero: fill(s.hero, "hero"), gallery: fill(s.gallery, "gallery") };
+}
+
+/** v7 → v8 → v9: 관람 설정(모아보기 기억 기간 · 디버그 패널 · 패널 불투명도) 추가. 없는 항목만 기본값으로 채운다 */
+function migrateV7(s: SiteSettings): SiteSettings {
+  const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, tour: { ...defaultTour(), ...cur.tour } });
+  return { version: SETTINGS_VERSION, hero: fill(s.hero), gallery: fill(s.gallery) };
 }
 
 // ── 스토어 ───────────────────────────────────────────────────
@@ -382,7 +491,7 @@ type Listener = (s: SiteSettings) => void;
 const STORAGE_KEY = "atelier.settings";
 
 class SettingsStore {
-  private state: SiteSettings = defaultSettings();
+  private state: SiteSettings = publishedSettings();
   private listeners = new Set<Listener>();
   private loaded = false;
   /** 마지막으로 저장(또는 불러온) 값 — 저장 안 된 변경 표시용 */
@@ -418,7 +527,7 @@ class SettingsStore {
   }
 
   private markSaved() {
-    this.saved = { hero: JSON.stringify(this.state.hero), gallery: JSON.stringify(this.state.gallery) };
+    this.saved = { hero: stable(this.state.hero), gallery: stable(this.state.gallery) };
     this.dirtyCache.state = null;
   }
 
@@ -428,7 +537,8 @@ class SettingsStore {
     if (this.dirtyCache.state !== st) {
       this.dirtyCache = {
         state: st,
-        value: { hero: JSON.stringify(st.hero) !== this.saved.hero, gallery: JSON.stringify(st.gallery) !== this.saved.gallery },
+        // 키 순서와 무관하게 비교 (프리셋을 불러오면 키 순서가 바뀔 수 있다)
+        value: { hero: stable(st.hero) !== this.saved.hero, gallery: stable(st.gallery) !== this.saved.gallery },
       };
     }
     return this.dirtyCache.value;
@@ -437,15 +547,21 @@ class SettingsStore {
   /** 저장된 값으로 되돌리기 */
   reload() {
     this.loaded = false;
-    this.state = this.readStored() ?? defaultSettings();
+    this.state = this.readStored() ?? publishedSettings();
     this.markSaved();
     this.loaded = true;
     this.set(this.state);
   }
 
+  /** 코드 초기값으로 (FPS 표시 · 디버그 패널 같은 개인 항목은 그대로) */
   reset(scene: "hero" | "gallery") {
-    const d = defaultSettings();
-    this.set({ ...this.get(), [scene]: d[scene] });
+    const cur = this.get()[scene];
+    const d = defaultSettings()[scene];
+    this.update(scene, () => ({
+      ...d,
+      render: { ...d.render, showFps: cur.render.showFps },
+      tour: { ...d.tour, debugPanel: cur.tour.debugPanel },
+    }));
   }
 
   private readStored(): SiteSettings | null {
@@ -454,8 +570,10 @@ class SettingsStore {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as SiteSettings;
-      if (parsed.version === 4) return migrateV5(migrateV4(parsed));
-      if (parsed.version === 5) return migrateV5(parsed);
+      if (parsed.version === 4) return migrateV7(migrateV6(migrateV5(migrateV4(parsed))));
+      if (parsed.version === 5) return migrateV7(migrateV6(migrateV5(parsed)));
+      if (parsed.version === 6) return migrateV7(migrateV6(parsed));
+      if (parsed.version === 7 || parsed.version === 8) return migrateV7(parsed);
       return parsed.version === SETTINGS_VERSION ? parsed : null;
     } catch {
       return null;
@@ -482,7 +600,9 @@ class SettingsStore {
   }
 }
 
-export const settingsStore = new SettingsStore();
+// 한 페이지에 스토어는 하나: 개발 중 프리셋 JSON 저장으로 이 모듈이 다시 실행돼도(HMR) 같은 인스턴스를 쓴다
+const g = globalThis as { __atelierSettingsStore?: SettingsStore };
+export const settingsStore = (g.__atelierSettingsStore ??= new SettingsStore());
 
 // ── 색 변환 ──
 function srgbToLinear(c: number): number {

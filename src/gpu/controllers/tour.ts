@@ -5,6 +5,8 @@
 //   ② 복도를 따라 이동
 //   ③ 작품을 바라보도록 회전 — 다음 작품의 가장자리가 화면 끝에 살짝 걸리게 각도를 잡는다
 // 9점을 모두 보면 끝 벽의 3x3 그리드가 나타난다.
+// 모아보기(그리드 앞)에서 처음 위치로 갈 때는 회전 없이 복도를 바라본 채 뒤로 물러나며
+// 살짝 떠올랐다 내려온다(크레인) — 이동하는 동안 전시실 전체가 한 화면에 보이게.
 // 보간은 듀얼 쿼터니언 ScLERP(<참고_dq> scLerp, wasm SIMD)로 위치·회전을 함께 한다.
 //  - 가까운 이동(이전/다음 작품 등)은 ScLERP 한 번 — 벽을 바라본 채 옆으로 미끄러지며 방향을 트는 하나의 곡선
 //  - 멀거나 경로가 복도를 벗어나면 ①②③ 복도 경로 (각 구간도 ScLERP. 제자리 회전·직선 이동이라 slerp·lerp 와 같은 결과)
@@ -29,6 +31,11 @@ interface Segment {
   b: dualquaternion;
   duration: number;
   t: number;
+  /** 크레인: 구간 중간에서 가장 높이(m) 떠오르고, 그만큼 시선을 아래로(rad) — sin(πe) 모양 */
+  lift?: number;
+  tilt?: number;
+  /** 위치는 직선(from → to)으로 — 먼 거리에서 회전이 섞이면 스크류 경로가 옆으로 크게 휘므로. 회전은 ScLERP 의 회전부(= slerp) */
+  straight?: boolean;
 }
 
 /** ScLERP 한 번으로 갈 수 있는 최대 거리(m)·회전(rad) */
@@ -37,6 +44,9 @@ const DIRECT_MAX_ANGLE = Math.PI / 2;
 /** 경로 검사 샘플 수 · 복도 범위 여유(m) */
 const PATH_SAMPLES = 24;
 const BOUNDS_SLACK = 0.05;
+/** 모아보기 → 처음 위치 크레인 이동: 최고 높이 · 시선 숙임 */
+const CRANE_LIFT = 0.35;
+const CRANE_TILT = 6 * DEG;
 
 /** 두 회전 사이의 각(rad) */
 function rotAngle(a: quaternion, b: quaternion): number {
@@ -69,6 +79,8 @@ export class TourController implements Controller {
   /** 그리드 작품(9 + i)을 눌렀을 때 */
   onOpenImage?: (index: number) => void;
   onState?: (s: TourState) => void;
+  /** 관람으로 9점을 모두 봐서 그리드가 공개될 때 (디버그·복원 공개는 제외) — 성공 기억용 */
+  onRevealed?: () => void;
   /** 사용자가 직접(키보드·드래그·휠) 카메라를 움직였을 때 — 자동 투어 이동은 제외 (관리자 미리보기 연동) */
   onUserMove?: () => void;
   private userMoved = false;
@@ -116,6 +128,17 @@ export class TourController implements Controller {
     this.camera.position = [...this.home.pos];
     this.camera.rotation = [...this.home.rot];
     this.emit({ moving: false, focus: null, atHome: true, atGrid: false });
+    this.engine.requestRender();
+  }
+
+  /** 지금 시점을 바로 옮긴다 (관리자 Transform). 처음 위치(목적지)는 그대로 */
+  setPose(s: TourStart) {
+    const p = this.poseFrom(s);
+    this.segs = [];
+    this.pending = null;
+    this.camera.position = [...p.pos];
+    this.camera.rotation = [...p.rot];
+    this.emit({ moving: false, focus: null, atHome: false, atGrid: false });
     this.engine.requestRender();
   }
 
@@ -193,7 +216,14 @@ export class TourController implements Controller {
     const r = this.math.dqToRT(this.math.dqScLerp(s.a, s.b, e));
     // 시선 방향은 ScLERP 결과 그대로, 회전은 롤(수평 기울어짐) 없이 다시 만든다 — 이동 중 조작해도 화면이 튀지 않게
     const f = this.math.forward(r.r);
-    return { pos: r.t, rot: this.math.eulerZXY(Math.asin(clamp(-f[1], -1, 1)), Math.atan2(f[0], f[2]), 0) };
+    let pitch = Math.asin(clamp(-f[1], -1, 1));
+    const pos: float3 = s.straight ? f3.lerp(s.from.pos, s.to.pos, e) : [r.t[0], r.t[1], r.t[2]];
+    if (s.lift || s.tilt) {
+      const bump = Math.sin(Math.PI * e);
+      pos[1] = Math.min(pos[1] + (s.lift ?? 0) * bump, Math.max(GALLERY_BOUNDS.max[1], s.from.pos[1], s.to.pos[1]));
+      pitch += (s.tilt ?? 0) * bump;
+    }
+    return { pos, rot: this.math.eulerZXY(pitch, Math.atan2(f[0], f[2]), 0) };
   }
 
   /** ScLERP 경로가 복도 이동 범위 안에 있고 카메라가 뒤집히지 않는지 */
@@ -245,6 +275,7 @@ export class TourController implements Controller {
       if (visited.every(Boolean) && !this.state.revealed) {
         this.revealing = true;
         this.emit({ revealed: true });
+        this.onRevealed?.();
       }
     });
   }
@@ -260,17 +291,64 @@ export class TourController implements Controller {
   }
 
   goHome() {
-    this.travel(this.homePose(), () => this.emit({ moving: false, atHome: true }));
+    const home = this.homePose();
+    const crane = this.state.atGrid ? this.cranePath(home) : null;
+    if (crane) {
+      this.segs = [crane];
+      this.pending = () => this.emit({ moving: false, atHome: true });
+      this.emit({ moving: true, focus: null, atGrid: false, atHome: false });
+      return;
+    }
+    this.travel(home, () => this.emit({ moving: false, atHome: true }));
+  }
+
+  /**
+   * 모아보기(그리드 앞) → 처음 위치: 복도를 바라본 채 뒤로 물러나는 한 번의 이동 — 위치는 직선 + 크레인(떠올랐다 내려옴),
+   * 회전은 ScLERP 회전부(slerp) + 시선 살짝 아래.
+   * 처음 위치가 뒤쪽이 아니거나 바라보는 방향이 많이 다르면, 또는 경로가 복도를 벗어나면 null (기존 복도 경로)
+   */
+  cranePath(dest: Pose): Segment | null {
+    const cur: Pose = { pos: [...this.camera.position], rot: [...this.camera.rotation] };
+    const back = cur.pos[2] - dest.pos[2];
+    const fc = this.math.forward(cur.rot);
+    const fd = this.math.forward(dest.rot);
+    if (back < 2 || fc[2] < 0.6 || fd[2] < 0.6) return null;
+    const dist = f3.distance(cur.pos, dest.pos);
+    const s = this.seg(cur, dest, clamp(2.5 + dist * 0.09, 3, 5));
+    s.straight = true;
+    // 높이가 다를 때도 중간이 양 끝보다 CRANE_LIFT 만큼 위로 지나가게
+    s.lift = CRANE_LIFT;
+    s.tilt = CRANE_TILT;
+    return this.pathInside(s) ? s : null;
   }
 
   goGrid() {
     this.travel(this.gridPose(), () => this.emit({ moving: false, atGrid: true }));
   }
 
-  /** 개발/관리자용: 그리드를 즉시 공개 */
+  /** 개발/관리자용: 그리드를 즉시 공개 (성공 기억은 하지 않는다) */
   revealNow() {
     this.revealing = true;
     this.emit({ revealed: true, visited: new Array(N).fill(true) });
+  }
+
+  /** 기억된 모아보기 성공 복원: 애니메이션 없이 공개된 상태로 시작 */
+  restoreRevealed() {
+    this.revealing = false;
+    this.revealT = 1;
+    this.engine.setReveal(1);
+    this.emit({ revealed: true, visited: new Array(N).fill(true) });
+    this.engine.requestRender();
+  }
+
+  /** 디버그: 그리드를 숨기고 감상 기록을 처음으로 (성공 기억은 건드리지 않는다) */
+  hideGrid() {
+    this.revealing = false;
+    this.revealT = 0;
+    this.engine.setReveal(0);
+    if (this.state.atGrid) this.emit({ atGrid: false });
+    this.emit({ revealed: false, visited: new Array(N).fill(false) });
+    this.engine.requestRender();
   }
 
   // ── 프레임 갱신 ──

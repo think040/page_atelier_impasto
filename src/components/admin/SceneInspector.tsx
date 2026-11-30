@@ -18,23 +18,50 @@ import {
   cssColorOfLight,
   defaultGallerySettings,
   defaultHeroSettings,
+  defaultMaterials,
   settingsStore,
+  MATERIAL_KEYS,
+  MATERIAL_LABEL,
+  DURATION_UNITS,
+  rememberMs,
   type CameraSettings,
+  type DurationUnit,
   type LightSettings,
+  type MaterialKey,
+  type MaterialSettings,
   type SceneSettings,
   type ShadowType,
   REFLECTION_SCALES,
 } from "@/scene/settings";
 import { useSceneEngine, type ControllerFactory } from "@/components/three/useSceneEngine";
 import Loader from "@/components/three/Loader";
-import { ColorField, Panel, Select, Slider, Toggle, Vec3Field } from "./fields";
+import { ColorField, NumberBox, Panel, Row, Select, Slider, Toggle, Vec3Field } from "./fields";
+import { forgetReveal } from "@/scene/tourMemory";
 import { Sortable } from "./Sortable";
+import { PresetBar } from "./PresetBar";
 import { resetOrders, useOrder } from "./useOrder";
 import styles from "./inspector.module.css";
 
 type SceneKey = "gallery" | "hero";
-type Selection = { kind: "light"; index: number } | { kind: "quality" } | { kind: "camera" } | { kind: "artwork"; index: number };
+type Selection =
+  | { kind: "light"; index: number }
+  | { kind: "quality" }
+  | { kind: "camera" }
+  | { kind: "artwork"; index: number }
+  | { kind: "material"; key: MaterialKey };
 type PreviewRef = React.MutableRefObject<Controller | null>;
+
+/** 미리보기 카메라를 지금 시점에서 기본 시점 c 로 부드럽게(ScLERP) 옮긴다 */
+function glideHome(preview: PreviewRef, c: CameraSettings) {
+  const ctrl = preview.current;
+  if (ctrl instanceof TourController) {
+    ctrl.setHome(c);
+    ctrl.goHome();
+  } else if (ctrl instanceof OrbitController) {
+    ctrl.setHome(heroPose(c));
+    ctrl.reset(true);
+  }
+}
 
 const useSettings = useSiteSettings;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -50,7 +77,8 @@ function useDirty() {
   );
 }
 
-const GROUP_LABEL: Record<string, string> = { camera: "Main Camera", settings: "Settings", lights: "Lights", artworks: "Artworks" };
+const GROUP_LABEL: Record<string, string> = { camera: "Cameras", settings: "Settings", lights: "Lights", materials: "Materials", artworks: "Artworks" };
+const MATERIAL_HINT: Record<MaterialKey, string> = { wall: "회반죽", ceiling: "무광", floor: "원목·도장", canvas: "물감·바니시" };
 
 /** 패널 목록을 저장된 순서로 (끌기 손잡이 = 패널 제목줄) */
 function PanelList({ orderKey, panels }: { orderKey: string; panels: [string, string, ReactNode][] }) {
@@ -64,7 +92,7 @@ function PanelList({ orderKey, panels }: { orderKey: string; panels: [string, st
 }
 
 /** Hierarchy 그룹 접힘 상태 (브라우저에 기억) */
-type GroupKey = "lights" | "artworks" | "settings";
+type GroupKey = "camera" | "lights" | "artworks" | "settings" | "materials";
 const GROUPS_KEY = "atelier.admin.hierarchy";
 function useCollapsed() {
   const [closed, setClosed] = useState<Partial<Record<GroupKey, boolean>>>({});
@@ -133,10 +161,6 @@ export default function SceneInspector() {
   const dirty = useDirty();
   const anyDirty = dirty.hero || dirty.gallery;
   const [closed, toggleGroup] = useCollapsed();
-  // 미리보기 카메라 조작 → Main Camera 값 연동 (기본 꺼짐)
-  const [camSync, setCamSync] = useState(false);
-  const syncRef = useRef(camSync);
-  syncRef.current = camSync;
 
   // 저장하지 않은 채 페이지를 떠나면 경고
   useEffect(() => {
@@ -157,8 +181,11 @@ export default function SceneInspector() {
 
   const light = sel.kind === "light" ? s.lights[sel.index] : undefined;
 
-  // 표시 순서 (기본: Main Camera → Settings → Lights → Artworks)
-  const [groupOrder, moveGroup] = useOrder(`hier.groups.${scene}`, scene === "gallery" ? ["camera", "settings", "lights", "artworks"] : ["camera", "settings", "lights"]);
+  // 표시 순서 (기본: Cameras → Settings → Lights → Materials → Artworks)
+  const [groupOrder, moveGroup] = useOrder(
+    `hier.groups.${scene}`,
+    scene === "gallery" ? ["camera", "settings", "lights", "materials", "artworks"] : ["camera", "settings", "lights", "materials"],
+  );
   const [lightOrder, moveLight] = useOrder(`hier.lights.${scene}`, s.lights.map((l) => l.id));
   const [artOrder, moveArt] = useOrder("hier.artworks", arts.map((a) => a.id));
 
@@ -178,8 +205,12 @@ export default function SceneInspector() {
           <button className="btn btn-sm btn-ghost" onClick={() => (settingsStore.reload(), setSaved("저장된 값으로 되돌림"))}>
             되돌리기
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => (settingsStore.reset(scene), setSaved("기본값 적용 (저장 전)"))}>
-            기본값
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => (settingsStore.reset(scene), setSaved("코드 초기값 적용 (저장 전)"))}
+            title="코드에 정한 처음 값으로 (FPS·디버그 표시는 그대로)"
+          >
+            초기값(코드)
           </button>
           <button
             className={`btn btn-sm ${anyDirty ? styles.saveDirty : ""}`}
@@ -191,6 +222,8 @@ export default function SceneInspector() {
           </button>
         </div>
       </div>
+
+      <PresetBar scene={scene} current={s} onMessage={setSaved} onLoaded={(next) => glideHome(preview, next.camera)} />
 
       {/* Hierarchy */}
       <aside className={styles.hierarchy}>
@@ -208,11 +241,16 @@ export default function SceneInspector() {
           render={(id) => {
             if (id === "camera")
               return (
-                <button className={`${styles.hItem} ${sel.kind === "camera" ? styles.hOn : ""}`} onClick={() => setSel({ kind: "camera" })} data-group-handle="">
-                  <span className={styles.icon}>◉</span>
-                  Main Camera
-                  <small>기본 시점</small>
-                </button>
+                <>
+                  <GroupHead title="Cameras" count={1} closed={!!closed.camera} onToggle={() => toggleGroup("camera")} />
+                  {!closed.camera && (
+                    <button className={`${styles.hItem} ${sel.kind === "camera" ? styles.hOn : ""}`} onClick={() => setSel({ kind: "camera" })}>
+                      <span className={styles.icon}>◉</span>
+                      Main Camera
+                      <small>Camera</small>
+                    </button>
+                  )}
+                </>
               );
             if (id === "settings")
               return (
@@ -221,7 +259,7 @@ export default function SceneInspector() {
                   {!closed.settings && (
                     <button className={`${styles.hItem} ${sel.kind === "quality" ? styles.hOn : ""}`} onClick={() => setSel({ kind: "quality" })}>
                       <span className={styles.icon}>⚙</span>
-                      그림자 · 반사 · 렌더
+                      {scene === "gallery" ? "그림자 · 반사 · 렌더 · 관람" : "그림자 · 반사 · 렌더"}
                     </button>
                   )}
                 </>
@@ -251,6 +289,24 @@ export default function SceneInspector() {
                       }}
                     />
                   )}
+                </>
+              );
+            if (id === "materials")
+              return (
+                <>
+                  <GroupHead title="Materials" count={MATERIAL_KEYS.length} closed={!!closed.materials} onToggle={() => toggleGroup("materials")} />
+                  {!closed.materials &&
+                    MATERIAL_KEYS.map((k) => (
+                      <button
+                        key={k}
+                        className={`${styles.hItem} ${sel.kind === "material" && sel.key === k ? styles.hOn : ""}`}
+                        onClick={() => setSel({ kind: "material", key: k })}
+                      >
+                        <span className={styles.dot} style={{ background: s.materials[k].color }} />
+                        {MATERIAL_LABEL[k]}
+                        <small>{MATERIAL_HINT[k]}</small>
+                      </button>
+                    ))}
                 </>
               );
             return (
@@ -287,7 +343,7 @@ export default function SceneInspector() {
       </aside>
 
       {/* Preview */}
-      <Preview scene={scene} key={scene} controllerRef={preview} syncRef={syncRef} />
+      <Preview scene={scene} key={scene} controllerRef={preview} />
 
       {/* Inspector */}
       <aside className={styles.inspector}>
@@ -299,11 +355,19 @@ export default function SceneInspector() {
             cam={s.camera}
             set={(p) => update((cur) => ({ ...cur, camera: { ...cur.camera, ...p } }))}
             preview={preview}
-            sync={camSync}
-            onSync={setCamSync}
           />
         )}
         {sel.kind === "artwork" && arts[sel.index] && <ArtworkInspector index={sel.index} preview={preview} />}
+        {sel.kind === "material" && (
+          <MaterialInspector
+            scene={scene}
+            mkey={sel.key}
+            m={s.materials[sel.key]}
+            pbr={s.render.pbr}
+            set={(p) => update((cur) => ({ ...cur, materials: { ...cur.materials, [sel.key]: { ...cur.materials[sel.key], ...p } } }))}
+            setPbr={(v) => update((cur) => ({ ...cur, render: { ...cur.render, pbr: v } }))}
+          />
+        )}
       </aside>
     </div>
   );
@@ -478,9 +542,10 @@ function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSetti
           onChange={(v) => set("reflection", { resolutionScale: v })}
         />
         <Slider label="Blur Radius" value={s.reflection.blurRadius} min={0} max={12} step={0.5} onChange={(v) => set("reflection", { blurRadius: v })} />
-        <Slider label="Fresnel" value={s.reflection.fresnel} min={0} max={1} onChange={(v) => set("reflection", { fresnel: v })} />
+        <Slider label="Fresnel" value={s.reflection.fresnel} min={0} max={1} onChange={(v) => set("reflection", { fresnel: v })} hint="PBR 이 꺼져 있을 때만. PBR 은 바닥 재질로 계산" />
         <Slider label="Height Fade" value={s.reflection.fade} min={0} max={4} step={0.05} onChange={(v) => set("reflection", { fade: v })} hint="바닥에서 멀어질수록 반사가 옅어지는 정도" />
         <Slider label="Distortion" value={s.reflection.distortion} min={0} max={0.01} step={0.0005} onChange={(v) => set("reflection", { distortion: v })} />
+        {s.render.pbr && <p className={styles.note}>PBR 켬: 반사 세기는 바닥 재질(Clear Coat · Specular · Roughness)의 프레넬로 정해지고, Strength 0.5 = 물리값 그대로, 1 = 2배입니다.</p>}
       </Panel>
   );
   const ssao = (
@@ -549,8 +614,12 @@ function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSetti
           ]}
           onChange={(v) => set("render", { wireframe: v })}
         />
+        <Toggle label="PBR" value={s.render.pbr} onChange={(v) => set("render", { pbr: v })} />
+        <p className={styles.note}>
+          PBR 켬: Unreal·Filament 방식 Metallic-Roughness(GGX · Height-correlated Smith · Schlick · Burley 확산) + Clear Coat + 환경 반사. 재질은 Hierarchy › Materials 에서 조절합니다. 끄면 이전 셰이딩 그대로.
+        </p>
         <Toggle label="Light Gizmos" value={s.render.showGizmos} onChange={(v) => set("render", { showGizmos: v })} />
-        <Toggle label="FPS 표시 (디버그)" value={s.render.showFps} onChange={(v) => set("render", { showFps: v })} />
+        <Toggle label="FPS 표시 (관리자에게만)" value={s.render.showFps} onChange={(v) => set("render", { showFps: v })} />
         {scene === "gallery" && (
           <Toggle label="Frustum Culling" value={s.render.culling !== false} onChange={(v) => set("render", { culling: v })} />
         )}
@@ -558,20 +627,16 @@ function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSetti
         <Slider label="Ambient" value={s.render.ambient} min={0} max={1} onChange={(v) => set("render", { ambient: v })} />
         <Slider label="Vignette" value={s.render.vignette} min={0} max={1} onChange={(v) => set("render", { vignette: v })} />
         {scene === "gallery" && (
-          <>
-            <Slider label="Fixture Emission" value={s.render.emissive} min={0} max={20} step={0.1} onChange={(v) => set("render", { emissive: v })} />
-            <Slider label="Varnish Gloss" value={s.render.gloss} min={0} max={1} onChange={(v) => set("render", { gloss: v })} />
-          </>
+          <Slider label="Fixture Emission" value={s.render.emissive} min={0} max={20} step={0.1} onChange={(v) => set("render", { emissive: v })} />
         )}
       </Panel>
   );
   const paint = (
         <Panel title="Paint Surface" icon="▨">
           <Slider label="Height Scale (mm)" value={s.render.heightScale} min={0} max={12} step={0.1} onChange={(v) => set("render", { heightScale: v })} hint="물감 높낮이" />
-          <Slider label="Gloss" value={s.render.gloss} min={0} max={1} onChange={(v) => set("render", { gloss: v })} />
           <Slider label="AO Strength" value={s.render.aoStrength} min={0} max={1} onChange={(v) => set("render", { aoStrength: v })} />
           <Toggle label="Heightfield Self-Shadow" value={s.render.microShadow} onChange={(v) => set("render", { microShadow: v })} />
-          <p className={styles.note}>히어로 인스펙터 Render › Paint Surface 와 같은 항목입니다. 저장하면 방문자가 처음 보는 값이 됩니다.</p>
+          <p className={styles.note}>히어로 인스펙터 Render › Paint Surface 와 같은 항목입니다. 저장하면 방문자가 처음 보는 값이 됩니다. 물감 광택(이전 Gloss)은 Materials › 캔버스 › Roughness 로 옮겼어요.</p>
         </Panel>
   );
   const panels: [string, string, ReactNode][] = [
@@ -581,16 +646,119 @@ function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSetti
     ["render", "Render", render],
   ];
   if (scene === "hero") panels.push(["paint", "Paint Surface", paint]);
+  if (scene === "gallery") {
+    const t = s.tour;
+    const off = rememberMs(t) <= 0;
+    panels.push([
+      "tour",
+      "관람",
+      <Panel key="tour" title="관람 (Tour)" icon="◎">
+        <Row label="모아보기 기억" hint="9점을 모두 봐서 그리드가 공개된 것을 이 기간 동안 기억합니다. 0 = 기억하지 않음">
+          <NumberBox value={t.rememberValue} step={1} onChange={(v) => set("tour", { rememberValue: Math.max(0, Math.round(v)) })} />
+        </Row>
+        <Select<DurationUnit> label="단위" value={t.rememberUnit} options={DURATION_UNITS} onChange={(v) => set("tour", { rememberUnit: v })} />
+        <p className={styles.note}>
+          {off
+            ? "기억하지 않음: 새로고침하면 처음 관람 상태로 돌아갑니다."
+            : "방문자가 모아보기에 성공하면 이 브라우저에 기록하고, 기간 안에는 새로고침해도 그리드가 공개된 상태로 시작합니다. 기간은 성공한 시각부터 셉니다."}
+        </p>
+        <Slider
+          label="패널 배경 불투명도"
+          value={Math.round(t.panelOpacity * 100)}
+          min={0}
+          max={100}
+          step={1}
+          onChange={(v) => set("tour", { panelOpacity: Math.min(1, Math.max(0, v / 100)) })}
+          hint="모아보기 / 처음 위치 패널 배경(%). 글자·버튼은 그대로 선명. 70 = 기본"
+        />
+        <Toggle label="디버그 패널 표시" value={t.debugPanel} onChange={(v) => set("tour", { debugPanel: v })} />
+        <p className={styles.note}>켜도 <b>강사로 로그인했을 때만</b> 전시실 오른쪽 위에 보입니다(그리드 보기 · 남은 기억 시간 · 기록 지우기). 방문자에게는 보이지 않아요.</p>
+        <div className={styles.rowBtn}>
+          <button className="btn btn-sm btn-ghost" onClick={forgetReveal} title="이 브라우저의 모아보기 성공 기록을 지웁니다">
+            이 브라우저 기록 지우기
+          </button>
+        </div>
+      </Panel>,
+    ]);
+  }
   return (
     <>
       <PanelList orderKey={`insp.quality.${scene}`} panels={panels} />
-      <p className={styles.note}>카메라 FOV · 기본 시점은 Hierarchy 의 Main Camera 에서 바꿉니다.</p>
+      <p className={styles.note}>카메라 Transform · 기본 시점 · FOV 는 Hierarchy 의 Cameras › Main Camera 에서 바꿉니다.</p>
       <p className={styles.note}>MSAA · Render Scale · Quality 변경 시 렌더 타깃을 다시 만듭니다. Quality 는 새로고침 후 적용돼요.</p>
     </>
   );
 }
 
-function Preview({ scene, controllerRef, syncRef }: { scene: SceneKey; controllerRef: PreviewRef; syncRef: React.MutableRefObject<boolean> }) {
+/** 재질 (Unreal / Filament Standard + Clear Coat). 슬라이더 범위는 Unreal 머티리얼 입력과 같다 */
+function MaterialInspector({
+  scene,
+  mkey,
+  m,
+  pbr,
+  set,
+  setPbr,
+}: {
+  scene: SceneKey;
+  mkey: MaterialKey;
+  m: MaterialSettings;
+  pbr: boolean;
+  set: (p: Partial<MaterialSettings>) => void;
+  setPbr: (v: boolean) => void;
+}) {
+  const coat = mkey === "floor" || mkey === "canvas";
+  const bump = mkey !== "ceiling";
+  const def = defaultMaterials(scene)[mkey];
+  const surface = (
+    <Panel title="Surface" icon="◆">
+      <ColorField label="Base Color" value={m.color} onChange={(v) => set({ color: v })} />
+      <Slider
+        label="Roughness"
+        value={m.roughness}
+        min={0}
+        max={1}
+        onChange={(v) => set({ roughness: v })}
+        hint={mkey === "canvas" ? "물감 표면 거칠기 (이전 Gloss). PBR 을 꺼도 쓰입니다" : "0 = 거울처럼 매끈, 1 = 완전 무광"}
+      />
+      <Slider label="Metallic" value={m.metallic} min={0} max={1} onChange={(v) => set({ metallic: v })} hint="0 = 비금속(벽·나무·물감), 1 = 금속" />
+      <Slider label="Specular" value={m.specular} min={0} max={1} onChange={(v) => set({ specular: v })} hint="비금속 반사율. 0.5 = F0 4% (일반 유전체)" />
+      {bump && <Slider label="Normal" value={m.normal} min={0} max={3} step={0.05} onChange={(v) => set({ normal: v })} hint={mkey === "canvas" ? "붓자국·캔버스 결 요철 배율 (임파스토 높이와 별개)" : "표면 요철 배율 (1 = 기본)"} />}
+    </Panel>
+  );
+  const coatPanel = (
+    <Panel title="Clear Coat" icon="◇">
+      <Slider label="Clear Coat" value={m.clearCoat} min={0} max={1} onChange={(v) => set({ clearCoat: v })} hint={mkey === "canvas" ? "바니시 층" : "우레탄 도장 층"} />
+      <Slider label="Coat Roughness" value={m.clearCoatRoughness} min={0} max={1} onChange={(v) => set({ clearCoatRoughness: v })} />
+      <p className={styles.note}>{mkey === "floor" ? "바닥 평면 반사는 이 층(없으면 기본층)에 비칩니다." : "물감 위 투명한 바니시 — 붓자국을 따라 매끈한 하이라이트가 생깁니다."}</p>
+    </Panel>
+  );
+  const panels: [string, string, ReactNode][] = [["surface", "Surface", surface]];
+  if (coat) panels.push(["coat", "Clear Coat", coatPanel]);
+  return (
+    <>
+      <Panel title={`${MATERIAL_LABEL[mkey]} Material`} icon="◆">
+        <Toggle label="PBR (이 장면)" value={pbr} onChange={setPbr} />
+        {!pbr && <p className={styles.note}>PBR 이 꺼져 있어 이전 셰이딩으로 그립니다. 아래 값은 PBR 을 켜야 보입니다{mkey === "canvas" ? " (캔버스 Roughness 는 예외)" : ""}.</p>}
+        <div className={styles.rowBtn}>
+          <button className="btn btn-sm btn-ghost" onClick={() => set({ ...def })}>
+            이 재질 기본값
+          </button>
+        </div>
+      </Panel>
+      <PanelList orderKey="insp.material" panels={panels} />
+      <p className={styles.note}>{MATERIAL_NOTE[mkey]}</p>
+    </>
+  );
+}
+
+const MATERIAL_NOTE: Record<MaterialKey, string> = {
+  wall: "벽 · 끝 벽(조금 어둡게)에 함께 쓰입니다.",
+  ceiling: "천장 전체에 쓰입니다.",
+  floor: "원목 마루. 히어로 감상실은 짙은 원목입니다.",
+  canvas: "작품 그림면 · 캔버스 옆면(조금 더 거칠게). 뒷면 리넨은 Base Color 만 따릅니다.",
+};
+
+function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: PreviewRef }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const make = useCallback<ControllerFactory<Controller>>(
     (math, engine, settings) => {
@@ -613,41 +781,6 @@ function Preview({ scene, controllerRef, syncRef }: { scene: SceneKey; controlle
       controllerRef.current = null;
     };
   }, [h.controller, controllerRef]);
-
-  // 직접 조작한 카메라 → Main Camera(기본 시점) 값. 초당 10회까지만 기록한다
-  useEffect(() => {
-    const c = h.controller;
-    if (!(c instanceof TourController) && !(c instanceof OrbitController)) return;
-    let last = 0;
-    let timer: number | undefined;
-    const write = () => {
-      timer = undefined;
-      last = performance.now();
-      if (!syncRef.current) return;
-      if (c instanceof TourController) {
-        // 회전은 quat_to_euler_zxy (wasm) 로 yaw·pitch 를 얻는다
-        const p = c.getPose();
-        settingsStore.update("gallery", (cur) => ({
-          ...cur,
-          camera: { ...cur.camera, position: [r2(p.position[0]), r2(p.position[1]), r2(p.position[2])], yaw: r1(p.yaw), pitch: r1(p.pitch) },
-        }));
-      } else {
-        const p = c.getPose();
-        settingsStore.update("hero", (cur) => ({
-          ...cur,
-          camera: { ...cur.camera, position: [r2(p.target[0]), r2(p.target[1]), r2(p.target[2])], yaw: r1(p.yaw), pitch: r1(p.pitch), distance: r2(p.distance) },
-        }));
-      }
-    };
-    c.onUserMove = () => {
-      if (timer !== undefined) return;
-      timer = window.setTimeout(write, Math.max(0, 100 - (performance.now() - last)));
-    };
-    return () => {
-      c.onUserMove = undefined;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [h.controller, syncRef]);
 
   // 카메라 FOV 를 설정과 동기화
   const fov = useSettings()[scene].camera.fov;
@@ -694,93 +827,167 @@ function Preview({ scene, controllerRef, syncRef }: { scene: SceneKey; controlle
   );
 }
 
-/** Main Camera: 기본 시점(처음 화면 · '처음 위치로' / '기본 시점' 버튼의 목적지) */
+/** 미리보기 카메라의 지금 시점 (Transform). 아틀리에는 pivot·거리 + 실제 카메라 위치(eye) */
+interface LivePose {
+  position: [number, number, number];
+  yaw: number;
+  pitch: number;
+  distance: number;
+  eye: [number, number, number];
+}
+const v3r = (v: readonly number[]): [number, number, number] => [r2(v[0]), r2(v[1]), r2(v[2])];
+
+/** 지금 미리보기 카메라를 초당 10회 읽는다 (드래그·키·휠·자동 이동·ScLERP 모두). 값이 바뀔 때만 다시 그린다 */
+function useLivePose(preview: PreviewRef): LivePose | null {
+  const [pose, setPose] = useState<LivePose | null>(null);
+  useEffect(() => {
+    let last = "";
+    const read = () => {
+      const c = preview.current;
+      let p: LivePose | null = null;
+      if (c instanceof TourController) {
+        const g = c.getPose();
+        p = { position: v3r(g.position), yaw: r1(g.yaw), pitch: r1(g.pitch), distance: 0, eye: v3r(g.position) };
+      } else if (c instanceof OrbitController) {
+        const g = c.getPose();
+        p = { position: v3r(g.target), yaw: r1(g.yaw), pitch: r1(g.pitch), distance: r2(g.distance), eye: v3r(c.camera.position) };
+      }
+      const key = JSON.stringify(p);
+      if (key !== last) {
+        last = key;
+        setPose(p);
+      }
+    };
+    read();
+    const id = window.setInterval(read, 100);
+    return () => window.clearInterval(id);
+  }, [preview]);
+  return pose;
+}
+
+/**
+ * Main Camera
+ *  - Transform: 지금 미리보기 카메라 (항상 연동 · 고치면 카메라가 옮겨감 · 설정에는 기록하지 않음)
+ *  - 기본 시점: 저장되는 값 (처음 화면 · '처음 위치로' / '기본 시점' 버튼의 목적지). 「기본 시점으로 저장」으로만 Transform 값을 옮긴다
+ *  - Camera(FOV) · Controls(전시실 이동·회전 속도)
+ */
 function CameraInspector({
   scene,
   cam,
   set,
   preview,
-  sync,
-  onSync,
 }: {
   scene: SceneKey;
   cam: CameraSettings;
   set: (p: Partial<CameraSettings>) => void;
   preview: PreviewRef;
-  sync: boolean;
-  onSync: (v: boolean) => void;
 }) {
   const L = HERO_CAMERA_LIMITS;
   const gallery = scene === "gallery";
+  const live = useLivePose(preview);
+
+  // ── Transform: 미리보기 카메라만 옮긴다 ──
+  const moveTo = (p: Partial<Pick<LivePose, "position" | "yaw" | "pitch" | "distance">>) => {
+    const ctrl = preview.current;
+    if (!live) return;
+    if (ctrl instanceof TourController) ctrl.setPose({ position: p.position ?? live.position, yaw: p.yaw ?? live.yaw, pitch: p.pitch ?? live.pitch });
+    else if (ctrl instanceof OrbitController) ctrl.setPose({ ...(p.position ? { target: p.position } : {}), yaw: p.yaw, pitch: p.pitch, distance: p.distance });
+  };
+  const saveHome = () => {
+    if (!live) return;
+    const p: Partial<CameraSettings> = gallery
+      ? { position: live.position, yaw: live.yaw, pitch: live.pitch }
+      : { position: live.position, yaw: live.yaw, pitch: live.pitch, distance: live.distance };
+    set(p);
+    // 카메라는 이미 그 자리 — 목적지만 갱신
+    const c = { ...cam, ...p };
+    const ctrl = preview.current;
+    if (ctrl instanceof TourController) ctrl.setHome(c);
+    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c));
+  };
+
+  // ── 기본 시점: 값을 바꾸면 저장 값이 바뀌고, 미리보기도 그 시점으로 옮겨 바로 확인 ──
   const jump = (c: CameraSettings) => {
     const ctrl = preview.current;
     if (ctrl instanceof TourController) ctrl.setHome(c, true);
     else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c), true);
   };
-  // 버튼: 지금 시점에서 기본 시점까지 ScLERP 로 이동 (값 편집은 위 jump 로 즉시 반영)
-  const glide = (c: CameraSettings) => {
-    const ctrl = preview.current;
-    if (ctrl instanceof TourController) {
-      ctrl.setHome(c);
-      ctrl.goHome();
-    } else if (ctrl instanceof OrbitController) {
-      ctrl.setHome(heroPose(c));
-      ctrl.reset(true);
-    }
-  };
-  // 값을 바꾸면 미리보기도 그 시점으로 옮겨 바로 확인
-  const apply = (p: Partial<CameraSettings>) => {
+  const applyHome = (p: Partial<CameraSettings>) => {
     set(p);
     jump({ ...cam, ...p });
   };
-  const capture = () => {
-    const ctrl = preview.current;
-    if (ctrl instanceof TourController) {
-      const p = ctrl.getPose();
-      apply({ position: [r2(p.position[0]), r2(p.position[1]), r2(p.position[2])], yaw: r1(p.yaw), pitch: r1(p.pitch) });
-    } else if (ctrl instanceof OrbitController) {
-      const p = ctrl.getPose();
-      apply({ position: [r2(p.target[0]), r2(p.target[1]), r2(p.target[2])], yaw: r1(p.yaw), pitch: r1(p.pitch), distance: r2(p.distance) });
-    }
-  };
-  const main = (
-      <Panel title="Main Camera" icon="◉">
-        <Toggle label="미리보기와 연동" value={sync} onChange={onSync} />
-        <Vec3Field label={gallery ? "Position" : "Pivot"} value={cam.position} step={0.01} onChange={(v) => apply({ position: v })} />
-        <Slider label="Yaw" value={cam.yaw} min={gallery ? -180 : L.yaw[0]} max={gallery ? 180 : L.yaw[1]} step={0.5} onChange={(v) => apply({ yaw: v })} hint="0 = 정면(+z)" />
-        <Slider label="Pitch" value={cam.pitch} min={gallery ? -35 : L.pitch[0]} max={gallery ? 35 : L.pitch[1]} step={0.5} onChange={(v) => apply({ pitch: v })} hint="아래를 볼수록 +" />
-        {!gallery && <Slider label="Distance (m)" value={cam.distance} min={L.distance[0]} max={L.distance[1]} step={0.01} onChange={(v) => apply({ distance: v })} />}
-        <Slider label="Field of View" value={cam.fov} min={20} max={80} step={0.5} onChange={(v) => set({ fov: v })} />
-        <div className={styles.rowBtn}>
-          <button className="btn btn-sm" onClick={capture}>
-            현재 미리보기 시점을 기본으로
-          </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => glide(cam)}>
-            기본 시점으로 이동
-          </button>
-        </div>
-        <p className={styles.note}>
-          {gallery
-            ? "전시실 시작 위치이자 '처음 위치로' 버튼의 목적지입니다. 위치는 복도 이동 범위 안으로 맞춰집니다."
-            : "히어로 감상실 첫 화면이자 '기본 시점' 버튼의 목적지입니다. Pivot 은 회전 중심으로, 벽·캔버스 밖으로 맞춰지고 거리는 벽에 막히면 그 앞에서 멈춥니다."}{" "}
-          {sync
-            ? gallery
-              ? "연동 중: 미리보기에서 직접 움직이면(드래그·WASD·휠) 값이 따라 바뀝니다. 작품을 눌러 자동으로 이동할 때는 바뀌지 않아요."
-              : "연동 중: 미리보기에서 움직이면(드래그·휠·WASD) 값이 따라 바뀝니다."
-            : ""}
-          {" "}저장을 눌러야 사이트에 반영됩니다.
-        </p>
-      </Panel>
+  const atHome =
+    !!live &&
+    live.yaw === r1(cam.yaw) &&
+    live.pitch === r1(cam.pitch) &&
+    live.position.every((v, i) => v === r2(cam.position[i])) &&
+    (gallery || live.distance === r2(cam.distance));
+
+  const transform = (
+    <Panel title="Transform" icon="✛">
+      {live ? (
+        <>
+          <Vec3Field label={gallery ? "Position" : "Pivot"} value={live.position} step={0.01} onChange={(v) => moveTo({ position: v })} />
+          <Slider label="Yaw" value={live.yaw} min={gallery ? -180 : L.yaw[0]} max={gallery ? 180 : L.yaw[1]} step={0.5} onChange={(v) => moveTo({ yaw: v })} hint="0 = 정면(+z)" />
+          <Slider label="Pitch" value={live.pitch} min={gallery ? -35 : L.pitch[0]} max={gallery ? 35 : L.pitch[1]} step={0.5} onChange={(v) => moveTo({ pitch: v })} hint="아래를 볼수록 +" />
+          {!gallery && (
+            <>
+              <Slider label="Distance (m)" value={live.distance} min={L.distance[0]} max={L.distance[1]} step={0.01} onChange={(v) => moveTo({ distance: v })} />
+              <Row2 label="Camera Pos" value={live.eye.map((v) => v.toFixed(2)).join(", ")} />
+            </>
+          )}
+          <div className={styles.rowBtn}>
+            <button className="btn btn-sm" onClick={saveHome} disabled={atHome}>
+              기본 시점으로 저장
+            </button>
+          </div>
+          <p className={styles.note}>
+            지금 미리보기 카메라입니다. 미리보기에서 움직이면(드래그·{gallery ? "WASD·QE·" : ""}휠·자동 이동) 값이 따라 바뀌고, 값을 고치면 카메라가 그 자리로 옮겨갑니다.
+            설정에는 기록되지 않아요 — 「기본 시점으로 저장」을 눌러야 아래 기본 시점이 바뀝니다.
+          </p>
+        </>
+      ) : (
+        <p className={styles.note}>미리보기를 준비하는 중…</p>
+      )}
+    </Panel>
+  );
+  const home = (
+    <Panel title="기본 시점" icon="⌂">
+      <Vec3Field label={gallery ? "Position" : "Pivot"} value={cam.position} step={0.01} onChange={(v) => applyHome({ position: v })} />
+      <Slider label="Yaw" value={cam.yaw} min={gallery ? -180 : L.yaw[0]} max={gallery ? 180 : L.yaw[1]} step={0.5} onChange={(v) => applyHome({ yaw: v })} hint="0 = 정면(+z)" />
+      <Slider label="Pitch" value={cam.pitch} min={gallery ? -35 : L.pitch[0]} max={gallery ? 35 : L.pitch[1]} step={0.5} onChange={(v) => applyHome({ pitch: v })} hint="아래를 볼수록 +" />
+      {!gallery && <Slider label="Distance (m)" value={cam.distance} min={L.distance[0]} max={L.distance[1]} step={0.01} onChange={(v) => applyHome({ distance: v })} />}
+      <div className={styles.rowBtn}>
+        <button className="btn btn-sm btn-ghost" onClick={() => glideHome(preview, cam)} disabled={atHome}>
+          기본 시점으로 이동
+        </button>
+      </div>
+      <p className={styles.note}>
+        {gallery
+          ? "전시실 시작 위치이자 '처음 위치로' 버튼의 목적지입니다. 위치는 복도 이동 범위 안으로 맞춰집니다."
+          : "히어로 감상실 첫 화면이자 '기본 시점' 버튼의 목적지입니다. Pivot 은 회전 중심으로, 벽·캔버스 밖으로 맞춰지고 거리는 벽에 막히면 그 앞에서 멈춥니다."}{" "}
+        값을 고치면 미리보기도 그 시점으로 옮겨갑니다. 툴바의 「저장」을 눌러야 사이트에 반영됩니다.
+      </p>
+    </Panel>
+  );
+  const camera = (
+    <Panel title="Camera" icon="◉">
+      <Slider label="Field of View" value={cam.fov} min={20} max={80} step={0.5} onChange={(v) => set({ fov: v })} />
+    </Panel>
   );
   const controls = (
-        <Panel title="Controls" icon="✥">
-          <Slider label="Move Speed" value={cam.moveSpeed} min={0.5} max={6} step={0.1} onChange={(v) => set({ moveSpeed: v })} />
-          <Slider label="Look Speed" value={cam.lookSpeed} min={0.05} max={0.5} step={0.01} onChange={(v) => set({ lookSpeed: v })} />
-        </Panel>
+    <Panel title="Controls" icon="✥">
+      <Slider label="Move Speed" value={cam.moveSpeed} min={0.5} max={6} step={0.1} onChange={(v) => set({ moveSpeed: v })} />
+      <Slider label="Look Speed" value={cam.lookSpeed} min={0.05} max={0.5} step={0.01} onChange={(v) => set({ lookSpeed: v })} />
+    </Panel>
   );
-  const panels: [string, string, ReactNode][] = [["camera", "Main Camera", main]];
+  const panels: [string, string, ReactNode][] = [
+    ["transform", "Transform", transform],
+    ["home", "기본 시점", home],
+    ["camera", "Camera", camera],
+  ];
   if (gallery) panels.push(["controls", "Controls", controls]);
-  return <PanelList orderKey={`insp.camera.${scene}`} panels={panels} />;
+  return <PanelList orderKey={`insp.mainCamera.${scene}`} panels={panels} />;
 }
 
 /** 작품 스케일: 긴 변 실제 길이(cm). 짧은 변은 사진 비율대로 — 미리보기에서 벽·조명과의 비율을 바로 확인 */

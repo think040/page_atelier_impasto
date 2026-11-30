@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ARTIST, type Artwork } from "@/scene/artworks";
+import PhotoZoom from "./PhotoZoom";
 import styles from "./artistNote.module.css";
 
 /**
@@ -21,8 +22,11 @@ export default function ArtistNoteViewer({
 }) {
   const a = artworks[index];
   const n = artworks.length;
+  // 사진만 화면 가득 보기 (열려 있으면 이 카드의 키 처리는 쉰다)
+  const [zoom, setZoom] = useState(false);
 
   useEffect(() => {
+    if (zoom) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowRight" && index < n - 1) onIndex(index + 1);
@@ -30,7 +34,7 @@ export default function ArtistNoteViewer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, n, onClose, onIndex]);
+  }, [index, n, onClose, onIndex, zoom]);
 
   if (!a) return null;
   const paragraphs = a.note.split(/\n+/).filter((p) => p.trim());
@@ -40,7 +44,16 @@ export default function ArtistNoteViewer({
       <article className={styles.card} onClick={(e) => e.stopPropagation()}>
         <div className={styles.media}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.image} alt={a.title} style={{ aspectRatio: `${a.widthCm} / ${a.heightCm}` }} />
+          <img
+            src={a.image}
+            alt={a.title}
+            style={{ aspectRatio: `${a.widthCm} / ${a.heightCm}` }}
+            onDoubleClick={() => setZoom(true)}
+            title="더블클릭하면 크게 보기"
+          />
+          <button className={styles.zoomBtn} onClick={() => setZoom(true)} aria-label="사진 크게 보기" title="사진 크게 보기">
+            ⤢
+          </button>
         </div>
         <div className={styles.text}>
           <header className={styles.head}>
@@ -73,6 +86,11 @@ export default function ArtistNoteViewer({
           </footer>
         </div>
       </article>
+      {zoom && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <PhotoZoom src={a.image} alt={a.title} ratio={a.widthCm / a.heightCm} onClose={() => setZoom(false)} />
+        </div>
+      )}
     </div>
   );
 }

@@ -8,7 +8,10 @@ import styles from "./fps.module.css";
 
 const IDLE_MS = 1200;
 
-export default function FpsBadge({ stats, className }: { stats: EngineStats | null; className?: string }) {
+/** 위치는 이 파일의 CSS 한 곳에서만 정한다 (다른 모듈 CSS 와 섞으면 불러오는 순서에 따라 left/transform 이 엇갈려 화면 밖으로 나간다) */
+export type FpsPlacement = "top-left" | "top-center";
+
+export default function FpsBadge({ stats, placement = "top-left" }: { stats: EngineStats | null; placement?: FpsPlacement }) {
   const at = useRef(0);
   const [idle, setIdle] = useState(true);
 
@@ -24,7 +27,7 @@ export default function FpsBadge({ stats, className }: { stats: EngineStats | nu
   }, []);
 
   return (
-    <div className={`${styles.badge} ${className ?? ""}`} aria-hidden>
+    <div className={`${styles.badge} ${placement === "top-center" ? styles.topCenter : styles.topLeft}`} aria-hidden>
       <b>{idle || !stats ? "idle" : `${stats.fps.toFixed(0)} fps`}</b>
       {stats && (
         <span>

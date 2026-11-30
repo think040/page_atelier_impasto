@@ -13,6 +13,18 @@ struct Light {
   viewProj: float4x4,
 };
 
+// PBR 재질 (관리자 렌더링 › Materials). packing.ts packMaterials 와 1:1
+struct Material {
+  tint: float3, roughness: f32,        // tint: Base Color 에 곱하는 선형 RGB
+  metallic: f32, specular: f32, normal: f32, clearCoat: f32,   // specular: F0 = 0.16·s² · normal: 요철 세기 배율
+  coatRough: f32, p0: f32, p1: f32, p2: f32,
+};
+
+const MATI_WALL: u32 = 0u;
+const MATI_CEILING: u32 = 1u;
+const MATI_FLOOR: u32 = 2u;
+const MATI_CANVAS: u32 = 3u;
+
 struct Frame {
   viewProj: float4x4,
   view: float4x4,
@@ -23,11 +35,12 @@ struct Frame {
   lightCount: f32, dirCount: f32, ambient: f32, isReflection: f32,
   floorY: f32, reflStrength: f32, reflFresnel: f32, reflFade: f32,
   heightScale: f32, aoStrength: f32, microShadow: f32, microSteps: f32,
-  gloss: f32, reveal: f32, hover: f32, sceneKind: f32,   // sceneKind: 0 hero, 1 gallery
+  paintRough: f32, reveal: f32, hover: f32, sceneKind: f32,   // paintRough: 캔버스 물감 roughness · sceneKind: 0 hero, 1 gallery
   paintMin: float2, paintSize: float2,
   zNear: f32, zFar: f32, reflDistort: f32, wallTone: f32,
   paintFrontZ: f32, emissive: f32, ssaoMode: f32, aoDirect: f32,  // paintFrontZ: 히어로 캔버스 앞면(로컬 z) · ssaoMode: 0 끔, 1 켬, 2 AO 만 보기
-  depthBounds: f32, aoScale: f32, pad0: f32, pad1: f32,         // depthBounds: 사전 패스 깊이로 타일 컬링 · aoScale: 사전 패스 해상도 / 렌더 해상도
+  depthBounds: f32, aoScale: f32, pbr: f32, pad1: f32,             // depthBounds: 사전 패스 깊이로 타일 컬링 · aoScale: 사전 패스 해상도 / 렌더 해상도 · pbr: 0 이전 셰이딩, 1 PBR
+  materials: array<Material, 4>,                                    // MATI_WALL · CEILING · FLOOR · CANVAS
 };
 
 // 액자(캔버스) 인스턴스: 로컬 메시를 위치/회전/스케일로 배치한다 (GPU 쿼터니언 변환)
@@ -115,9 +128,9 @@ fn wallAlbedo(p: float2, tone: f32) -> float3 {
 }
 
 // 평면 벽의 미세 요철 노멀. (u, v) 는 벽면 좌표, T/B/N 은 월드 기저
-fn wallNormal(p: float2, T: float3, B: float3, N: float3) -> float3 {
+fn wallNormal(p: float2, T: float3, B: float3, N: float3, strength: f32) -> float3 {
   let e = 0.0015;
-  let amp = 0.00035;
+  let amp = 0.00035 * strength;
   let gx = (wallHeight(p + float2(e, 0.0)) - wallHeight(p - float2(e, 0.0))) * amp / (2.0 * e);
   let gy = (wallHeight(p + float2(0.0, e)) - wallHeight(p - float2(0.0, e))) * amp / (2.0 * e);
   return normalize(N - T * gx - B * gy);
@@ -136,6 +149,26 @@ fn floorAlbedo(p: float2) -> float3 {
   let fy = fract((p.y + shift) / 1.3);
   let seam = smoothstep(0.0, 0.02, fx) * smoothstep(1.0, 0.98, fx) * smoothstep(0.0, 0.003, fy) * smoothstep(1.0, 0.997, fy);
   return c * mix(0.5, 1.0, seam);
+}
+
+// 마루 높이(m): 나뭇결 + 판 사이 홈 (PBR 의 바닥 Normal 에서만 쓴다)
+fn floorHeight(p: float2) -> f32 {
+  let row = floor(p.x / 0.16);
+  let shift = hash12(float2(row, 3.0)) * 1.3;
+  let col = floor((p.y + shift) / 1.3);
+  let id = hash12(float2(row, col));
+  let grain = vnoise(float2(p.x * 90.0, p.y * 4.0) + id * 31.0);
+  let fx = fract(p.x / 0.16);
+  let fy = fract((p.y + shift) / 1.3);
+  let seam = smoothstep(0.0, 0.02, fx) * smoothstep(1.0, 0.98, fx) * smoothstep(0.0, 0.003, fy) * smoothstep(1.0, 0.997, fy);
+  return grain * 0.00012 + (seam - 1.0) * 0.0003;
+}
+
+fn floorNormal(p: float2, strength: f32) -> float3 {
+  let e = 0.0012;
+  let gx = (floorHeight(p + float2(e, 0.0)) - floorHeight(p - float2(e, 0.0))) / (2.0 * e);
+  let gz = (floorHeight(p + float2(0.0, e)) - floorHeight(p - float2(0.0, e))) / (2.0 * e);
+  return normalize(float3(-gx * strength, 1.0, -gz * strength));
 }
 
 fn linenAlbedo(uv: float2) -> float3 {
@@ -204,6 +237,74 @@ fn brdf(N: float3, V: float3, L: float3, albedo: float3, rough: f32, f0: float3)
   return (kd * albedo / PI + spec) * NdotL;
 }
 
-fn paintRoughness(gloss: f32) -> f32 {
-  return mix(0.85, 0.22, gloss);
+// ── PBR: Unreal 4 / Filament Standard 모델 + Clear Coat ─────────────
+// D = GGX(Trowbridge-Reitz) · V = Height-correlated Smith GGX(Heitz 2014, Unity HDRP·Filament)
+// F = Schlick · Diffuse = Disney/Burley(Unity) · Clear Coat = GGX + Kelemen V + F0 0.04 (Filament)
+const MIN_ALPHA: f32 = 0.002; // perceptual roughness 0.045 (반정밀도에서도 하이라이트가 터지지 않게)
+
+fn D_GGX(NoH: f32, a: f32) -> f32 {
+  let a2 = a * a;
+  let d = (NoH * a2 - NoH) * NoH + 1.0;
+  return a2 / (PI * d * d + 1e-7);
+}
+
+fn V_SmithGGXCorrelated(NoV: f32, NoL: f32, a: f32) -> f32 {
+  let a2 = a * a;
+  let gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+  let gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+  return 0.5 / (gv + gl + 1e-7);
+}
+
+fn V_Kelemen(LoH: f32) -> f32 {
+  return 0.25 / max(LoH * LoH, 1e-4);
+}
+
+fn F_Schlick3(f0: float3, f90: f32, c: f32) -> float3 {
+  return f0 + (float3(f90) - f0) * schlickWeight(c);
+}
+
+fn F_Schlick1(f0: f32, f90: f32, c: f32) -> f32 {
+  return f0 + (f90 - f0) * schlickWeight(c);
+}
+
+fn Fd_Burley(NoV: f32, NoL: f32, LoH: f32, rough: f32) -> f32 {
+  let f90 = 0.5 + 2.0 * rough * LoH * LoH;
+  return F_Schlick1(1.0, f90, NoL) * F_Schlick1(1.0, f90, NoV) / PI;
+}
+
+/// 반사율 0.02 미만은 그림자 속 반사(spec occlusion)로 보고 f90 을 줄인다 (UE4)
+fn f90Of(f0: float3) -> f32 {
+  return saturate(50.0 * f0.y);
+}
+
+/// 직접광 BRDF × N·L. diffuse = Base Color × (1 - metallic), rough = perceptual roughness
+fn brdfPbr(N: float3, V: float3, L: float3, diffuse: float3, f0: float3, rough: f32, coat: f32, coatRough: f32) -> float3 {
+  let NoL = saturate(dot(N, L));
+  if (NoL <= 0.0) { return float3(0.0); }
+  let NoV = max(dot(N, V), 1e-4);
+  let H = normalize(V + L);
+  let NoH = saturate(dot(N, H));
+  let LoH = saturate(dot(L, H));
+  let a = max(rough * rough, MIN_ALPHA);
+  let F = F_Schlick3(f0, f90Of(f0), LoH);
+  let Fr = D_GGX(NoH, a) * V_SmithGGXCorrelated(NoV, NoL, a) * F;
+  let Fd = diffuse * Fd_Burley(NoV, NoL, LoH, rough);
+  var c = Fd + Fr;
+  if (coat > 0.0) {
+    let ac = max(coatRough * coatRough, MIN_ALPHA);
+    let Fc = F_Schlick1(0.04, 1.0, LoH) * coat;
+    let Frc = D_GGX(NoH, ac) * V_Kelemen(LoH) * Fc;
+    c = c * (1.0 - Fc) + Frc;
+  }
+  return c * NoL;
+}
+
+/// 환경 반사 BRDF 적분 근사 (Karis 2014, UE4 Mobile EnvBRDFApprox) — LUT 없이 split-sum 의 두 번째 항
+fn envBRDFApprox(f0: float3, rough: f32, NoV: f32) -> float3 {
+  let c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+  let c1 = float4(1.0, 0.0425, 1.04, -0.04);
+  let r = rough * c0 + c1;
+  let a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+  let AB = float2(-1.04, 1.04) * a004 + r.zw;
+  return f0 * AB.x + AB.y * f90Of(f0);
 }
