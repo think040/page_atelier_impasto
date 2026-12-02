@@ -12,20 +12,31 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:math": "node scripts/test-math.mjs",
-    "samples": "node scripts/make-sample-details.mjs"
+    "samples": "node scripts/make-sample-details.mjs",
+    "db:seed-sql": "node scripts/make-seed-sql.mjs",
+    "db:push": "npx supabase db push",
+    "db:seed": "npx supabase db query --linked -f supabase/seed.sql"
   },
   "dependencies": {
+    "@mux/mux-node": "^15.5.0",
+    "@mux/mux-player-react": "^3.14.1",
+    "@mux/mux-uploader-react": "^1.6.1",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "@tosspayments/tosspayments-sdk": "^2.10.0",
     "next": "^16.4.6",
     "pretendard": "^1.3.9",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@webgpu/types": "^0.1.74",
-    "sharp": "^0.35.5",
     "typescript": "^7.0.2",
     "wabt": "^1.0.39"
   }

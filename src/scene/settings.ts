@@ -1,10 +1,12 @@
 // 조명 / 그림자 / 반사 / 렌더 설정 (Unity Light · Quality 인스펙터 구조를 따름)
 // 관리자 페이지에서 수정하고, 히어로·전시실 렌더러가 구독한다.
-// 1단계: localStorage 저장. 3단계에서 Supabase(site_settings 테이블)로 교체.
+// 저장: Supabase 연결 시 site_settings('scene') — 모든 방문자에게 적용. 목업 모드는 이 브라우저 localStorage.
+// 값 순서: 관리자가 저장한 값 → 「배포 기본」(★) 프리셋 → 코드 초기값.
 
 import type { float3 } from "@/math/types";
 import { ARTWORK_COUNT } from "./artworks";
 import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
+import { supabaseConfigured } from "@/lib/env/public";
 import { publishedScene, stable } from "./presets";
 
 export type ShadowType = "none" | "hard" | "soft";
@@ -490,8 +492,24 @@ function migrateV7(s: SiteSettings): SiteSettings {
 type Listener = (s: SiteSettings) => void;
 const STORAGE_KEY = "atelier.settings";
 
+export type SaveResult = { ok: true } | { ok: false; error: string };
+
+/** 저장된 JSON → 현재 버전 (예전 버전은 단계별로 변환). 알 수 없는 값이면 null */
+function parseStored(raw: unknown): SiteSettings | null {
+  if (!raw || typeof raw !== "object") return null;
+  const parsed = raw as SiteSettings;
+  if (parsed.version === 4) return migrateV7(migrateV6(migrateV5(migrateV4(parsed))));
+  if (parsed.version === 5) return migrateV7(migrateV6(migrateV5(parsed)));
+  if (parsed.version === 6) return migrateV7(migrateV6(parsed));
+  if (parsed.version === 7 || parsed.version === 8) return migrateV7(parsed);
+  return parsed.version === SETTINGS_VERSION ? parsed : null;
+}
+
 class SettingsStore {
   private state: SiteSettings = publishedSettings();
+  /** 마지막으로 저장(또는 서버에서 받은) 값 — 「되돌리기」용 */
+  private savedState: SiteSettings = this.state;
+  private hydrated = false;
   private listeners = new Set<Listener>();
   private loaded = false;
   /** 마지막으로 저장(또는 불러온) 값 — 저장 안 된 변경 표시용 */
@@ -518,16 +536,40 @@ class SettingsStore {
     return () => this.listeners.delete(l);
   }
 
-  /** 관리자가 '저장'을 누를 때 */
-  save() {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+  /**
+   * 서버가 넘겨준 DB 값으로 시작한다 (Supabase 모드). 브라우저에서는 처음 한 번만 —
+   * 이후 페이지 이동 때는 이미 가진 값(관리자가 방금 저장·편집한 값 포함)을 유지한다.
+   * 서버 렌더링에서도 같은 값을 써야 화면이 어긋나지 않으므로 서버에서는 매번 넣는다.
+   */
+  hydrate(remote: unknown) {
+    if (!supabaseConfigured) return;
+    const onServer = typeof window === "undefined";
+    if (!onServer && this.hydrated) return;
+    this.state = parseStored(remote) ?? publishedSettings();
+    this.hydrated = !onServer;
+    this.loaded = !onServer;
     this.markSaved();
-    this.listeners.forEach((l) => l(this.state));
   }
 
-  private markSaved() {
-    this.saved = { hero: stable(this.state.hero), gallery: stable(this.state.gallery) };
+  /** 관리자가 '저장'을 누를 때 */
+  async save(): Promise<SaveResult> {
+    if (typeof window === "undefined") return { ok: false, error: "브라우저에서만 저장할 수 있어요." };
+    const snapshot = this.state;
+    if (supabaseConfigured) {
+      const { saveSceneSettings } = await import("@/app/admin/actions");
+      const r = await saveSceneSettings(snapshot);
+      if (!r.ok) return { ok: false, error: r.error };
+    } else {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    }
+    this.markSaved(snapshot);
+    this.listeners.forEach((l) => l(this.state));
+    return { ok: true };
+  }
+
+  private markSaved(st: SiteSettings = this.state) {
+    this.savedState = st;
+    this.saved = { hero: stable(st.hero), gallery: stable(st.gallery) };
     this.dirtyCache.state = null;
   }
 
@@ -546,6 +588,12 @@ class SettingsStore {
 
   /** 저장된 값으로 되돌리기 */
   reload() {
+    if (supabaseConfigured) {
+      this.state = this.savedState;
+      this.markSaved();
+      this.set(this.state);
+      return;
+    }
     this.loaded = false;
     this.state = this.readStored() ?? publishedSettings();
     this.markSaved();
@@ -565,16 +613,10 @@ class SettingsStore {
   }
 
   private readStored(): SiteSettings | null {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || supabaseConfigured) return null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as SiteSettings;
-      if (parsed.version === 4) return migrateV7(migrateV6(migrateV5(migrateV4(parsed))));
-      if (parsed.version === 5) return migrateV7(migrateV6(migrateV5(parsed)));
-      if (parsed.version === 6) return migrateV7(migrateV6(parsed));
-      if (parsed.version === 7 || parsed.version === 8) return migrateV7(parsed);
-      return parsed.version === SETTINGS_VERSION ? parsed : null;
+      return raw ? parseStored(JSON.parse(raw)) : null;
     } catch {
       return null;
     }
@@ -583,6 +625,11 @@ class SettingsStore {
   private ensureLoaded() {
     if (this.loaded || typeof window === "undefined") return;
     this.loaded = true;
+    // Supabase 모드: 값은 서버가 hydrate 로 넣어 준다 (없으면 ★ 프리셋 → 코드 초기값)
+    if (supabaseConfigured) {
+      this.markSaved();
+      return;
+    }
     const stored = this.readStored();
     if (stored) this.state = stored;
     this.markSaved();
@@ -602,6 +649,14 @@ class SettingsStore {
 
 // 한 페이지에 스토어는 하나: 개발 중 프리셋 JSON 저장으로 이 모듈이 다시 실행돼도(HMR) 같은 인스턴스를 쓴다
 const g = globalThis as { __atelierSettingsStore?: SettingsStore };
+// 개발 서버는 코드를 고쳐도 프로세스를 유지하므로 globalThis 에 남은 '예전 클래스'의 인스턴스가 재사용된다.
+// → 새 메서드(예: hydrate)가 없어 "is not a function" 오류. 값·구독자는 그대로 두고 새 클래스로 갈아 끼운다.
+if (g.__atelierSettingsStore && Object.getPrototypeOf(g.__atelierSettingsStore) !== SettingsStore.prototype) {
+  const old = g.__atelierSettingsStore as unknown as Record<string, unknown>;
+  Object.setPrototypeOf(old, SettingsStore.prototype);
+  old.savedState ??= old.state; // 예전 인스턴스에 없던 필드
+  old.hydrated ??= false;
+}
 export const settingsStore = (g.__atelierSettingsStore ??= new SettingsStore());
 
 // ── 색 변환 ──

@@ -1,9 +1,13 @@
 import Link from "next/link";
 import HeroView from "@/components/three/HeroView";
 import ClassPreview from "@/components/home/ClassPreview";
+import SiteData from "@/components/site/SiteData";
+import { getSiteSettings } from "@/lib/queries/public";
 import styles from "./home.module.css";
 
-export default function Home() {
+export default async function Home() {
+  // 관리자가 저장한 렌더링 설정 (캐시 · 저장하면 갱신)
+  const settings = await getSiteSettings();
   return (
     <>
       {/* ── 히어로: 3D 작품 감상실 ── */}
@@ -30,7 +34,9 @@ export default function Home() {
           </div>
         </div>
         <div className={styles.heroStage}>
-          <HeroView />
+          <SiteData value={{ settings }}>
+            <HeroView />
+          </SiteData>
         </div>
       </section>
 

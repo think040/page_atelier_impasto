@@ -78,7 +78,7 @@ export default function GalleryView() {
           <div className={styles.topBar}>
             <div>
               <p className={styles.kicker}>EXHIBITION · 2025–2026</p>
-              <h1 className={styles.title}>손끝의 기록</h1>
+              <p className={styles.title} aria-hidden>손끝의 기록</p>
             </div>
             <div className={styles.progress} aria-label={`9점 중 ${visitedCount}점 감상`}>
               {ARTWORKS.map((a, i) => (
@@ -257,7 +257,7 @@ function Fallback({ message, onOpen, artworks }: { message: string | null; onOpe
   return (
     <div className={styles.fallback}>
       <div className={styles.fallbackHead}>
-        <h1>손끝의 기록</h1>
+        <p className={styles.fallbackTitle} aria-hidden>손끝의 기록</p>
         <p>이 브라우저에서는 3D 전시실을 열 수 없어 이미지로 보여 드립니다.</p>
         {message && <p className={styles.fallbackErr}>{message}</p>}
       </div>

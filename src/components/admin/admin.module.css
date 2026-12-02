@@ -419,3 +419,70 @@
   font-size: 11.5px;
   color: var(--muted);
 }
+
+/* 3단계: 업로드·저장 상태 */
+.disabledLabel {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.errText {
+  color: #b3261e;
+  font-size: 12.5px;
+}
+
+.statusBar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  min-height: 20px;
+  margin-bottom: 10px;
+}
+
+/* 3-4: 레슨 영상 */
+.muted {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.videoCell {
+  grid-column: span 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.videoTag {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--paper-3);
+  color: var(--ink-2);
+}
+
+.video_ready {
+  background: #e3efe3;
+  color: #2f6a35;
+}
+
+.video_processing,
+.video_waiting {
+  background: #fbf0dc;
+  color: #8a5a12;
+}
+
+.video_errored {
+  background: #fdecea;
+  color: #b3261e;
+}
+
+.uploader {
+  flex-basis: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}

@@ -1,9 +1,11 @@
 "use client";
 // 렌더링 프리셋 바: 장면별 슬롯 5개 + 「배포 기본」(★).
-// 불러오기는 어디서나(관리자 화면·미리보기에 바로 적용 + 미리보기 카메라를 프리셋 기본 시점으로 이동, '저장'을 눌러야 이 브라우저에 확정), 슬롯 저장·이름 변경·★·비우기는 개발 서버에서만.
+// 불러오기는 어디서나(관리자 화면·미리보기에 바로 적용 + 미리보기 카메라를 프리셋 기본 시점으로 이동, 「저장」을 눌러야 사이트에 반영).
+// 슬롯 저장·이름 변경·★·비우기: Supabase 연결 시 DB 에(강사), 아니면 개발 서버에서 JSON 파일로.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
+  PRESETS_IN_DB,
   PRESETS_WRITABLE,
   applyPreset,
   makePreset,
@@ -115,7 +117,7 @@ export function PresetBar({
             <button className="btn btn-sm btn-ghost" disabled={!slot || busy} onClick={rename}>
               이름 변경
             </button>
-            <button className="btn btn-sm btn-ghost" disabled={!slot || busy} onClick={star} title="처음 접속한 방문자가 보는 설정 (커밋·배포하면 적용)">
+            <button className="btn btn-sm btn-ghost" disabled={!slot || busy} onClick={star} title={PRESETS_IN_DB ? "렌더링 설정을 한 번도 저장하지 않았을 때 방문자가 보는 설정" : "처음 접속한 방문자가 보는 설정 (커밋·배포하면 적용)"}>
               {file.active === sel && slot ? "★ 배포 기본 해제" : "★ 배포 기본으로"}
             </button>
             <button className="btn btn-sm btn-ghost" disabled={!slot || busy} onClick={clear}>

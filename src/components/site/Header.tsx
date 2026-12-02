@@ -65,3 +65,20 @@ export default function Header() {
     </header>
   );
 }
+
+/** 경로를 알기 전(미리 만든 공통 화면)에 보이는 헤더 — 같은 높이로 자리만 잡아 화면이 밀리지 않게 */
+export function HeaderShell() {
+  return (
+    <header className={styles.header}>
+      <div className={styles.headerInner}>
+        <Link href="/" className={styles.logo} aria-label="로그아웃 아틀리에 홈">
+          <span className={styles.logoMark} aria-hidden />
+          <span className={styles.logoText}>
+            로그아웃 아틀리에
+            <small>LOGOUT ATELIER</small>
+          </span>
+        </Link>
+      </div>
+    </header>
+  );
+}

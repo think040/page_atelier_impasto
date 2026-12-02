@@ -1,16 +1,20 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { uid, useDb, works } from "@/data/db";
-import { useSession } from "@/data/session";
+import { useEffect, useState, useTransition } from "react";
+import { addComment, deleteComment, toggleLike } from "@/app/community/actions";
+import { authMode, useSession } from "@/data/session";
 import type { StudentWork } from "@/data/types";
 import styles from "./community.module.css";
 
-/** 소규모 인스타그램 형식의 수강생 작품 갤러리. 게시는 강사만(관리자 페이지), 댓글은 로그인한 수강생 */
-export default function CommunityGrid() {
-  const list = useDb((s) => s.works.filter((w) => w.published));
+/**
+ * 소규모 인스타그램 형식의 수강생 작품 갤러리. 게시는 강사만(관리자 페이지), 댓글은 로그인한 수강생.
+ * 작품·좋아요 수·댓글은 서버가 넘겨준다(첫 HTML 에 포함). 좋아요·댓글 쓰기는 Server Action → 캐시 갱신.
+ */
+export default function CommunityGrid({ works: list }: { works: StudentWork[] }) {
   const [open, setOpen] = useState<string | null>(null);
+  const myLikes = useMyLikes();
   const current = list.find((w) => w.id === open) ?? null;
   const idx = current ? list.indexOf(current) : -1;
   const totalComments = list.reduce((n, w) => n + w.comments.length, 0);
@@ -36,8 +40,7 @@ export default function CommunityGrid() {
       <div className={styles.grid}>
         {list.map((w) => (
           <button key={w.id} className={styles.tile} onClick={() => setOpen(w.id)} aria-label={`${w.title} 열기`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={w.image} alt="" loading="lazy" />
+            <Image src={w.image} alt={`${w.studentName} 수강생 작품 「${w.title}」`} fill sizes="(max-width: 640px) 33vw, 300px" />
             <span className={styles.hover}>
               <span>♥ {w.likes}</span>
               <span>💬 {w.comments.length}</span>
@@ -52,6 +55,8 @@ export default function CommunityGrid() {
           onClose={() => setOpen(null)}
           onPrev={idx > 0 ? () => setOpen(list[idx - 1].id) : undefined}
           onNext={idx < list.length - 1 ? () => setOpen(list[idx + 1].id) : undefined}
+          liked={myLikes.has(current.id)}
+          setLiked={myLikes.set}
         />
       )}
     </div>
@@ -66,10 +71,67 @@ function timeAgo(iso: string) {
   return `${Math.floor(d / 86400)}일`;
 }
 
-function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClose: () => void; onPrev?: () => void; onNext?: () => void }) {
+/** 내가 좋아요한 작품 (사용자마다 달라서 캐시된 페이지가 아니라 브라우저에서 한 번 읽는다) */
+function useMyLikes() {
+  const { user } = useSession();
+  const [state, setState] = useState<{ uid: string; ids: Set<string> } | null>(null);
+
+  useEffect(() => {
+    if (authMode !== "supabase" || !user) return;
+    let alive = true;
+    void (async () => {
+      const { createClient } = await import("@/lib/supabase/client");
+      const { data, error } = await createClient().from("work_likes").select("work_id").eq("user_id", user.id);
+      if (error) console.error("[community] 내 좋아요 조회 실패", error);
+      if (alive) setState({ uid: user.id, ids: new Set((data ?? []).map((r) => r.work_id as string)) });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user]);
+
+  const ids = user && state?.uid === user.id ? state.ids : new Set<string>();
+  return {
+    has: (id: string) => ids.has(id),
+    set: (id: string, on: boolean) =>
+      setState((s) => {
+        if (!s) return s;
+        const next = new Set(s.ids);
+        if (on) next.add(id);
+        else next.delete(id);
+        return { ...s, ids: next };
+      }),
+  };
+}
+
+function PostModal({
+  work,
+  onClose,
+  onPrev,
+  onNext,
+  liked,
+  setLiked,
+}: {
+  work: StudentWork;
+  onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  liked: boolean;
+  setLiked: (id: string, on: boolean) => void;
+}) {
   const { user } = useSession();
   const [text, setText] = useState("");
-  const liked = !!user && work.likedBy.includes(user.id);
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const live = authMode === "supabase";
+
+  const run = (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, onOk?: () => void) =>
+    start(async () => {
+      setError("");
+      const r = await fn();
+      if (r.ok) onOk?.();
+      else setError(r.error);
+    });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,9 +147,21 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const body = text.trim();
-    if (!user || !body) return;
-    works.addComment(work.id, { id: uid("cm"), userId: user.id, userName: user.name, body: body.slice(0, 500), createdAt: new Date().toISOString() });
-    setText("");
+    if (!user || !body || pending) return;
+    run(() => addComment(work.id, body), () => setText(""));
+  };
+
+  const like = () => {
+    if (!user || pending) return;
+    const on = !liked;
+    setLiked(work.id, on); // 먼저 표시 (실패하면 되돌림)
+    run(
+      async () => {
+        const r = await toggleLike(work.id, on);
+        if (!r.ok) setLiked(work.id, !on);
+        return r;
+      },
+    );
   };
 
   return (
@@ -100,7 +174,7 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
       <article className={styles.post} onClick={(e) => e.stopPropagation()}>
         <div className={styles.media}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={work.image} alt={work.title} />
+          <img src={work.image} alt={`${work.studentName} 수강생 작품 「${work.title}」`} />
         </div>
         <div className={styles.panel}>
           <header className={styles.postHead}>
@@ -128,8 +202,8 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
                   <strong>{c.userName}</strong> {c.body}
                   <small>
                     {timeAgo(c.createdAt)}
-                    {(user?.id === c.userId || user?.role === "instructor") && (
-                      <button onClick={() => works.removeComment(work.id, c.id)} className={styles.del}>
+                    {live && (user?.id === c.userId || user?.role === "instructor") && (
+                      <button onClick={() => run(() => deleteComment(c.id))} disabled={pending} className={styles.del}>
                         삭제
                       </button>
                     )}
@@ -140,8 +214,8 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
           </div>
           <div className={styles.actions}>
             <button
-              onClick={() => user && works.toggleLike(work.id, user.id)}
-              disabled={!user}
+              onClick={like}
+              disabled={!user || !live || pending}
               aria-pressed={liked}
               aria-label="좋아요"
               className={liked ? styles.liked : undefined}
@@ -151,7 +225,14 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
             <span>좋아요 {work.likes}개</span>
             <small>{work.createdAt}</small>
           </div>
-          {user ? (
+          {error && (
+            <p className={styles.loginNote} role="alert">
+              {error}
+            </p>
+          )}
+          {!live ? (
+            <p className={styles.loginNote}>목업 모드에서는 좋아요·댓글이 저장되지 않아요 (Supabase 연결 필요).</p>
+          ) : user ? (
             <form className={styles.form} onSubmit={submit}>
               <textarea
                 value={text}
@@ -163,7 +244,7 @@ function PostModal({ work, onClose, onPrev, onNext }: { work: StudentWork; onClo
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
                 }}
               />
-              <button type="submit" disabled={!text.trim()}>
+              <button type="submit" disabled={!text.trim() || pending}>
                 게시
               </button>
             </form>

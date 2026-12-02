@@ -27,7 +27,9 @@ export interface Lesson {
   durationMin: number;
   /** 결제 전 미리보기 */
   preview: boolean;
-  /** 온라인: Mux playback id (3단계에서 업로드 후 채워짐) */
+  /** 온라인: 영상 상태 (Mux 식별자는 서버만 안다 — 재생은 서버가 서명 토큰과 함께 넘겨줌) */
+  videoStatus?: "none" | "waiting" | "processing" | "ready" | "errored";
+  /** @deprecated 1단계 목업 필드. 3-4 부터 쓰지 않음 */
   muxPlaybackId?: string;
   /** 오프라인: 날짜·시간·장소 */
   schedule?: Schedule;
@@ -60,6 +62,8 @@ export interface Course {
   sections: Section[];
   published: boolean;
   createdAt: string;
+  /** 마지막 수정 (sitemap lastModified) */
+  updatedAt?: string;
 }
 
 export interface Kit {
@@ -73,6 +77,7 @@ export interface Kit {
   description: string;
   contents: string[];
   published: boolean;
+  updatedAt?: string;
 }
 
 export interface Comment {
@@ -103,6 +108,9 @@ export interface CartItem {
   qty: number;
   /** 오프라인 강의: 선택한 회차(첫 레슨 기준) — 비어 있으면 전체 과정 */
   scheduleId?: string;
+  /** 주문 시점 스냅샷 (3-5 결제에서 저장) */
+  title?: string;
+  unitPrice?: number;
 }
 
 export interface Order {
@@ -110,8 +118,13 @@ export interface Order {
   userId: string;
   items: CartItem[];
   amount: number;
-  status: "ready" | "paid" | "canceled";
+  status: "ready" | "paid" | "canceled" | "failed";
   createdAt: string;
+  orderName?: string;
+  shipping?: { name: string; phone: string; postcode: string; address: string; detail: string; memo?: string } | null;
+  method?: string | null;
+  failureMessage?: string | null;
+  buyerName?: string;
 }
 
 export interface Enrollment {

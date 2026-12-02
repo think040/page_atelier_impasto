@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { kits, uid, useDb, won } from "@/data/db";
+import { adminApi, useAdminKits, type Result } from "@/data/adminRepo";
+import { uid } from "@/data/db";
 import type { Kit } from "@/data/types";
+import { won } from "@/lib/format";
 import { ImageInput, ImageList } from "./ImageInput";
 import styles from "./admin.module.css";
 
@@ -20,8 +22,20 @@ const blank = (): Kit => ({
 });
 
 export default function KitManager() {
-  const list = useDb((s) => s.kits);
+  const { list, loading, error, reload } = useAdminKits();
   const [editing, setEditing] = useState<Kit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const run = async (fn: () => Promise<Result>, ok: string) => {
+    setBusy(true);
+    setMsg("");
+    const r = await fn();
+    setBusy(false);
+    setMsg(r.ok ? ok : r.error);
+    if (r.ok) await reload();
+    return r.ok;
+  };
 
   if (editing) {
     const k = editing;
@@ -34,11 +48,22 @@ export default function KitManager() {
             <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}>
               취소
             </button>
-            <button className="btn btn-sm" onClick={() => (kits.upsert(k), setEditing(null))}>
-              저장
+            <button
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={async () => {
+                if (await run(() => adminApi.saveKit(k), `「${k.name}」 저장했어요`)) setEditing(null);
+              }}
+            >
+              {busy ? "저장 중…" : "저장"}
             </button>
           </div>
         </div>
+        {msg && (
+          <p className={styles.errText} role="alert">
+            {msg}
+          </p>
+        )}
         <div className={styles.form}>
           <div className={styles.cols}>
             <label className="field">
@@ -68,8 +93,8 @@ export default function KitManager() {
             <span>구성품 (한 줄에 하나)</span>
             <textarea className="textarea" value={k.contents.join("\n")} onChange={(e) => set({ contents: e.target.value.split("\n").filter((x) => x.trim()) })} />
           </label>
-          <ImageInput label="대표 이미지" value={k.thumbnail} onChange={(v) => set({ thumbnail: v })} />
-          <ImageList label="이미지형 상세페이지" value={k.detailImages} onChange={(v) => set({ detailImages: v })} />
+          <ImageInput label="대표 이미지" folder="kits" value={k.thumbnail} onChange={(v) => set({ thumbnail: v })} />
+          <ImageList label="이미지형 상세페이지" folder="kits" value={k.detailImages} onChange={(v) => set({ detailImages: v })} />
           <label className={styles.inline}>
             <input type="checkbox" checked={k.published} onChange={(e) => set({ published: e.target.checked })} />
             공개
@@ -86,6 +111,11 @@ export default function KitManager() {
         <button className="btn btn-sm" onClick={() => setEditing(blank())}>
           + 키트
         </button>
+      </div>
+      <div className={styles.statusBar} role="status">
+        {loading && <span>불러오는 중…</span>}
+        {error && <span className={styles.errText}>{error}</span>}
+        {msg && <span>{msg}</span>}
       </div>
       <table className={styles.table}>
         <thead>
@@ -111,13 +141,13 @@ export default function KitManager() {
               <td>{won(k.price)}</td>
               <td>{k.stock}</td>
               <td>
-                <input type="checkbox" checked={k.published} onChange={(e) => kits.upsert({ ...k, published: e.target.checked })} />
+                <input type="checkbox" checked={k.published} disabled={busy} onChange={(e) => run(() => adminApi.setKitPublished(k, e.target.checked), e.target.checked ? "공개했어요" : "비공개로 바꿨어요")} />
               </td>
               <td className={styles.actionsCell}>
                 <button className="btn btn-sm btn-ghost" onClick={() => setEditing(k)}>
                   편집
                 </button>
-                <button className="btn btn-sm btn-ghost" onClick={() => confirm(`'${k.name}' 키트를 삭제할까요?`) && kits.remove(k.id)}>
+                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => confirm(`'${k.name}' 키트를 삭제할까요? 되돌릴 수 없어요.`) && run(() => adminApi.deleteKit(k), "삭제했어요")}>
                   삭제
                 </button>
               </td>

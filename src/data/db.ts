@@ -197,4 +197,4 @@ export function setLessonDone(userId: string, lessonId: string, done: boolean) {
   }));
 }
 
-export const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+export { won } from "@/lib/format";

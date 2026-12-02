@@ -1,0 +1,25 @@
+// 브라우저에서도 쓰는 공개 환경 변수.
+// Next.js 는 process.env.NEXT_PUBLIC_* 를 빌드 때 문자열로 바꾸므로 이름을 그대로 적어야 한다(동적 접근 금지).
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+/**
+ * Supabase 연결 여부.
+ * 값이 없으면 1단계 목업(localStorage)으로 동작한다 → 키를 넣기 전에도 사이트가 열린다.
+ */
+export const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+export function supabasePublicEnv(): { url: string; anonKey: string } {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error(
+      "Supabase 공개 환경 변수(NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY)가 없습니다. .env.local 을 확인하세요.",
+    );
+  }
+  return { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+}
+
+/** 사이트 기본 주소 (메타데이터·OAuth 콜백). 없으면 로컬 기본값 */
+export function siteUrl(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+}
