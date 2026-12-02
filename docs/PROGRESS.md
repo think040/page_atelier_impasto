@@ -34,7 +34,7 @@
 |---|---|
 | 1단계 · 클라이언트 (3D 포함) | ✅ 완료 + 수정 요청 반영 완료 |
 | 2단계 · 중간 점검 | 🔄 진행 중 (사용자 피드백 반영 반복, 이력 19건) |
-| 3단계 · 인증 / Supabase / Mux / 토스 | 🔄 3-1~3-5 ✅ (테스트 결제 성공) · 3-6 Vercel 배포 진행 중 — 코드는 `main` 에 병합, Vercel 프로젝트 연결·환경 변수는 사용자 작업 대기 |
+| 3단계 · 인증 / Supabase / Mux / 토스 | ✅ 3-1~3-6 — 배포 https://page-atelier-impasto.vercel.app (검색 노출 꺼짐). 남은 확인: 배포 사이트 테스트 결제·환불 |
 
 - 샘플 사이트(실존 업체 아님). 업체명 **로그아웃 아틀리에**, 작가명 "한결"(가상)
 - 실행: `npm run dev` · 빌드: `npm run build` · 수학 테스트: `npm run test:math`
@@ -293,7 +293,8 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 - **3-6 (진행 중, 2026-12-03)** — Vercel. 결정(승인): ① GitHub 연결 배포(main push → 자동 배포) ② 커밋·push·main 병합 ③ 검색 노출은 끈 채(noindex) 배포
   - `vercel.json`: 함수 지역 `icn1`(서울, Supabase 와 같은 지역)
   - 배포 전 점검: 비밀 값·개인정보 스캔(커밋 대상 113개 파일, .env.local 은 .gitignore), tsc·수학 테스트·빌드 통과
-  - 남은 일: 사용자 — Vercel Import + 환경 변수, Supabase URL Configuration 에 배포 주소, Mux 웹훅 등록 / 나 — 배포 사이트 점검(로그인·SEO·영상·결제·환불·웹훅)
+  - 배포 완료: https://page-atelier-impasto.vercel.app — 점검 결과는 `docs/STAGE3-SETUP.md` 3-6 (서울 리전·SITE_URL 반영·noindex·404·보안 경로·익명 영상 권한·카카오 로그인·관리자·Mux 웹훅 확인)
+  - 남은 확인: 배포 사이트 테스트 결제·환불(사용자). 검색 노출을 켤 때는 Vercel 환경 변수 `NEXT_PUBLIC_ALLOW_INDEXING=true` 후 Redeploy
 - **3-5 (코드 완료, 2026-12-03)** — 토스페이먼츠. 요약·설정: `docs/STAGE3-SETUP.md` 3-5
   - DB `20261203020000_payments.sql`: orders + order_name·shipping·failure_code/message·canceled_at·cancel_reason. `complete_order_payment(order_no, payment_key, method, paid_at)`(잠금·멱등·정원 SOLD_OUT·재고 OUT_OF_STOCK·수강 등록 lesson_id=회차·order_id) · `cancel_order_payment(order_no, reason)` — 둘 다 service_role 전용. **사용자 실행 필요**
   - 서버: `src/lib/toss.ts`(confirm/get/cancel, Idempotency-Key), `src/lib/payments.ts`(priceCart = DB 가격·공개·중복 신청·정원·재고, processOrderPayment = 금액 검증 → paymentKey 선기록 → 승인 → RPC, SOLD_OUT/OUT_OF_STOCK 이면 토스 자동 취소, failOrder), `src/lib/pricing.ts`(배송비 3,000 · 5만원 이상 무료, 화면·서버 공용), `src/lib/orders.ts`(getMyOrder, RLS), `src/app/payments/actions.ts`(createOrder zod + 배송지 검사 · recheckOrder), `success/route.ts`·`fail/route.ts`, `checkout/[orderNo]`·`orders/[orderNo]` 페이지(instant=false), `src/app/admin/order-actions.ts`(refundOrder)

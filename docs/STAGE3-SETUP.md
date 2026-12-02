@@ -177,6 +177,22 @@ update public.profiles set role = 'instructor' where id = '<위에서 확인한 
 - **실제 테스트 결제 (2026-12-03, 사용자)**: 키트 1 + 온라인 클래스 1, 75,000원 간편결제 → 결제 완료, 내 강의실에 수강 등록·주문 내역, 결과 화면, 관리자 주문(주문자·배송지·상태·환불 버튼) 확인
 - **아직 확인 못 한 것**: 환불(이 주문을 환불하면 수강 등록이 취소되고 재고가 돌아옴 — 사용자 결정 대기), 결제 실패·취소 화면
 
+### 3-6 · Vercel 배포 (2026-12-03)
+- **주소**: https://page-atelier-impasto.vercel.app (GitHub `main` 에 push 하면 자동 배포)
+- **설정**: `vercel.json` 함수 지역 `icn1`(서울) · 환경 변수는 `.env.local` 과 같은 이름, `NEXT_PUBLIC_SITE_URL` = 배포 주소, `NEXT_PUBLIC_ALLOW_INDEXING=false` · Supabase URL Configuration 에 배포 주소·`/auth/callback` 추가 · Mux 웹훅 `/api/webhooks/mux` + `MUX_WEBHOOK_SECRET`
+- **검증 (배포 사이트)**
+  - 공개 페이지 13곳 응답(0.3~0.5초), 로그인 전용 `/admin`·`/my` 는 로그인으로 이동(307)
+  - 서버 함수가 서울(`icn1`)에서 실행, 공개 페이지는 Vercel 캐시 HIT
+  - SITE_URL 반영: sitemap·canonical·og:image 가 배포 주소, 공유 이미지 JPEG 200
+  - 검색 노출 꺼짐: robots.txt `Disallow: /`, 페이지 `noindex, nofollow`
+  - 없는 클래스·키트 주소: 브라우저·Googlebot·Bingbot·카카오·페이스북 모두 404 + noindex
+  - 개발 전용 API(`/api/dev-presets`·`/api/dev-snapshot`) 404, 서명 없는 웹훅 401
+  - 아틀리에 3D 로드·콘솔 에러 없음, 로그인 화면은 카카오 버튼만(체험 계정 없음)
+  - 로그아웃 상태: 미리보기 레슨 재생(2.5초), 유료 레슨은 「로그인 후 볼 수 있어요」
+  - 사용자 확인: 배포 사이트 카카오 로그인·관리자(강사) 동작, **Mux 웹훅** — 업로드 직후 관리자 화면을 닫아(자동 확인 중단) 1~2분 뒤 「재생 가능」으로 바뀐 것 확인 (Mux Activity › Events 에 `video.asset.ready`)
+  - **아직 확인 못 한 것**: 배포 사이트 테스트 결제·환불 (운영 주소라 사용자가 직접)
+  - 참고: 웹훅 확인 방법 — Vercel › 프로젝트 › Logs(또는 Observability › Logs)에서 `/api/webhooks/mux` 검색(무료 플랜은 보관 기간이 짧음), 또는 위처럼 관리자 화면을 닫고 상태가 바뀌는지 보기
+
 ### 아직 목업으로 남은 것
 - 없음 (Supabase 키가 없을 때의 목업 모드는 그대로 유지)
 
