@@ -1,9 +1,10 @@
 "use client";
 // 전시 작품 9점 관리: 정보 · 작가의 한마디 · 사진 교체(PNG/JPG → WebP)
 // 실제 크기(긴 변 cm)는 렌더링 > 전시실 > Artworks 에서 3D 미리보기를 보며 조정한다.
-// 변경은 바로 저장되고 전시실(관리자 미리보기 포함)에 즉시 반영된다.
+// 변경은 바로(Supabase 모드는 입력이 멈춘 뒤 0.7초) 저장되고 전시실(관리자 미리보기 포함)에 반영된다.
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { authMode } from "@/data/session";
 import { artworkStore, MAX_IMAGE_PX } from "@/scene/artworkStore";
 import { useArtworks } from "@/scene/useArtworks";
 import styles from "./admin.module.css";
@@ -12,6 +13,14 @@ export default function ArtworkManager() {
   const arts = useArtworks();
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<Record<number, string>>({});
+  // 저장 상태 표시 (상태가 바뀔 때만 다시 그림)
+  const statusKey = useSyncExternalStore(
+    (l) => artworkStore.subscribeStatus(l),
+    () => arts.map((_, i) => JSON.stringify(artworkStore.statusOf(i) ?? null)).join("|"),
+    () => "",
+  );
+  const status = statusKey ? statusKey.split("|").map((x) => JSON.parse(x) as ReturnType<typeof artworkStore.statusOf> | null) : [];
+  const live = authMode === "supabase";
 
   const upload = async (i: number, file: File) => {
     if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) {
@@ -26,7 +35,7 @@ export default function ArtworkManager() {
         ...m,
         [i]:
           r.format === "webp"
-            ? `WebP 로 변환했어요 · ${r.width}×${r.height}px · ${kb}KB`
+            ? `WebP 로 변환${live ? "해 올렸어요" : "했어요"} · ${r.width}×${r.height}px · ${kb}KB`
             : `이 브라우저는 WebP 변환을 지원하지 않아 JPG 로 저장했어요 · ${r.width}×${r.height}px · ${kb}KB`,
       }));
     } catch (e) {
@@ -45,7 +54,9 @@ export default function ArtworkManager() {
         전시실 9점의 정보와 사진을 바꿉니다. 사진은 PNG·JPG 를 올리면 WebP(긴 변 최대 {MAX_IMAGE_PX}px)로 바꿔 저장하고,
         3D 캔버스는 사진 비율에 맞춰 다시 만들어집니다. 실제 크기는 <strong>렌더링 › 전시실 › Artworks</strong>에서 3D 미리보기를 보며 스케일(긴 변 cm)로 조정해요.
         <br />
-        변경은 바로 저장되며, 1단계에서는 이 브라우저(IndexedDB)에만 저장됩니다.
+        {live
+          ? "입력이 멈추면 자동으로 저장되고 전시실에 반영됩니다 (사진은 Supabase Storage)."
+          : "변경은 바로 저장되며, 목업 모드에서는 이 브라우저(IndexedDB)에만 저장됩니다."}
       </p>
       <div className={styles.artGrid}>
         {arts.map((a, i) => {
@@ -83,7 +94,15 @@ export default function ArtworkManager() {
                   </button>
                 </div>
                 {msg[i] && <p className={styles.artMsg}>{msg[i]}</p>}
-                <p className={styles.artSrc}>{custom ? "업로드한 사진" : "기본(임시) 사진"}</p>
+                <p className={styles.artSrc}>
+                  {custom ? "업로드한 사진" : "기본(임시) 사진"}
+                  {live && status[i] && (
+                    <span className={status[i]!.state === "error" ? styles.errText : undefined}>
+                      {" · "}
+                      {status[i]!.state === "saving" ? "저장 중…" : status[i]!.state === "saved" ? "저장됨" : (status[i] as { message: string }).message}
+                    </span>
+                  )}
+                </p>
                 <label className="field">
                   <span>제목</span>
                   <input className="input" value={a.title} onChange={(e) => artworkStore.update(i, { title: e.target.value })} />

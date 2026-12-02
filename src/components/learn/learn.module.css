@@ -118,3 +118,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.mux {
+  width: 100%;
+  height: 100%;
+  --media-object-fit: contain;
+}

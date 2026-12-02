@@ -3,9 +3,11 @@
 //  - 저장(슬롯 저장·이름 변경·배포 기본 지정·비우기)은 개발 서버의 /api/dev-presets 로만 가능. 배포 사이트는 읽기 전용.
 //  - 슬롯에는 코드 기본값과 다른 항목만 저장한다 → 나중에 설정 항목이 늘어도 새 항목은 코드 기본값으로 채워진다.
 //  - 개인·디버그 항목(FPS 표시 · 디버그 패널)은 저장하지 않는다.
-// 3단계(서버 저장소)에서는 writePresets 만 서버 호출로 바꾸면 된다.
+// 3단계: Supabase 가 연결돼 있으면 site_settings('presets.hero' · 'presets.gallery')에 저장하고, 배포 사이트에서도 강사가 저장할 수 있다.
+//        DB 에 아직 없으면 위 JSON 파일이 처음 값이 된다. 서버가 페이지에 DB 값을 넘겨주면 hydratePresets 로 바꿔 끼운다.
 // settings.ts 가 이 모듈을 import 하므로 여기서는 settings.ts 의 '타입'만 쓴다(순환 방지).
 
+import { supabaseConfigured } from "@/lib/env/public";
 import type { SceneSettings } from "./settings";
 import heroJson from "./presets/hero.json";
 import galleryJson from "./presets/gallery.json";
@@ -34,8 +36,10 @@ const PERSONAL: [keyof SceneSettings, string][] = [
   ["tour", "debugPanel"],
 ];
 
-/** 개발 서버에서만 저장 가능 */
-export const PRESETS_WRITABLE = process.env.NODE_ENV === "development";
+/** 저장 가능: Supabase 연결(강사) 또는 개발 서버(JSON 파일) */
+export const PRESETS_WRITABLE = supabaseConfigured || process.env.NODE_ENV === "development";
+/** 저장 위치 안내용 */
+export const PRESETS_IN_DB = supabaseConfigured;
 
 function normalize(raw: unknown): PresetFile {
   const f = (raw ?? {}) as Partial<PresetFile>;
@@ -129,6 +133,14 @@ const rt = (g.__atelierPresets ??= { files: { hero: normalize(heroJson), gallery
 rt.files = { hero: normalize(heroJson), gallery: normalize(galleryJson) };
 const listeners = rt.listeners;
 
+/** 서버가 넘겨준 DB 값으로 바꿔 끼운다 (없는 장면은 JSON 파일 그대로) */
+export function hydratePresets(remote: Partial<Record<PresetScene, unknown | null>>) {
+  for (const scene of ["hero", "gallery"] as PresetScene[]) {
+    const v = remote[scene];
+    if (v) rt.files = { ...rt.files, [scene]: normalize(v) };
+  }
+}
+
 export function presetFile(scene: PresetScene): PresetFile {
   return rt.files[scene];
 }
@@ -145,10 +157,18 @@ export function publishedScene(scene: PresetScene, def: SceneSettings): SceneSet
   return slot ? applyPreset(slot, def) : def;
 }
 
-/** 프리셋 파일 저장 (개발 서버 전용) */
+/** 프리셋 저장 — Supabase(강사) 또는 개발 서버 JSON 파일 */
 export async function writePresets(scene: PresetScene, next: PresetFile, version: number): Promise<void> {
   if (!PRESETS_WRITABLE) throw new Error("프리셋 저장은 개발 서버에서만 할 수 있어요");
   const body: PresetFile = { ...next, version };
+  if (PRESETS_IN_DB) {
+    const { savePresetFile } = await import("@/app/admin/actions");
+    const r = await savePresetFile(scene, body);
+    if (!r.ok) throw new Error(r.error);
+    rt.files = { ...rt.files, [scene]: normalize(body) };
+    listeners.forEach((l) => l());
+    return;
+  }
   const res = await fetch(`/api/dev-presets?scene=${scene}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

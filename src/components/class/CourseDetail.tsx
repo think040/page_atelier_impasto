@@ -1,11 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { cart, useDb, won } from "@/data/db";
-import { useSession } from "@/data/session";
-import type { Lesson, Schedule } from "@/data/types";
+import { cart } from "@/data/db";
+import { useEnrolled } from "@/data/enrollment";
+import type { Course, Kit, Lesson, Schedule } from "@/data/types";
+import { won } from "@/lib/format";
 import { lessonCount } from "./ClassCard";
 import styles from "./class.module.css";
 
@@ -16,31 +18,16 @@ export function formatSchedule(s: Schedule) {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DAY[d.getDay()]}) ${s.start}–${s.end}`;
 }
 
-export default function CourseDetail({ slug }: { slug: string }) {
-  const course = useDb((s) => s.courses.find((c) => c.slug === slug));
-  const kits = useDb((s) => s.kits);
-  const enrolled = useDb((s) => s.enrollments);
-  const { user } = useSession();
+/** 클래스 상세. 내용은 서버가 넘겨준다(검색에 노출) — 회차 선택·장바구니·수강 여부만 브라우저에서 */
+export default function CourseDetail({ course, kits }: { course: Course; kits: Kit[] }) {
   const router = useRouter();
   const [pick, setPick] = useState<string>("");
   const [withKits, setWithKits] = useState<string[]>([]);
-
-  if (!course) {
-    return (
-      <div className="container" style={{ padding: "80px 0" }}>
-        <p>클래스를 찾을 수 없어요.</p>
-        <Link href="/class" className="btn btn-ghost btn-sm" style={{ marginTop: 16 }}>
-          클래스 목록
-        </Link>
-      </div>
-    );
-  }
-
-  const isEnrolled = !!user && enrolled.some((e) => e.userId === user.id && e.courseId === course.id);
+  const isEnrolled = useEnrolled(course.id);
   const offline = course.type === "offline";
   // 오프라인 원데이(섹션 1개, 회차별 선택) vs 정규(전 회차 수강)
   const pickOne = offline && course.sections.length === 1 && course.sections[0].lessons.length > 1;
-  const relatedKits = kits.filter((k) => course.kitIds.includes(k.id));
+  const relatedKits = course.kitIds.map((id) => kits.find((k) => k.id === id)).filter((k): k is Kit => !!k);
   const firstLesson = course.sections[0]?.lessons[0];
   const totalMin = course.sections.flatMap((s) => s.lessons).reduce((n, l) => n + l.durationMin, 0);
 
@@ -55,8 +42,7 @@ export default function CourseDetail({ slug }: { slug: string }) {
     <div className={`container ${styles.detail}`}>
       <div className={styles.detailMain}>
         <div className={styles.cover}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={course.thumbnail} alt="" />
+          <Image src={course.thumbnail} alt={`${course.title} 대표 작품 사진`} fill sizes="(max-width: 960px) 100vw, 760px" priority />
         </div>
         <div className={styles.detailTitle}>
           <div style={{ display: "flex", gap: 6 }}>
@@ -89,9 +75,9 @@ export default function CourseDetail({ slug }: { slug: string }) {
           <section>
             <h2 className={styles.blockTitle}>상세 안내</h2>
             <div className={styles.detailImages}>
-              {course.detailImages.map((src) => (
+              {course.detailImages.map((src, i) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img key={src} src={src} alt="클래스 상세 안내 이미지" loading="lazy" />
+                <img key={src} src={src} alt={`${course.title} 상세 안내 ${i + 1}`} loading="lazy" decoding="async" />
               ))}
             </div>
           </section>
@@ -158,8 +144,7 @@ export default function CourseDetail({ slug }: { slug: string }) {
                   onChange={(e) => setWithKits((v) => (e.target.checked ? [...v, k.id] : v.filter((x) => x !== k.id)))}
                 />
                 <span className={styles.kitLine}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={k.thumbnail} alt="" />
+                  <Image src={k.thumbnail} alt="" width={44} height={44} sizes="44px" />
                   <span>
                     {k.name}
                     <br />
@@ -189,7 +174,7 @@ export default function CourseDetail({ slug }: { slug: string }) {
         <p className={styles.notice}>
           {offline
             ? "수업 3일 전까지 전액 환불, 이후에는 다른 회차로 한 번 옮길 수 있어요."
-            : "미리보기 영상은 결제 없이 볼 수 있어요. 결제는 토스페이먼츠로 진행됩니다 (3단계 연결)."}
+            : "미리보기 영상은 결제 없이 볼 수 있어요. 결제는 토스페이먼츠로 진행됩니다."}
         </p>
       </aside>
     </div>
@@ -209,6 +194,7 @@ function LessonRow({ lesson, offline, href }: { lesson: Lesson; offline: boolean
       </span>
       <span className={styles.lessonMeta}>
         {!offline && lesson.preview && <span className="tag tag-slate">미리보기</span>}
+        {!offline && lesson.videoStatus !== undefined && lesson.videoStatus !== "ready" && <span className="tag">준비 중</span>}
         {lesson.durationMin}분
       </span>
     </>

@@ -40,3 +40,11 @@
   font-size: 12.5px;
   color: var(--muted);
 }
+
+.error {
+  font-size: 13px;
+  color: #b3261e;
+  background: #fdecea;
+  border-radius: 8px;
+  padding: 8px 12px;
+}

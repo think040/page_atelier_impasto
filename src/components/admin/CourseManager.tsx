@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { courses, uid, useDb, won } from "@/data/db";
-import type { Course, Lesson, Section } from "@/data/types";
+import { adminApi, useAdminCourses, useAdminKits, type Result } from "@/data/adminRepo";
+import { uid } from "@/data/db";
+import type { Course, Kit, Lesson, Section } from "@/data/types";
+import { won } from "@/lib/format";
 import { ImageInput, ImageList } from "./ImageInput";
+import LessonVideo from "./LessonVideo";
 import styles from "./admin.module.css";
 
 function blankCourse(type: Course["type"]): Course {
@@ -28,10 +31,36 @@ function blankCourse(type: Course["type"]): Course {
 }
 
 export default function CourseManager() {
-  const list = useDb((s) => s.courses);
+  const { list, loading, error, reload } = useAdminCourses();
+  const kits = useAdminKits().list;
   const [editing, setEditing] = useState<Course | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
 
-  if (editing) return <CourseEditor initial={editing} onClose={() => setEditing(null)} />;
+  const run = async (fn: () => Promise<Result>, ok: string) => {
+    setBusy(true);
+    setMsg("");
+    const r = await fn();
+    setBusy(false);
+    setMsg(r.ok ? ok : r.error);
+    if (r.ok) await reload();
+    return r.ok;
+  };
+
+  if (editing)
+    return (
+      <CourseEditor
+        initial={editing}
+        kits={kits}
+        isNew={!list.some((c) => c.id === editing.id)}
+        onClose={() => setEditing(null)}
+        onSave={async (c) => {
+          if (await run(() => adminApi.saveCourse(c), `「${c.title}」 저장했어요`)) setEditing(null);
+        }}
+        busy={busy}
+        msg={msg}
+      />
+    );
 
   return (
     <div className={styles.manager}>
@@ -45,6 +74,11 @@ export default function CourseManager() {
             + 온라인
           </button>
         </div>
+      </div>
+      <div className={styles.statusBar} role="status">
+        {loading && <span>불러오는 중…</span>}
+        {error && <span className={styles.errText}>{error}</span>}
+        {msg && <span>{msg}</span>}
       </div>
       <table className={styles.table}>
         <thead>
@@ -76,7 +110,7 @@ export default function CourseManager() {
                 {c.sections.length} / {c.sections.reduce((n, s) => n + s.lessons.length, 0)}
               </td>
               <td>
-                <input type="checkbox" checked={c.published} onChange={(e) => courses.upsert({ ...c, published: e.target.checked })} />
+                <input type="checkbox" checked={c.published} disabled={busy} onChange={(e) => run(() => adminApi.setCoursePublished(c, e.target.checked), e.target.checked ? "공개했어요" : "비공개로 바꿨어요")} />
               </td>
               <td className={styles.actionsCell}>
                 <button className="btn btn-sm btn-ghost" onClick={() => setEditing(c)}>
@@ -84,8 +118,9 @@ export default function CourseManager() {
                 </button>
                 <button
                   className="btn btn-sm btn-ghost"
+                  disabled={busy}
                   onClick={() => {
-                    if (confirm(`'${c.title}' 클래스를 삭제할까요?`)) courses.remove(c.id);
+                    if (confirm(`'${c.title}' 클래스를 삭제할까요? 되돌릴 수 없어요.`)) run(() => adminApi.deleteCourse(c), "삭제했어요");
                   }}
                 >
                   삭제
@@ -99,9 +134,29 @@ export default function CourseManager() {
   );
 }
 
-function CourseEditor({ initial, onClose }: { initial: Course; onClose: () => void }) {
+function CourseEditor({
+  initial,
+  kits,
+  isNew,
+  onClose,
+  onSave,
+  busy,
+  msg,
+}: {
+  initial: Course;
+  kits: Kit[];
+  isNew: boolean;
+  onClose: () => void;
+  onSave: (c: Course) => void;
+  busy: boolean;
+  msg: string;
+}) {
   const [c, setC] = useState<Course>(initial);
-  const kits = useDb((s) => s.kits);
+  // 영상 상태는 업로드·확인이 끝난 뒤(나중에) 도착하므로 그 사이 편집을 덮어쓰지 않게 최신 상태 기준으로 바꾼다
+  const setVideoStatus = (lessonId: string, v: Lesson["videoStatus"]) =>
+    setC((cur) => ({ ...cur, sections: cur.sections.map((sec) => ({ ...sec, lessons: sec.lessons.map((x) => (x.id === lessonId ? { ...x, videoStatus: v } : x)) })) }));
+  // DB 에 이미 있는 레슨 (영상은 저장된 레슨에만 올릴 수 있다)
+  const [savedLessons] = useState(() => new Set(isNew ? [] : initial.sections.flatMap((s) => s.lessons.map((l) => l.id))));
   const set = (patch: Partial<Course>) => setC((v) => ({ ...v, ...patch }));
   const offline = c.type === "offline";
 
@@ -119,24 +174,26 @@ function CourseEditor({ initial, onClose }: { initial: Course; onClose: () => vo
       ? { id: uid("l"), title: "새 회차", durationMin: 150, preview: false, schedule: { date: new Date().toISOString().slice(0, 10), start: "14:00", end: "16:30", place: c.place ?? "" } }
       : { id: uid("l"), title: "새 영상", durationMin: 10, preview: false };
 
-  const save = () => {
-    courses.upsert(c);
-    onClose();
-  };
+  const save = () => onSave(c);
 
   return (
     <div className={styles.manager}>
       <div className={styles.managerHead}>
-        <h2>{initial.title === "새 클래스" ? "클래스 추가" : "클래스 편집"}</h2>
+        <h2>{isNew ? "클래스 추가" : "클래스 편집"}</h2>
         <div style={{ display: "flex", gap: 6 }}>
           <button className="btn btn-sm btn-ghost" onClick={onClose}>
             취소
           </button>
-          <button className="btn btn-sm" onClick={save}>
-            저장
+          <button className="btn btn-sm" onClick={save} disabled={busy}>
+            {busy ? "저장 중…" : "저장"}
           </button>
         </div>
       </div>
+      {msg && (
+        <p className={styles.errText} role="alert">
+          {msg}
+        </p>
+      )}
 
       <div className={styles.form}>
         <div className={styles.cols}>
@@ -190,8 +247,8 @@ function CourseEditor({ initial, onClose }: { initial: Course; onClose: () => vo
             </label>
           </div>
         )}
-        <ImageInput label="대표 이미지" value={c.thumbnail} onChange={(v) => set({ thumbnail: v })} />
-        <ImageList label="이미지형 상세페이지" value={c.detailImages} onChange={(v) => set({ detailImages: v })} />
+        <ImageInput label="대표 이미지" folder="courses" value={c.thumbnail} onChange={(v) => set({ thumbnail: v })} />
+        <ImageList label="이미지형 상세페이지" folder="courses" value={c.detailImages} onChange={(v) => set({ detailImages: v })} />
 
         <div className="field">
           <span>함께 판매할 DIY 키트</span>
@@ -239,7 +296,7 @@ function CourseEditor({ initial, onClose }: { initial: Course; onClose: () => vo
                       </>
                     ) : (
                       <>
-                        <input className="input" value={l.muxPlaybackId ?? ""} onChange={(e) => setLesson(si, li, { muxPlaybackId: e.target.value })} placeholder="Mux playback ID (3단계)" />
+                        <LessonVideo lesson={l} saved={savedLessons.has(l.id)} onStatus={(v) => setVideoStatus(l.id, v)} />
                         <label className={styles.inline}>
                           <input type="checkbox" checked={l.preview} onChange={(e) => setLesson(si, li, { preview: e.target.checked })} />
                           미리보기

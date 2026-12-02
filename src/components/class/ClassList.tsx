@@ -1,17 +1,18 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { useDb, won } from "@/data/db";
+import type { Course, Kit } from "@/data/types";
+import { won } from "@/lib/format";
 import ClassCard from "./ClassCard";
 import styles from "./class.module.css";
 
 type Filter = "all" | "offline" | "online";
 
-export default function ClassList() {
+/** 클래스 목록. 데이터는 서버가 넘겨준다 (첫 HTML 에 모든 클래스가 들어감) — 탭 필터만 브라우저에서 */
+export default function ClassList({ courses, kits }: { courses: Course[]; kits: Kit[] }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const courses = useDb((s) => s.courses.filter((c) => c.published));
-  const kits = useDb((s) => s.kits.filter((k) => k.published));
   const list = courses.filter((c) => filter === "all" || c.type === filter);
 
   return (
@@ -25,7 +26,7 @@ export default function ClassList() {
         </p>
       </header>
 
-      <div className={styles.tabs} role="tablist">
+      <div className={styles.tabs} role="tablist" aria-label="클래스 종류">
         {(
           [
             ["all", "전체"],
@@ -40,8 +41,8 @@ export default function ClassList() {
       </div>
 
       <div className={styles.grid}>
-        {list.map((c) => (
-          <ClassCard key={c.id} course={c} />
+        {list.map((c, i) => (
+          <ClassCard key={c.id} course={c} priority={i < 3} />
         ))}
       </div>
 
@@ -54,8 +55,7 @@ export default function ClassList() {
         <div className={styles.grid}>
           {kits.map((k) => (
             <Link key={k.id} href={`/kits/${k.slug}`} className={`card ${styles.kitCard}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={k.thumbnail} alt="" loading="lazy" />
+              <Image src={k.thumbnail} alt={`${k.name} 구성품 사진`} width={110} height={110} sizes="110px" />
               <div>
                 <h3>{k.name}</h3>
                 <p>{k.contents.slice(0, 3).join(" · ")}</p>

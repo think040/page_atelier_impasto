@@ -136,3 +136,66 @@
     position: static;
   }
 }
+
+/* ── 3-5 결제 ── */
+.checkout {
+  display: grid;
+  gap: 14px;
+}
+
+.widget {
+  min-height: 260px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.widgetLoading {
+  padding: 100px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.errorBox {
+  font-size: 13.5px;
+  color: #b3261e;
+  background: #fdecea;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.testBanner {
+  font-size: 13px;
+  color: #8a5a12;
+  background: #fbf0dc;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.orderTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.orderTable td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.orderTable td:last-child {
+  text-align: right;
+}
+
+.shipForm {
+  display: grid;
+  gap: 10px;
+}
+
+.shipRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}

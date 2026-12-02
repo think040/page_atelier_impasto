@@ -1,25 +1,24 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { cart, useDb, won } from "@/data/db";
+import { cart } from "@/data/db";
+import type { Course, Kit } from "@/data/types";
+import { won } from "@/lib/format";
 import styles from "./class.module.css";
 
-export default function KitDetail({ slug }: { slug: string }) {
-  const kit = useDb((s) => s.kits.find((k) => k.slug === slug));
-  const courses = useDb((s) => s.courses.filter((c) => kit && c.kitIds.includes(kit.id)));
+/** 키트 상세. 내용은 서버가 넘겨준다 — 수량·장바구니만 브라우저에서 */
+export default function KitDetail({ kit, courses }: { kit: Kit; courses: Course[] }) {
   const [qty, setQty] = useState(1);
   const router = useRouter();
-
-  if (!kit) return <div className="container" style={{ padding: "80px 0" }}>키트를 찾을 수 없어요.</div>;
 
   return (
     <div className={`container ${styles.detail}`}>
       <div className={styles.detailMain}>
         <div className={styles.cover} style={{ aspectRatio: "4 / 3" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={kit.thumbnail} alt="" />
+          <Image src={kit.thumbnail} alt={`${kit.name} 구성품 사진`} fill sizes="(max-width: 960px) 100vw, 760px" priority />
         </div>
         <div className={styles.detailTitle}>
           <span className="tag" style={{ justifySelf: "start" }}>
@@ -50,9 +49,9 @@ export default function KitDetail({ slug }: { slug: string }) {
           <section>
             <h2 className={styles.blockTitle}>상세 안내</h2>
             <div className={styles.detailImages}>
-              {kit.detailImages.map((src) => (
+              {kit.detailImages.map((src, i) => (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img key={src} src={src} alt="키트 상세 안내 이미지" loading="lazy" />
+                <img key={src} src={src} alt={`${kit.name} 상세 안내 ${i + 1}`} loading="lazy" decoding="async" />
               ))}
             </div>
           </section>

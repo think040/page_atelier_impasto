@@ -156,6 +156,13 @@ export default function SceneInspector() {
   const s = all[scene];
   const [sel, setSel] = useState<Selection>({ kind: "light", index: 0 });
   const [saved, setSaved] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    const r = await settingsStore.save();
+    setSaving(false);
+    setSaved(r.ok ? "저장했어요 · 사이트에 반영" : r.error);
+  };
   const preview: PreviewRef = useRef<Controller | null>(null);
   const arts = useArtworks();
   const dirty = useDirty();
@@ -214,11 +221,12 @@ export default function SceneInspector() {
           </button>
           <button
             className={`btn btn-sm ${anyDirty ? styles.saveDirty : ""}`}
-            onClick={() => (settingsStore.save(), setSaved("저장했어요"))}
+            onClick={save}
+            disabled={saving}
             title={anyDirty ? "저장하지 않은 변경이 있어요" : "저장된 상태"}
           >
             {anyDirty && <span className={styles.saveDot}>●</span>}
-            저장
+            {saving ? "저장 중…" : "저장"}
           </button>
         </div>
       </div>

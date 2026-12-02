@@ -2,15 +2,24 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useDb, won } from "@/data/db";
+import { useClassroom } from "@/data/classroom";
+import { won } from "@/lib/format";
 import { signOut, useSession } from "@/data/session";
 import { formatSchedule } from "@/components/class/CourseDetail";
 import styles from "@/components/payment/payment.module.css";
 
 export default function MyPage() {
-  const { user } = useSession();
+  const { user, ready } = useSession();
   const router = useRouter();
-  const db = useDb((s) => s);
+  const room = useClassroom();
+
+  if (!ready) {
+    return (
+      <div className={`container ${styles.result}`}>
+        <p>불러오는 중…</p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -24,9 +33,8 @@ export default function MyPage() {
     );
   }
 
-  const mine = db.enrollments.filter((e) => e.userId === user.id).map((e) => db.courses.find((c) => c.id === e.courseId)).filter(Boolean);
-  const orders = db.orders.filter((o) => o.userId === user.id);
-  const done = (lessonId: string) => db.progress.some((p) => p.userId === user.id && p.lessonId === lessonId && p.done);
+  const orders = room.orders;
+  const done = (lessonId: string) => room.done.has(lessonId);
 
   return (
     <div className={`container ${styles.wrap}`}>
@@ -34,19 +42,19 @@ export default function MyPage() {
         <h1 className={styles.title} style={{ margin: 0 }}>
           {user.name} 님의 강의실
         </h1>
-        <button className="btn btn-ghost btn-sm" onClick={() => (signOut(), router.push("/"))}>
+        <button className="btn btn-ghost btn-sm" onClick={async () => (await signOut(), router.push("/"))}>
           로그아웃
         </button>
       </div>
 
       <h2 style={{ fontSize: 18, margin: "20px 0 12px" }}>수강 중인 클래스</h2>
-      {mine.length === 0 && <p style={{ color: "var(--ink-2)" }}>아직 신청한 클래스가 없어요.</p>}
+      {!room.ready && <p style={{ color: "var(--ink-2)" }}>불러오는 중…</p>}
+      {room.error && <p style={{ color: "#b3261e" }}>{room.error}</p>}
+      {room.ready && room.items.length === 0 && <p style={{ color: "var(--ink-2)" }}>아직 신청한 클래스가 없어요.</p>}
       <ul className={styles.lines}>
-        {mine.map((c) => {
+        {room.items.map(({ course: c, lessonId: sched }) => {
           const lessons = c!.sections.flatMap((s) => s.lessons);
           const n = lessons.filter((l) => done(l.id)).length;
-          const order = orders.find((o) => o.items.some((i) => i.id === c!.id));
-          const sched = order?.items.find((i) => i.id === c!.id)?.scheduleId;
           const lesson = lessons.find((l) => l.id === sched);
           return (
             <li key={c!.id} className={styles.line}>
@@ -79,14 +87,16 @@ export default function MyPage() {
       </ul>
 
       <h2 style={{ fontSize: 18, margin: "40px 0 12px" }}>주문 내역</h2>
-      {orders.length === 0 && <p style={{ color: "var(--ink-2)" }}>주문 내역이 없어요.</p>}
+      {room.ready && orders.length === 0 && <p style={{ color: "var(--ink-2)" }}>주문 내역이 없어요.</p>}
       <ul className={styles.lines}>
         {orders.map((o) => (
           <li key={o.id} className={styles.line} style={{ gridTemplateColumns: "1fr auto" }}>
             <div className={styles.lineBody}>
-              <strong>{o.id}</strong>
+              <strong>
+                <Link href={`/payments/orders/${o.id}`}>{o.id}</Link>
+              </strong>
               <small>
-                {new Date(o.createdAt).toLocaleString("ko-KR")} · {o.items.length}건
+                {new Date(o.createdAt).toLocaleString("ko-KR")} · {o.items.length}건 · {{ paid: "결제 완료", canceled: "취소·환불", failed: "실패", ready: "결제 대기" }[o.status]}
               </small>
             </div>
             <strong>{won(o.amount)}</strong>
