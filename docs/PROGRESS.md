@@ -21,10 +21,21 @@
   - 17 렌더링 **프리셋 5개 + 배포 기본(★)**(`src/scene/presets/*.json`, 개발 서버에서만 저장) · 「초기값(코드)」 · **FPS 표시 강사 전용**
   - 18 프리셋 불러오기 → 미리보기 카메라가 프리셋 기본 시점으로 이동 · 전시실 작품 사진 크게 보기(`PhotoZoom`)
   - 19 Hierarchy **Cameras › Main Camera** · Inspector **Transform(항상 연동, 저장 안 함) / 기본 시점 / Camera / Controls** · 「미리보기와 연동」 삭제
+- **현재 환경 (2026-12-03)** — 자세한 설정·검증은 `docs/STAGE3-SETUP.md`
+  - 배포: https://page-atelier-impasto.vercel.app (Vercel, GitHub `main` push → 자동 배포, 함수 지역 icn1, **검색 노출 꺼짐**)
+  - 외부 서비스(모두 사용자 계정): Supabase(서울, 새 프로젝트) · 카카오 디벨로퍼스 앱 · Mux · 토스페이먼츠(**테스트 키**)
+  - `.env.local`·Vercel 환경 변수: Supabase 3 · `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_ALLOW_INDEXING` · Mux 5(웹훅 시크릿은 Vercel 만) · 토스 2. 값은 문서·대화에 남기지 않음
+  - Supabase SQL: `supabase/migrations/` 5개 + `seed.sql` 모두 사용자가 SQL Editor 에서 실행함. **새 마이그레이션을 만들면 사용자에게 실행을 요청**해야 함(에이전트는 DB 스키마를 바꿀 수 없음)
+  - 강사 계정: 사용자 카카오 계정 1개(`profiles.role = 'instructor'`, SQL 로 지정)
+  - Supabase 키가 없으면 앱은 1단계 목업 모드로 동작(체험 계정·localStorage) — 키 없는 환경의 빌드 확인용
 - **다음에 할 일 후보**
-  - `main` 에 들어간 커밋에는 **사용자가 개발 서버에서 저장한 프리셋**(아틀리에 1~3번, 전시실 1~2번, ★ 없음)이 포함됨 → 배포하면 관리자 프리셋으로 보임
-  - 미확인 항목 직접 확인(7장): 사진 보기 핀치·⛶ 전체 화면·모바일 폭, 전시실 비로그인 FPS 숨김, 화면 캡처(이번엔 스크린샷 불가)
-  - 3단계(인증·Supabase·Mux·토스) 시작 시 프리셋 저장(`writePresets`)도 서버 저장으로 교체 검토
+  - 배포 사이트 **테스트 결제·환불** 확인(운영 주소라 사용자가 직접). localhost 에서 결제한 75,000원 주문도 같은 DB 에 있음
+  - Mux 웹훅 확인용 테스트 영상이 레슨에 남아 있으면 관리자에서 「빼기」
+  - 검색 노출 켜기(원하면): Vercel `NEXT_PUBLIC_ALLOW_INDEXING=true` → Redeploy
+  - 구글 로그인(나중에): Supabase Google provider + `src/app/auth/actions.ts` PROVIDERS 에 "google" + 로그인 버튼 활성화
+  - 작업 브랜치 `feature/stage3-supabase`(원격·로컬) 삭제는 사용자 요청 시
+  - Storage 에 교체 전 사진 파일이 쌓임(자동 삭제 안 함) — 필요하면 정리 기능
+  - 2단계 미확인 항목(7장): 사진 보기 핀치·⛶ 전체 화면·모바일 폭 등
 
 ---
 
@@ -70,7 +81,7 @@
 | 전시실 패널 | 모아보기/처음 위치 패널은 **오른쪽 가장자리 중간**(모바일: 오른쪽 아래). 배경 불투명도는 관리자 관람(기본 70%, 글자·버튼은 그대로). 패널마다 「–」로 숨기면 오른쪽 가장자리 탭으로 접힘(localStorage `atelier.gallery.panels`) |
 | FPS 표시 위치 | `FpsBadge placement` 로 `fps.module.css` 한 곳에서만 지정 (다른 CSS 모듈과 섞으면 불러오는 순서에 따라 화면 밖으로 나갔음) |
 | 디버그 패널 | 관리자 「디버그 패널 표시」 + **강사 로그인일 때만** 전시실 오른쪽 위: 그리드 보기(기록 안 남김) · 남은 기억 시간 · 기록 지우기 |
-| 렌더링 프리셋 | 장면마다 **슬롯 5개 + 「배포 기본」(★)**. 파일 `src/scene/presets/{hero,gallery}.json` 이 **빌드에 포함** → 커밋·배포하면 적용. 저장·이름 변경·★·비우기는 **개발 서버 전용**(`/api/dev-presets`, 배포에서는 404 · 관리자 화면은 불러오기만). 슬롯에는 **코드 초기값과 다른 항목만** 저장(새 설정 항목은 코드 값으로 채워짐), **FPS 표시·디버그 패널은 제외**. 값 순서: 이 브라우저 저장값 → ★ 프리셋 → 코드 초기값. 3단계에서 `writePresets` 만 서버 저장으로 교체 |
+| 렌더링 프리셋 | 장면마다 **슬롯 5개 + 「배포 기본」(★)**. 파일 `src/scene/presets/{hero,gallery}.json` 이 **빌드에 포함** → 커밋·배포하면 적용. 저장·이름 변경·★·비우기는 **개발 서버 전용**(`/api/dev-presets`, 배포에서는 404 · 관리자 화면은 불러오기만). 슬롯에는 **코드 초기값과 다른 항목만** 저장(새 설정 항목은 코드 값으로 채워짐), **FPS 표시·디버그 패널은 제외**. 값 순서: 이 브라우저 저장값 → ★ 프리셋 → 코드 초기값. **3-3 부터**: 저장 위치가 DB(`site_settings` `presets.*`)로 바뀌어 배포 사이트에서도 강사가 저장·★ 지정 가능, JSON 파일은 DB 에 없을 때의 처음 값, 렌더링 「저장」은 모든 방문자에게 적용 |
 | 작품 사진 크게 보기 | 작품 카드 사진 오른쪽 아래 「⤢」(또는 사진 더블클릭) → 화면 가득 사진 보기(`PhotoZoom`): 맞춤에서 시작, 휠(커서 기준)·핀치·드래그·더블클릭(2배 ↔ 맞춤), 버튼 − + 맞춤 ⛶(지원 브라우저만) ✕, 키 Esc(카드로 돌아감)·+/−·0. 상한 = 원본 픽셀 2배, 맞춤보다 작게는 안 됨, 사진이 화면 밖으로 밀려나지 않게 제한 |
 | FPS 표시 권한 | 설정이 켜져 있어도 **강사(관리자) 로그인일 때만** 아틀리에·전시실에 표시 |
 | 물감 광택 | 이전 Gloss → **캔버스 Roughness** (v7 자동 변환, 같은 식이라 PBR 꺼짐 화면 동일) |
@@ -78,6 +89,8 @@
 ---
 
 ## 3. 구현된 기능
+
+> **3단계 이후 바뀐 점** (아래 1·2단계 설명보다 우선): 데이터는 **Supabase**(클래스·키트·수강생 작품·댓글·좋아요·주문·수강·진도·렌더링 설정·프리셋·전시 작품), 사진은 **Supabase Storage**, 로그인은 **카카오(Supabase Auth)**, 강의 영상은 **Mux 서명 재생**, 결제는 **토스페이먼츠 결제위젯(테스트 키)**. 공개 페이지는 서버에서 그리고 캐시. 장바구니만 브라우저 localStorage. 세부는 8장·`docs/STAGE3-SETUP.md`
 
 ### 아틀리에 (소개) `/`
 - 히어로 3D 감상실: Rasterize, **Directional 조명만**, 바닥 평면 반사, 하이트맵 임파스토(변위 + 자기그림자 + Horizon AO)
@@ -98,16 +111,16 @@
 - **작품 절두체 컬링**(설정에서 끄기 가능), FPS 표시(관리자에서 켬, 상단 가운데, **강사 로그인일 때만** — 아틀리에도 같음)
 
 ### 클래스 `/class`
-- 목록(전체/오프라인/온라인) + DIY 키트, 상세(섹션/레슨, 회차 선택, 이미지형 상세페이지), 강의실(플레이어 자리), 키트 상세, 장바구니, 결제 완료(목업), 내 강의실
+- 목록(전체/오프라인/온라인) + DIY 키트, 상세(섹션/레슨, 회차 선택, 이미지형 상세페이지, 영상 없는 레슨 「준비 중」), 강의실(Mux 플레이어·수강 완료), 키트 상세, 장바구니(배송지·우편번호), 결제(토스 위젯) → 결과 화면, 내 강의실(수강·진도·주문)
 
 ### 수강생 갤러리 `/community`
 - 인스타그램형 3열 그리드, 게시물 모달, 좋아요, **로그인한 사용자만 댓글**
 
 ### 로그인 `/login`
-- 카카오 버튼(목업), 구글 "준비 중", 강사 체험 계정 버튼
+- 카카오 로그인(Supabase Auth, 닉네임·프로필 사진만 받음), 구글 "준비 중". 체험 계정 버튼은 목업 모드(키 없음)에서만
 
 ### 관리자 `/admin` (강사만)
-- **전시 작품**: 9점의 제목·연도·재료·작가의 한마디, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 크기·비율 표시 — `src/scene/artworkStore.ts` (정보 localStorage `atelier.artworks`, 사진 IndexedDB `atelier/images`)
+- **전시 작품**: 9점의 제목·연도·재료·작가의 한마디, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 크기·비율 표시 — `src/scene/artworkStore.ts` (Supabase: `exhibition_artworks` + Storage `site-images/artworks`, 입력 멈추고 0.7초 뒤 자동 저장 · 목업 모드: localStorage + IndexedDB)
 - **렌더링** (구 "조명 · 렌더"): Unity 풍 Hierarchy / 실시간 미리보기 / Inspector. 탭 [아틀리에] [전시실] (변경 있으면 탭에 노란 점)
   - **Hierarchy**: 기본 순서 **Cameras(› Main Camera, 접기 가능) → Settings → Lights → Materials → Artworks**. 그룹 접기(localStorage `atelier.admin.hierarchy`), 그룹·항목 순서 바꾸기(끌어서 놓기 · ▲▼ · Alt+↑/↓), 「순서 초기화」 (localStorage `atelier.admin.order.*`)
   - **Inspector 패널 순서**도 같은 방식으로 바꾸기 (조명 Transform·Light·Shadows / 그림자·반사·렌더 / Main Camera: Transform·기본 시점·Camera·Controls — 순서 키 `insp.mainCamera.*`)
@@ -162,8 +175,25 @@ src/math/                   wasm.ts(래퍼) · types.ts(dualquaternion, screw) �
 src/components/three/       HeroView, GalleryView, ArtistNoteViewer(+PhotoZoom 사진 크게 보기), FpsBadge, useSceneEngine
 src/components/hero/        HeroInspector (<참고1> 형식)
 src/components/admin/       SceneInspector(렌더링 — CameraInspector/useLivePose 포함), PresetBar(프리셋 바), Sortable + useOrder(순서 바꾸기), ArtworkManager(전시 작품), fields, 기타 매니저
-src/data/                   types.ts, seed.ts, db.ts(localStorage 목업), session.ts(목업 로그인)
-scripts/                    build-wasm, test-math, make-placeholder-art, make-sample-details
+src/data/                   types.ts, seed.ts, db.ts(목업 DB·장바구니), session.ts(카카오/목업 세션), mappers.ts(DB 행 ↔ 화면 타입),
+                            adminRepo.ts(관리자 목록·쓰기), enrollment.ts, progress.ts, classroom.ts(내 강의실), cartLines.ts
+src/lib/                    env/(public·server 환경 변수), supabase/(client·server·public·admin·proxy), auth/(server·safe-next),
+                            queries/public.ts(공개 데이터 use cache + 태그), seo.ts, og-image.ts, upload.ts(Storage),
+                            mux.ts, toss.ts, payments.ts(금액 계산·승인), pricing.ts(배송비), orders.ts, format.ts
+src/proxy.ts                세션 갱신 + /my·/admin·/payments 로그인 필요
+src/app/auth/               카카오 로그인 Server Action · /auth/callback
+src/app/admin/              actions.ts(관리자 저장) · video-actions.ts(Mux) · order-actions.ts(환불)
+src/app/class/playback-actions.ts  강의 재생 권한 확인 + 서명 토큰
+src/app/community/actions.ts       좋아요·댓글
+src/app/payments/           actions.ts(주문 생성·재확인) · success/fail route · checkout/[orderNo] · orders/[orderNo]
+src/app/api/webhooks/mux/   Mux 웹훅 (서명 검증)
+src/app/{robots,sitemap}.ts · not-found.tsx · class/[slug]/opengraph-image.tsx · kits/[slug]/opengraph-image.tsx
+src/components/site/SiteData.tsx   서버가 읽은 설정·프리셋·작품을 스토어에 주입
+src/components/payment/     CartView · TossCheckout · AddressFields(카카오 우편번호, t1.kakaocdn.net) · OrderResultActions
+src/components/learn/       LessonPlayer · VideoPlayer(Mux)      src/components/admin/LessonVideo.tsx(Mux 업로드)
+supabase/migrations/        core_schema · storage · admin_save_course · mux · payments   supabase/seed.sql
+vercel.json                 함수 지역 icn1
+scripts/                    build-wasm, test-math, make-placeholder-art, make-sample-details, make-seed-sql(→ supabase/seed.sql), make-og-default(→ public/og-default.jpg)
 docs/UtilityCS.hlsl         <참고_dq> 원본
 ```
 
@@ -188,6 +218,20 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
   - 프리셋 「현재 상태 저장」은 **이미 찬 슬롯이면 confirm 창** → 탭이 멈춤(45초 타임아웃). 테스트 전에 `window.confirm = () => false`, 그리고 **사용자가 저장한 프리셋 파일은 건드리지 않기**(테스트로 저장했다면 그 슬롯만 원래대로)
   - 설정 스토어는 `globalThis.__atelierSettingsStore` 로도 접근 가능 (프리셋 JSON 저장 시 HMR 로 모듈이 다시 실행돼도 같은 인스턴스). 스토어 코드를 고친 뒤에는 페이지 새로고침해야 새 코드 적용
   - rAF 가 거의 멈춘 환경이라 ScLERP·자동 이동은 아주 느리게 진행 → 목적지 값으로 확인하거나 `controller.update(dt)` 직접 호출
+
+### 3단계에서 알게 된 것 (Next.js 16 · Supabase · 검증)
+- **Next.js 16 `cacheComponents`·`partialPrefetching` 켜짐**: 공개 데이터는 `"use cache"` + `cacheTag` + `cacheLife`, 저장 후 Server Action 은 `updateTag`, Route Handler 는 `revalidateTag(tag, "max")`
+  - `params` 를 Suspense 밖에서 읽으면 개발 서버 Instant 경고 → 상세 페이지는 `<Suspense>` 안에서 읽음, 없는 slug 의 404 는 `generateMetadata` 에서 `notFound()`(로봇·브라우저 모두 404)
+  - 로그인 전용 페이지는 `export const instant = false`
+  - Supabase 서버 클라이언트는 `await connection()` 필수(로그인 확인이 `Date.now()` 사용 → 없으면 "unstable value Date.now()" 오류)
+  - 헤더·푸터(`usePathname`)는 layout 에서 Suspense
+  - globalThis 싱글턴(설정 스토어)은 개발 서버가 예전 클래스 인스턴스를 재사용 → prototype 교체 처리. `next.config.ts` 를 바꾸면 개발 서버 재시작
+- **Supabase**: 브라우저에 노출되는 건 anon 키뿐, 권한은 RLS. 결제 완료·환불 함수와 Mux 식별자 열은 service role 전용. 새 테이블에는 GRANT 를 명시
+- **검증 방법**
+  - SQL·RLS: PGlite(`@electric-sql/pglite`, 메모리 Postgres)에 auth·storage 스텁(anon·authenticated·service_role(bypassrls), `auth.uid()` = `request.jwt.sub`)을 만들고 마이그레이션 + 시드 적용 → 역할별 시나리오 (스크립트는 scratchpad 에 두었음, 필요하면 다시 작성)
+  - 앱: `npm run build` 후 `npx next start -p 3210` 로 프로덕션 빌드를 띄워 curl(메타·상태 코드·봇 UA) + 브라우저(사용자 로그인 세션)로 확인. 테스트로 바꾼 데이터는 되돌림
+  - 배포 사이트(운영 주소)에서는 **결제·환불을 에이전트가 하지 않음** — 사용자가 직접
+  - Supabase 키 없이 빌드 확인: `NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_ANON_KEY= npm run build`
 
 ---
 
@@ -217,26 +261,28 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 
 ## 7. 알려진 사항 / 남은 일
 
-- 데이터는 모두 **브라우저 localStorage 목업** (결제·로그인·영상 없음)
+- 데이터: 3단계부터 **Supabase**. Supabase 키가 없을 때만 예전 localStorage 목업으로 동작
 - 이미지 대부분 **임시 이미지** (상세페이지는 "SAMPLE" 표시 생성 이미지)
 - 설정 버전: v5(조명 위치·반사·SSAO 반경 갱신) → v6(camera.position/yaw/pitch/distance, render.showFps 추가) → v7(render.pbr, materials, render.gloss 제거) → v8(tour: rememberValue·rememberUnit·debugPanel) → v9(tour.panelOpacity). `render.culling` 은 버전 올리지 않고 "없으면 켬"으로 처리
-- 업로드한 작품 사진은 이 브라우저 IndexedDB 에만 있음 → 3단계에서 Supabase Storage
+- 업로드 사진은 Supabase Storage(`site-images`). 교체 전 파일은 지우지 않음
 - Safari 는 WebP 인코딩 제한 → JPG 로 저장될 수 있음 (안내 표시)
 - **성능 측정 결과**(이 PC, 전시실, 120프레임 평균): GPU 패스 합 약 3.4~4.0ms — 메인 1.7~2.3 · 반사 약 1.1 · SSAO 0.33~0.43 · 반사 블러 0.31 · 그림자 12장 0.44(평소엔 변경 시에만). 컬링 켬/끔 차이는 측정 오차 이내, 컬링 compute 0.002~0.005ms. 속도 개선이 목표라면 메인·반사 패스가 대상
 - 확인 못 한 것: 작품 5번 앞에서 반사 패스가 0ms 로 측정된 이유, 실제 마우스 드래그로 카메라 연동(키보드로만 확인), 터치 기기에서 순서 끌기, beforeunload 확인창 실제 표시, 실제 기기 fps·모바일 화면
 - PBR 바닥 반사는 물리적으로 정면에서 약하고 비스듬할수록 강함 → 이전처럼 진하게 보려면 Planar Reflection Strength 를 올림(1 = 물리값 2배)
 - 이번 측정은 이전(메인 1.7~2.3ms)보다 전체가 느리게 나옴(전시실 1920×855, 히어로 1273×831 — 창 크기·GPU 상태 차이로 보임). 비교는 같은 조건의 켬/끔 차이로만 판단
 - 프리셋 JSON 저장 시 개발 서버 HMR 이 `settings.ts`·`presets.ts` 를 다시 실행함 → 스토어·프리셋 상태를 `globalThis` 싱글턴으로 둬서 저장 안 된 변경이 사라지지 않게 함. 설정 스토어 코드를 고친 뒤에는 페이지 새로고침해야 새 코드가 적용됨
-- `src/scene/presets/*.json` 에는 사용자가 개발 서버에서 저장한 프리셋(아틀리에 1~3번, 전시실 1~2번, ★ 없음)이 커밋돼 있음 — 배포에 그대로 포함
+- 렌더링 설정·프리셋은 3-3 부터 DB(`site_settings`: `scene` · `presets.hero` · `presets.gallery`). `src/scene/presets/*.json`(사용자가 개발 서버에서 저장한 아틀리에 1~3번·전시실 1~2번)은 **DB 에 아직 없을 때의 처음 값**. 값 순서: 관리자가 저장한 값 → ★ 프리셋 → 코드 초기값
 - 저장 안 된 변경 비교는 키 순서와 무관(`stable`). 이전에 없던 키(예: `render.culling`)는 프리셋을 불러오면 값이 채워져 「저장 안 됨」으로 보일 수 있음(실제 동작 같음)
 - 모아보기 기억은 페이지를 열 때만 확인 → 열어 둔 채 기간이 지나도 새로고침 전까지는 공개 상태 유지
 - 확인 못 한 것(15): 로그아웃(방문자) 상태에서 디버그 패널 숨김(코드 조건 `role === "instructor"` 로만 확인). 모바일 폭 배치는 16에서 390px iframe 으로 확인
 - 보류된 선택지: 관리자 Artworks 순서 = **실제 전시 순서** 변경(B안), 히어로 방문자 버튼 「조명 · 렌더 설정」 명칭 변경
-- GitHub: `think040/page_atelier_impasto` — 19번까지 **`main`** 에 병합됨 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
+- GitHub: `think040/page_atelier_impasto` — 3단계까지 **`main`** 에 병합됨 (`feature/stage3-supabase` 는 남아 있음). 이전: 19번까지 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
 
 ---
 
-## 8. 다음 단계 (3단계) 준비물
+## 8. 3단계 기록 (인증 · Supabase · SEO · 관리자 저장 · Mux · 토스 · Vercel) — ✅ 완료
+
+처음 계획 때의 준비물 표 (모두 연결됨, 구글 로그인만 나중):
 
 | 서비스 | 필요한 것 | 연결할 곳 |
 |---|---|---|
