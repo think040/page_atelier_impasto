@@ -1,6 +1,6 @@
 # 로그아웃 아틀리에 — 진행 상황 (이어서 작업하기용)
 
-> 마지막 정리: 2026-11-30
+> 마지막 정리: 2026-12-03
 > 원본 요청서: `D:\WebProgramming\AI_hompage_data\Prompt\page_atelier_impasto.txt`
 > 참고 프로젝트: <참고1> `../page_wgpu_hmap` · <참고2> `../page_lecture_site` · <참고4> GitHub `think040/page_atelier_impasto` (카피 문서만) · <참고_dq> `docs/UtilityCS.hlsl` (사용자가 만든 쿼터니언·듀얼 쿼터니언 HLSL)
 
@@ -8,7 +8,9 @@
 
 ## 0. 다음에 시작할 때 먼저 볼 것
 
-- **Git 상태**: 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
+- **Git 상태 (2026-12-03)**: 3단계(3-1~3-5) + 배포 설정을 `feature/stage3-supabase` 에서 커밋 3개(DB · 앱 · 배포 설정/문서)로 정리 → push → `main` 에 `--no-ff` 병합·push (사용자 승인). 작업 브랜치는 남겨 둠(삭제는 요청 시)
+- 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
+- (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
 - 개발 서버: 사용자가 **포트 3000** 에서 직접 띄워 둔 경우가 많음. 그 서버가 켜져 있으면 `npm run dev -- --port 3210` 은 "Another next dev server" 로 실패 → 3000 을 그대로 사용 (사용자 브라우저 저장소이므로 **저장하지 말고, 테스트 후 되돌리기**)
 - 작업 규칙: 새 요청은 **가능 여부 + 추천안(A, 추천) 제시 → "승인" 후 진행** (9장)
@@ -32,7 +34,7 @@
 |---|---|
 | 1단계 · 클라이언트 (3D 포함) | ✅ 완료 + 수정 요청 반영 완료 |
 | 2단계 · 중간 점검 | 🔄 진행 중 (사용자 피드백 반영 반복, 이력 19건) |
-| 3단계 · 인증 / Supabase / Mux / 토스 | ⏳ 시작 전 |
+| 3단계 · 인증 / Supabase / Mux / 토스 | 🔄 3-1~3-5 ✅ (테스트 결제 성공) · 3-6 Vercel 배포 진행 중 — 코드는 `main` 에 병합, Vercel 프로젝트 연결·환경 변수는 사용자 작업 대기 |
 
 - 샘플 사이트(실존 업체 아님). 업체명 **로그아웃 아틀리에**, 작가명 "한결"(가상)
 - 실행: `npm run dev` · 빌드: `npm run build` · 수학 테스트: `npm run test:math`
@@ -246,6 +248,61 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 | Vercel | 프로젝트 연결, 위 환경 변수 등록 | 배포 |
 
 - 3단계 진행 방식: 단계마다 필요한 **환경 변수 이름과 설정 방법을 먼저 설명**하고 진행 (요청서 [작업 순서])
+- **3단계 결정(2026-12-02 승인)**: Supabase **새 프로젝트** · 공개 페이지(클래스·키트·갤러리·소개 글)는 **서버에서 그리기 + SEO**(메타·OG·JSON-LD Course/Product·sitemap·robots·canonical·캐시+재검증), 3D·관리자·장바구니·내 강의실은 브라우저. 가상 업체라 `LocalBusiness` 구조화 데이터는 넣지 않고 `NEXT_PUBLIC_ALLOW_INDEXING`(기본 false=noindex)로 검색 노출 제어
+- **순서**: 3-1 Supabase·카카오 → 3-2 공개 페이지 서버 렌더링 + SEO → 3-3 관리자 저장(DB·Storage·재검증) → 3-4 Mux → 3-5 토스 → 3-6 Vercel
+- **3-1 (코드 완료, 키 연결 대기)** — 설정 방법: `docs/STAGE3-SETUP.md`
+  - `supabase/migrations/20261202000000_core_schema.sql`: profiles(가입 트리거, role 은 SQL 로만) · courses/sections/lessons(course_id 트리거 동기화) · kits · course_kits · student_works · work_likes · work_comments · orders · enrollments · lesson_progress · site_settings · exhibition_artworks. RLS 헬퍼는 `private` 스키마. 주문·수강은 클라이언트 쓰기 불가(결제 서버 코드가 service role 로)
+  - `…010000_storage.sql`: 공개 버킷 `site-images`(강사만 쓰기, webp/jpeg/png, 10MB)
+  - `supabase/seed.sql` ← `npm run db:seed-sql`(`scripts/make-seed-sql.mjs`, seed.ts·artworks.ts 를 그대로 읽음). 샘플 좋아요 수·댓글은 실제 회원이 필요해 넣지 않음 → Supabase 모드에서 좋아요 0부터
+  - 검증: PGlite(메모리 Postgres)에 auth·storage 스텁을 두고 마이그레이션+시드 적용, 권한 27개 시나리오 확인(익명 쓰기 거부, 수강생 role 변경 거부, 남의 이름 댓글 거부, 비공개 작품 댓글 거부, 주문·수강 직접 쓰기 거부, 수강 안 한 레슨 진도 거부, 강사만 설정·이미지 쓰기), 시드 2회 실행 OK
+  - 코드: `src/lib/env/*`, `src/lib/supabase/{client,server,public,admin,proxy}.ts`, `src/proxy.ts`(세션 갱신 + /my·/admin·/payments 로그인 필요, 목업 모드에선 통과), `src/app/auth/{actions.ts,callback/route.ts}`, `src/lib/auth/{server,safe-next}.ts`
+  - `src/data/session.ts`: **Supabase 키 있으면 카카오 세션, 없으면 목업**(`authMode`). `useSession()` 에 `ready` 추가(관리자·내 강의실·로그인 화면은 확인 전 "불러오는 중"). 체험 계정 버튼은 목업 모드에서만
+  - 아직 목업인 것: 클래스·키트·갤러리·장바구니·주문 데이터(`db.ts`) → 3-2·3-3 에서 교체
+  - **연결 확인(2026-12-02)**: 사용자가 Supabase 키·SQL 적용, 카카오 로그인 성공(KOE006 = 카카오 앱 Redirect URI 미등록이었음), 강사 지정 완료
+- **3-2 (완료, 2026-12-02)** — 공개 페이지 서버 렌더링 + SEO
+  - `next.config.ts`: **`cacheComponents` + `partialPrefetching`**, `images.remotePatterns`(Supabase Storage), `htmlLimitedBots` = Next 기본 목록 + `kakaotalk-scrap|Daumoa|Daum`(메타 태그를 스트리밍하지 않고 head 에)
+  - `src/lib/queries/public.ts`: anon 클라이언트 + `"use cache"` + `cacheLife("hours")` + 태그(`courses`·`kits`·`community`·`artworks`). 목업 모드면 seed 반환. 3-3 관리자 저장 시 이 태그를 `updateTag`/`revalidateTag`
+  - 페이지: `/class`·`/class/[slug]`·`/kits/[slug]`·`/community`·`/exhibition`·홈 클래스 미리보기가 서버에서 데이터를 받아 그림(클라이언트 컴포넌트는 props 만 받음). 상세는 `generateStaticParams` 로 빌드 때 미리 생성, 새 slug 는 첫 방문 때 생성
+  - SEO: `metadataBase`·페이지별 title/description/canonical, `og()` 헬퍼(openGraph 얕은 병합 대비), 상세 공유 이미지 `opengraph-image.tsx`(썸네일 → sharp 1200×630 JPEG, `src/lib/og-image.ts`), 기본 `public/og-default.jpg`(`scripts/make-og-default.mjs`), JSON-LD(Course+CourseInstance 일정 · Product · BreadcrumbList · ItemList, `src/lib/seo.ts`), `sitemap.ts`(DB 공개분 + 이미지), `robots.ts`, 로그인 전용 화면 noindex, 한국어 `not-found.tsx`, 전시실 3D 작품 정보를 `sr-only` 목록(h1 포함)으로 서버 HTML 에 제공
+  - **검색 노출 스위치** `NEXT_PUBLIC_ALLOW_INDEXING`: false(기본) → 전 페이지 `noindex, nofollow` + robots.txt `Disallow: /`
+  - 갤러리: 좋아요·댓글·삭제 = Server Action(`src/app/community/actions.ts`, RLS) → `updateTag("community")` 로 작성자가 바로 봄. 내가 누른 좋아요만 브라우저에서 1회 조회. 목업 모드에선 저장 안 된다는 안내
+  - `useEnrolled()`(`src/data/enrollment.ts`): Supabase 모드는 내 enrollments 1행 조회
+  - `won` → `src/lib/format.ts`(서버 컴포넌트에서도 사용). 헤더·푸터는 `usePathname` 때문에 layout 에서 `Suspense`(헤더 자리 `HeaderShell`). 강의실·결제 완료는 `instant = false`
+  - `sharp` 를 dependencies 로 이동(배포 서버에서 OG 이미지 변환)
+  - 검증(프로덕션 빌드 `next start`): 빌드 통과(`/class`·`/community`·`/exhibition`·상세 4+3 미리 생성, 1h 캐시), HTML 에 제목·설명·canonical·og:image(상세는 자체 JPEG 200 image/jpeg)·JSON-LD·본문 포함, 데이터는 Supabase(sitemap lastmod = DB updated_at), 없는 slug → 브라우저 200+noindex(Partial Prerender 스트리밍 한계)·**로봇(Bingbot·카카오·Googlebot UA)은 404**. 실제 로그인 세션으로 좋아요 0→1→0, 댓글 작성 즉시 표시 → 삭제(테스트 데이터 남기지 않음), 콘솔 에러 없음
+  - 주의: `next.config.ts` 를 바꾼 뒤 **이미 떠 있던 개발 서버(3000)는 초당 여러 번 새로고침** 반복(`[HMR] connected → Fast Refresh rebuilding`) → 개발 서버 재시작 필요(프로덕션 빌드는 정상)
+  - 아직 목업: 장바구니 가격 조회·주문(`CartView` → 3-5), 내 강의실·강의 재생(`MyPage`·`LessonPlayer` → 3-4), 관리자 편집(→ 3-3). 장바구니는 seed 와 DB id 가 같아서 지금은 동작
+- **3-3 (완료, 2026-12-02)** — 관리자 저장. 요약·검증: `docs/STAGE3-SETUP.md` 3-3
+  - DB: `supabase/migrations/20261203000000_admin_save_course.sql` = `public.admin_save_course(p jsonb)` (security invoker, 강사 확인, 클래스+섹션+레슨+course_kits 원자적 저장, 빠진 레슨·섹션 삭제). **사용자가 SQL Editor 에서 실행해야 함**(미실행 시 PGRST202 → 안내 문구)
+  - 서버: `src/app/admin/actions.ts` (zod 검사 → `getCurrentUser` 강사 확인 → RLS 쓰기 → `updateTag`), `getSiteSettings()`(태그 `settings`) in `queries/public.ts`
+  - 공용 변환: `src/data/mappers.ts` (toCourse·toKit·toWork·toArtwork + SELECT 문자열, 서버·브라우저 공용)
+  - 브라우저: `src/data/adminRepo.ts`(useAdminCourses/Kits/Works/Orders = 브라우저 Supabase 로 최신 목록, `adminApi` = Server Action, 목업 모드면 db.ts), `src/lib/upload.ts`(WebP 변환 → Storage `site-images/{folder}/날짜-랜덤.webp`), `ImageInput`/`ImageList` 에 `folder` 필수
+  - 렌더링 설정: `settingsStore.hydrate(remote)`(브라우저는 처음 1회, 서버는 매번 — SSR 과 값 일치) · `save()` 가 async(SaveResult) → `saveSceneSettings` · `reload()` = 마지막 저장값. Supabase 모드에서는 localStorage 안 씀
+  - 프리셋: `hydratePresets()` · `PRESETS_WRITABLE = supabaseConfigured || dev` · `writePresets` → `savePresetFile`
+  - 전시 작품: `artworkStore` Supabase 모드 — `hydrate(list)` · 없으면 `load()` 가 브라우저에서 1회 조회 · `update` 는 0.7초 디바운스 저장(렌더링 Scale 슬라이더 포함) · `setImage` 는 Storage 업로드 후 즉시 저장 · 저장 상태 `statusOf/subscribeStatus`
+  - `src/components/site/SiteData.tsx`: 서버가 읽은 설정·프리셋·작품을 자식(3D)보다 먼저 스토어에 넣음 — `/`(HeroView), `/exhibition`, `/admin` 에서 사용
+  - CartItem 에 `title?`·`unitPrice?`(주문 스냅샷, 3-5)
+  - 개발 서버 오류 `settingsStore.hydrate is not a function`: globalThis 싱글턴이 예전 클래스 인스턴스 → `settings.ts` 에서 prototype 교체로 해결
+- **3-4 (코드 완료, 2026-12-03)** — Mux. 요약·설정: `docs/STAGE3-SETUP.md` 3-4
+  - DB `20261203010000_mux.sql`: lessons + `mux_upload_id`·`mux_asset_id`·`video_status`(none/waiting/processing/ready/errored)·`video_updated_at`. anon/authenticated 는 **열 단위 권한**(Mux 열 SELECT·INSERT·UPDATE 불가, video_status 는 읽기만). `admin_save_course` 재정의(Mux 열 미사용 — 예전 정의는 저장 시 playback id 를 덮어쓸 수 있었음). **사용자 실행 필요 — 실행 전에는 실제 DB 빌드·클래스 페이지가 `video_status does not exist`**
+  - 서버: `src/lib/mux.ts`(Direct Upload signed·passthrough=레슨 id · 서명 토큰 3h · 웹훅 검증 · `syncLessonFromMux` · `updateLessonVideo` service role), `src/app/admin/video-actions.ts`(createLessonUpload·syncLessonVideo·removeLessonVideo), `src/app/class/playback-actions.ts`(getLessonPlayback: 미리보기+공개 / 수강 등록 / 강사), `src/app/api/webhooks/mux/route.ts`(upload.asset_created·asset.ready·errored·deleted, revalidateTag courses), `muxApiEnv`·`muxSigningEnv`·`muxWebhookEnv`·`muxConfigured()` in env/server.ts. `saveCourse`·`deleteCourse` 가 지워진 레슨의 Mux asset 삭제
+  - 브라우저: `LessonVideo.tsx`(MuxUploader, 상태 배지, 백오프 확인 5s→2m 8회, 교체·빼기), `VideoPlayer.tsx`(MuxPlayer + tokens), `LessonPlayer` 는 서버가 넘긴 course + `useEnrolled` + `useLessonProgress`(`src/data/progress.ts`), 강의실 페이지는 `getCourse` → 온라인만. 내 강의실 `useClassroom()`(`src/data/classroom.ts`)
+  - mappers: lessons SELECT 에서 mux_playback_id 제거, `videoStatus` 추가. Lesson.muxPlaybackId 는 deprecated
+  - 검증: PGlite 열 권한·저장 함수, 웹훅 401, 목업 모드 빌드 통과. Mux 실제 업로드·재생은 키 없어 미확인
+  - (2026-12-03) Mux 키 입력 후 확인: 사용자 업로드 영상 재생 가능·길이 자동 갱신, 서명 재생(무서명·위조 403, 토큰 200), 로그아웃 시 미리보기 재생·비미리보기 레슨 주소 직접 입력 시 로그인 안내(사용자 확인)
+- **3-6 (진행 중, 2026-12-03)** — Vercel. 결정(승인): ① GitHub 연결 배포(main push → 자동 배포) ② 커밋·push·main 병합 ③ 검색 노출은 끈 채(noindex) 배포
+  - `vercel.json`: 함수 지역 `icn1`(서울, Supabase 와 같은 지역)
+  - 배포 전 점검: 비밀 값·개인정보 스캔(커밋 대상 113개 파일, .env.local 은 .gitignore), tsc·수학 테스트·빌드 통과
+  - 남은 일: 사용자 — Vercel Import + 환경 변수, Supabase URL Configuration 에 배포 주소, Mux 웹훅 등록 / 나 — 배포 사이트 점검(로그인·SEO·영상·결제·환불·웹훅)
+- **3-5 (코드 완료, 2026-12-03)** — 토스페이먼츠. 요약·설정: `docs/STAGE3-SETUP.md` 3-5
+  - DB `20261203020000_payments.sql`: orders + order_name·shipping·failure_code/message·canceled_at·cancel_reason. `complete_order_payment(order_no, payment_key, method, paid_at)`(잠금·멱등·정원 SOLD_OUT·재고 OUT_OF_STOCK·수강 등록 lesson_id=회차·order_id) · `cancel_order_payment(order_no, reason)` — 둘 다 service_role 전용. **사용자 실행 필요**
+  - 서버: `src/lib/toss.ts`(confirm/get/cancel, Idempotency-Key), `src/lib/payments.ts`(priceCart = DB 가격·공개·중복 신청·정원·재고, processOrderPayment = 금액 검증 → paymentKey 선기록 → 승인 → RPC, SOLD_OUT/OUT_OF_STOCK 이면 토스 자동 취소, failOrder), `src/lib/pricing.ts`(배송비 3,000 · 5만원 이상 무료, 화면·서버 공용), `src/lib/orders.ts`(getMyOrder, RLS), `src/app/payments/actions.ts`(createOrder zod + 배송지 검사 · recheckOrder), `success/route.ts`·`fail/route.ts`, `checkout/[orderNo]`·`orders/[orderNo]` 페이지(instant=false), `src/app/admin/order-actions.ts`(refundOrder)
+  - 브라우저: `CartView`(useCartCatalog = DB 공개 상품, 배송지 `AddressFields` = 다음 우편번호 팝업), `TossCheckout`(결제위젯 v2 SDK `@tosspayments/tosspayments-sdk`), `OrderResultActions`(결제 완료 시 장바구니 비움·다시 확인), 관리자 주문 탭(주문자·배송지·상태·환불), 내 강의실 주문 링크
+  - `/payments/success` 는 page → route.ts 로 바뀜(토스 리다이렉트 처리). Order 타입 status 에 failed 추가
+  - 검증: PGlite 결제·환불 함수 시나리오, 빌드 통과
+  - 우편번호 스크립트 주소 `t1.daumcdn.net` → `t1.kakaocdn.net` (카카오 종료 안내, 2026-12-20 까지 변경 요청)
+  - (2026-12-03) 사용자 SQL·키 입력 후 테스트 결제 성공(키트+온라인 클래스 75,000원 간편결제). 결과 화면 `Date.now() while prerendering` 오류 → `supabase/server.ts` 에 `await connection()`(참고2 와 같은 대응) 추가로 해결, 결과·내 강의실·관리자 주문 확인. 환불·실패 화면은 미확인
+- (이전) (2026-12-03) 사용자가 Mux SQL 실행(실제 DB 빌드 통과). 개발 서버 Instant 경고(`params` 를 Suspense 밖에서 읽음) 수정: `/class/[slug]`·`/kits/[slug]` 는 `Page` → `<Suspense fallback={<DetailSkeleton/>}>` → `CourseContent`/`KitContent` 에서 params. 없는 slug 는 `generateMetadata` 에서 `notFound()` → 브라우저·로봇 모두 **404**(이전: 브라우저 200+noindex). 확인: 클라이언트 이동 3곳 경고 없음, 미리 만든 HTML 에 본문·JSON-LD 포함(자리 표시 아님)
 - <참고2>(`../page_lecture_site`)의 `supabase/migrations`, 결제·Mux 코드를 기반으로 이식 예정
 
 ---
