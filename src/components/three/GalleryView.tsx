@@ -25,6 +25,8 @@ export default function GalleryView() {
   const gs = useSiteSettings().gallery;
   const { user } = useSession();
   const [hidden, setHidden] = usePanelHidden();
+  // 터치 「3D 조작」: 켜면 한 손가락 둘러보기 · 두 손가락 핀치 앞뒤 · 두 손가락 끌기 좌우·높이 (아틀리에와 같은 버튼)
+  const [touch3d, setTouch3d] = useState(false);
 
   useEffect(() => {
     setIsDesktop(window.matchMedia("(pointer: fine)").matches);
@@ -49,6 +51,10 @@ export default function GalleryView() {
 
   const h = useSceneEngine("gallery", canvasRef, make);
   const ctrl = h.controller;
+
+  useEffect(() => {
+    if (ctrl) ctrl.freeTouch = touch3d;
+  }, [ctrl, touch3d]);
 
   // 관리자가 처음 위치를 바꾸면 '처음 위치로'의 목적지를 갱신
   const cam = gs.camera;
@@ -187,8 +193,23 @@ export default function GalleryView() {
                 ⌂ <span>처음으로</span>
               </button>
             )}
+            {!isDesktop && (
+              <button
+                className={`${styles.toolBtn} ${touch3d ? styles.toolBtnOn : ""}`}
+                onClick={() => setTouch3d((v) => !v)}
+                aria-pressed={touch3d}
+                title="켜면 손가락으로 자유롭게 둘러보고 이동해요"
+              >
+                {touch3d ? "3D 조작 켜짐" : "3D 조작"}
+              </button>
+            )}
             {isDesktop && <span className={styles.help}>W A S D 이동 · Q E 높이 · 드래그 회전 · 휠 앞뒤</span>}
-            {!isDesktop && <span className={styles.help}>작품을 누르거나 좌우로 밀어 보세요</span>}
+            {!isDesktop &&
+              (touch3d ? (
+                <span className={styles.touchHelp}>한 손가락 둘러보기 · 두 손가락 벌리기 앞뒤 · 두 손가락 끌기 좌우·높이</span>
+              ) : (
+                <span className={styles.help}>작품을 누르거나 좌우로 밀어 보세요</span>
+              ))}
           </div>
         </>
       )}

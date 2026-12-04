@@ -296,7 +296,7 @@ function CourseEditor({
                       </>
                     ) : (
                       <>
-                        <LessonVideo lesson={l} saved={savedLessons.has(l.id)} onStatus={(v) => setVideoStatus(l.id, v)} />
+                        <LessonVideo lesson={l} courseSlug={c.slug} saved={savedLessons.has(l.id)} onStatus={(v) => setVideoStatus(l.id, v)} />
                         <label className={styles.inline}>
                           <input type="checkbox" checked={l.preview} onChange={(e) => setLesson(si, li, { preview: e.target.checked })} />
                           미리보기
