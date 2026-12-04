@@ -1,0 +1,62 @@
+.mark {
+  display: block;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  overflow: visible;
+}
+
+/* ── 처음 한 번 그려지기: 고리 → 세로 획 → 물감 덩어리 ── */
+.draw .ring,
+.draw .bar {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: logo-draw 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.draw .bar {
+  animation-delay: 0.35s;
+  animation-duration: 0.3s;
+}
+
+.draw .shine {
+  opacity: 0;
+  animation: logo-fade 0.3s 0.6s forwards;
+}
+
+.draw .blob {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  animation: logo-pop 0.35s 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) forwards;
+}
+
+@keyframes logo-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes logo-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes logo-pop {
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw .ring,
+  .draw .bar,
+  .draw .shine,
+  .draw .blob {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+    transform: none;
+  }
+}

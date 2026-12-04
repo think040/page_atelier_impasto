@@ -72,7 +72,7 @@ export default function TossCheckout(props: { clientKey: string; customerKey: st
           {error}
         </p>
       )}
-      <button className="btn" disabled={!widgets || requesting} onClick={pay}>
+      <button className="btn btn-key" disabled={!widgets || requesting} onClick={pay}>
         {requesting ? "결제창 여는 중…" : `${won(amount)} 결제하기`}
       </button>
     </div>

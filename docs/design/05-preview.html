@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>05 · 아틀리에 리뉴얼 미리보기 (로고 · 색 · 애니메이션)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+<style>
+  :root {
+    --paper: #f4f0e8; --paper-2: #ebe5d9; --ink: #1d1a16; --ink-2: #463f37; --muted: #7b7367; --line: #d8cfbf;
+    --dark: #12100e; --cream: #efe8dc;
+    --key: #b7cf8f; --key-hover: #a5c179; --key-line: #8fae62;
+    --accent: #4f6a31; --accent-ink: #3c5224;
+    --font: "Pretendard Variable", Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font); line-height: 1.7; word-break: keep-all; -webkit-font-smoothing: antialiased; }
+  .wrap { width: min(1120px, 100% - 40px); margin: 0 auto; padding: 48px 0 96px; }
+  h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 6px; }
+  h2 { font-size: 20px; letter-spacing: -0.02em; margin: 56px 0 6px; }
+  h3 { font-size: 15px; margin: 0 0 10px; }
+  p.note { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .eyebrow { font-family: var(--mono); font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+  /* ── 로고 ── */
+  .logos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .logoCard { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+  .logoCard.pick { outline: 2px solid var(--key-line); outline-offset: 2px; }
+  .logoCard header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .logoCard header b { font-size: 14px; }
+  .tag { font-size: 11px; background: var(--key); color: var(--ink); padding: 2px 8px; border-radius: 999px; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 16px 14px; }
+  .bar.light { background: var(--paper); }
+  .bar.dark { background: var(--dark); color: var(--cream); }
+  .bar svg { width: 30px; height: 30px; flex: none; }
+  .word { display: grid; font-weight: 700; font-size: 16px; line-height: 1.15; letter-spacing: -0.02em; }
+  .word small { font-family: var(--mono); font-weight: 500; font-size: 9.5px; letter-spacing: .22em; opacity: .6; }
+  .sizes { display: flex; align-items: end; gap: 14px; padding: 14px; border-top: 1px solid var(--line); background: #faf8f4; }
+  .sizes figure { margin: 0; display: grid; justify-items: center; gap: 4px; font-size: 10.5px; color: var(--muted); }
+  .sizes .tab { display: flex; align-items: center; gap: 6px; background: #dfe1e5; border-radius: 8px 8px 0 0; padding: 6px 10px; font-size: 11px; color: #333; }
+  .appIcon { width: 60px; height: 60px; border-radius: 14px; background: var(--paper); display: grid; place-items: center; box-shadow: 0 1px 3px rgb(0 0 0 / 15%); }
+  .appIcon svg { width: 44px; height: 44px; }
+  .big { display: grid; place-items: center; padding: 26px; background: var(--paper); }
+  .big svg { width: 120px; height: 120px; }
+  .draw .stroke { stroke-dasharray: 140; stroke-dashoffset: 140; animation: draw .7s cubic-bezier(.4,0,.2,1) forwards; }
+  .draw .blob { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: pop .35s .55s cubic-bezier(.3,1.6,.5,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes pop { to { transform: scale(1); } }
+
+  /* ── 색 ── */
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .sw { border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #fff; font-size: 12px; }
+  .sw i { display: block; height: 64px; }
+  .sw div { padding: 8px 10px; }
+  .sw code { font-family: var(--mono); color: var(--muted); }
+  .tones { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .tone { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 13px; cursor: pointer; }
+  .tone[aria-pressed="true"] { border-color: var(--ink); }
+  .tone i { width: 22px; height: 22px; border-radius: 50%; }
+
+  /* ── 버튼 ── */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-decoration: none; transition: background .2s, color .2s, border-color .2s, transform .15s, box-shadow .2s; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgb(29 26 22 / 14%); }
+  .btn:active { transform: translateY(0) scale(.97); box-shadow: none; }
+  .btn-ghost { background: transparent; color: var(--ink); }
+  .btn-ghost:hover { background: var(--ink); color: var(--paper); }
+  .btn-key { background: var(--key); border-color: var(--key-line); color: var(--ink); font-weight: 600; }
+  .btn-key:hover { background: var(--key-hover); }
+  .btn-key .arr { transition: transform .2s; }
+  .btn-key:hover .arr { transform: translateX(4px); }
+  .onDark .btn-key { border-color: var(--key); }
+  .onDark .btn-ghost { color: var(--cream); border-color: rgb(239 232 220 / 40%); }
+  .onDark .btn-ghost:hover { background: rgb(239 232 220 / 10%); color: var(--cream); }
+  .demoRow { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 22px; border-radius: 12px; border: 1px solid var(--line); }
+  .demoRow + .demoRow { margin-top: 10px; }
+  .onDark { background: var(--dark); color: var(--cream); border-color: #000; }
+  .link { color: var(--accent-ink); background: linear-gradient(currentColor, currentColor) 0 100% / 0 1.5px no-repeat; transition: background-size .25s; text-decoration: none; }
+  .link:hover { background-size: 100% 1.5px; }
+  .input { height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; }
+  .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgb(79 106 49 / 18%); }
+  .chip { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; background: #fff; }
+  .chip.on { border-color: var(--accent); color: var(--accent-ink); background: rgb(183 207 143 / 25%); }
+
+  /* ── 히어로 목업 ── */
+  .hero { position: relative; height: 520px; border-radius: 14px; overflow: hidden; background: var(--dark) url("../../public/art/hero/color.webp") 72% 50% / cover; color: var(--cream); }
+  .hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(18 16 14 / 88%) 0%, rgb(18 16 14 / 60%) 38%, rgb(18 16 14 / 0%) 64%); }
+  .heroText { position: absolute; inset: 0 auto 0 0; width: min(520px, 100%); display: flex; flex-direction: column; justify-content: center; gap: 20px; padding: 40px 48px; pointer-events: none; }
+  .heroText a, .heroText button { pointer-events: auto; }
+  .heroText h1 { font-size: 44px; line-height: 1.25; margin: 0; }
+  .heroText p { margin: 0; color: #c9c0b3; font-size: 15px; line-height: 1.85; }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .24em; color: #9d9386 !important; }
+  .line { display: block; overflow: hidden; }
+  .line > span { display: block; transform: translateY(105%); opacity: 0; }
+  .play .line > span { animation: rise .8s cubic-bezier(.2,.7,.2,1) forwards; animation-delay: calc(var(--i) * 80ms + 150ms); }
+  .fade { opacity: 0; transform: translateY(10px); }
+  .play .fade { animation: up .6s ease forwards; animation-delay: calc(var(--i) * 80ms + 150ms); }
+  @keyframes rise { to { transform: none; opacity: 1; } }
+  @keyframes up { to { transform: none; opacity: 1; } }
+  .hint { position: absolute; right: 22px; bottom: 18px; font-size: 12px; color: #b9b0a3; display: flex; gap: 8px; align-items: center; }
+  .hint i { display: inline-block; animation: bob 2.4s ease-in-out infinite; font-style: normal; }
+  @keyframes bob { 50% { transform: translateY(4px); } }
+  .replay { margin-top: 10px; }
+  .phone { width: 300px; height: 600px; border-radius: 32px; border: 8px solid #222; overflow: hidden; position: relative; background: var(--dark) url("../../public/art/hero/color.webp") 50% 30% / cover; color: var(--cream); flex: none; }
+  .phone::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(18 16 14 / 0%) 38%, rgb(18 16 14 / 80%) 62%, rgb(18 16 14 / 95%) 100%); }
+  .phone .heroText { inset: auto 0 0 0; width: auto; padding: 22px; gap: 12px; justify-content: end; }
+  .phone h1 { font-size: 28px; }
+  .phone p { font-size: 13.5px; }
+  .phone .btn { height: 38px; font-size: 13.5px; padding: 0 14px; }
+  .phoneHead { position: absolute; inset: 0 0 auto; height: 46px; background: rgb(18 16 14 / 55%); display: flex; align-items: center; padding: 0 14px; gap: 8px; font-size: 13px; font-weight: 700; z-index: 1; }
+  .phoneHead svg { width: 22px; height: 22px; }
+  .mobileRow { display: flex; gap: 24px; align-items: start; flex-wrap: wrap; }
+  .mobileRow ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; }
+
+  /* ── 빛 전환 ── */
+  .lightSec { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; align-items: center; }
+  .frame { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; box-shadow: 0 14px 40px rgb(29 26 22 / 22%); background: #222; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter .6s ease; }
+  .frame .glow { position: absolute; inset: 0; transition: opacity .6s ease; opacity: 0; mix-blend-mode: soft-light; }
+  .frame .am { background: linear-gradient(135deg, rgb(255 255 255 / 85%), rgb(255 255 255 / 0%) 60%); }
+  .frame .pm { background: linear-gradient(200deg, rgb(255 246 220 / 55%), rgb(0 0 0 / 0%) 70%); }
+  .frame .eve { background: linear-gradient(315deg, rgb(255 140 50 / 80%), rgb(0 0 0 / 60%) 75%); mix-blend-mode: multiply; }
+  .frame[data-t="am"] img { filter: brightness(1.08) contrast(1.12) saturate(.95); }
+  .frame[data-t="pm"] img { filter: brightness(1) contrast(1.02) saturate(1.05); }
+  .frame[data-t="eve"] img { filter: brightness(.82) contrast(1.15) saturate(1.2) sepia(.15); }
+  .frame[data-t="am"] .am, .frame[data-t="pm"] .pm, .frame[data-t="eve"] .eve { opacity: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: #fff; margin-top: 18px; }
+  .seg button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: background .2s, color .2s; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .lightSec h2 { margin: 6px 0 14px; font-size: 26px; }
+
+  /* ── 스크롤 등장 ── */
+  .reveal { opacity: 0; transform: translateY(12px); transition: opacity .6s ease, transform .6s ease; transition-delay: calc(var(--d, 0) * 60ms); }
+  .reveal.in { opacity: 1; transform: none; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card { border-radius: 12px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+  .card .ph { aspect-ratio: 4 / 3; overflow: hidden; }
+  .card img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s ease; }
+  .card:hover img { transform: scale(1.03); }
+  .card div { padding: 12px 14px; font-size: 14px; }
+  .quote { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.45; margin: 10px 0 16px; }
+  .quote span { display: block; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .line > span, .fade, .reveal { opacity: 1 !important; transform: none !important; }
+  }
+  @media (max-width: 860px) {
+    .logos, .cards, .lightSec { grid-template-columns: 1fr; }
+    .hero { height: 460px; } .heroText { padding: 28px; } .heroText h1 { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<!-- 로고 기호 정의 (밝은 바탕: ink, 어두운 바탕: cream — currentColor) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="paint" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="n" />
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
+    </filter>
+    <!-- A: 전원 기호 -->
+    <symbol id="markA" viewBox="0 0 64 64">
+      <g filter="url(#paint)" fill="none" stroke-linecap="round">
+        <path class="stroke" d="M43.6 21.2 A18 18 0 1 1 20.4 21.2" stroke="currentColor" stroke-width="7.5" />
+        <path d="M42.4 22.6 A16.4 16.4 0 0 1 46 40" stroke="#fff" stroke-opacity=".28" stroke-width="1.6" />
+        <path class="stroke" d="M32 31 L32 12" stroke="currentColor" stroke-width="7.5" />
+      </g>
+      <g class="blob">
+        <ellipse cx="32" cy="10.5" rx="6" ry="5" style="fill:var(--key)" />
+        <ellipse cx="30.2" cy="8.8" rx="2" ry="1.3" fill="#fff" fill-opacity=".7" />
+      </g>
+    </symbol>
+    <!-- B: 꺼진 화면 + 물감 한 획 -->
+    <symbol id="markB" viewBox="0 0 64 64">
+      <rect x="8" y="14" width="40" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="3" />
+      <path d="M24 50 L32 50" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+      <g filter="url(#paint)" fill="none" stroke-linecap="round">
+        <path class="stroke" d="M15 38 C 26 33, 38 27, 56 13" style="stroke:var(--key)" stroke-width="10" />
+        <path d="M20 35.5 C 30 31, 40 25.5, 52 15.5" stroke="#fff" stroke-opacity=".45" stroke-width="1.4" />
+        <path d="M19 40 C 30 35, 41 29, 56 17" stroke="#5f7d3a" stroke-opacity=".35" stroke-width="1.2" />
+      </g>
+    </symbol>
+    <!-- C: 팔레트 나이프 + 빛 한 점 -->
+    <symbol id="markC" viewBox="0 0 64 64">
+      <circle cx="19" cy="16" r="9" style="fill:var(--key)" fill-opacity=".3" />
+      <circle class="blob" cx="19" cy="16" r="3.6" style="fill:var(--key)" />
+      <path d="M14 51 C 9 45 15 34 29 29 L40 25.5 C 43.5 24.5 45.5 27 44.3 30 L41 38 C 36 48 22 55 14 51 Z" fill="currentColor" />
+      <path d="M19 47 C 17 43 22 36 32 32" stroke="#fff" stroke-opacity=".3" stroke-width="1.4" fill="none" stroke-linecap="round" />
+      <path d="M42.5 27.5 L48 21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+      <path d="M48 21 L58 10" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
+    </symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <p class="eyebrow">docs/05 · 중간점검용 미리보기</p>
+  <h1>아틀리에 리뉴얼 — 로고 · 색 · 애니메이션</h1>
+  <p class="note">실제 사이트 코드는 아직 바꾸지 않았습니다. 이 파일은 브라우저로 열어 보는 견본입니다. 2번 색 견본 아래 버튼으로 녹차색 진하기를 바꿔 볼 수 있어요.</p>
+
+  <!-- ───────── 1. 로고 ───────── -->
+  <h2>1. 로고 시안</h2>
+  <p class="note">밝은 헤더 · 어두운 헤더(히어로·전시실) · 큰 크기 · 브라우저 탭(16·32px) · 휴대폰 홈 화면 아이콘</p>
+  <div class="logos">
+    <script>
+      // 같은 카드 마크업을 세 번 쓰지 않도록 간단히 생성
+      for (const [id, name, desc, rec] of [
+        ["markA", "A · 전원 끄기 물감", "⏻ 를 나이프로 두껍게 바른 한 획 · 끝에 녹차색 물감", true],
+        ["markB", "B · 꺼진 화면 + 한 획", "화면 모서리를 넘어가는 녹차색 물감", false],
+        ["markC", "C · 나이프와 빛", "팔레트 나이프 날 + 빛 한 점", false],
+      ]) {
+        const u = (cls = "") => `<svg class="${cls}" viewBox="0 0 64 64"><use href="#${id}"/></svg>`;
+        document.write(`
+        <article class="logoCard ${rec ? "pick" : ""}">
+          <header><b>${name}</b>${rec ? '<span class="tag">추천</span>' : ""}</header>
+          <div class="big draw" data-draw><svg viewBox="0 0 64 64">${document.getElementById(id).innerHTML}</svg></div>
+          <p class="note" style="margin:0;padding:0 14px 12px;background:var(--paper)">${desc}</p>
+          <div class="bar light">${u()}<span class="word">로그아웃 아틀리에<small>LOGOUT ATELIER</small></span></div>
+          <div class="bar dark">${u()}<span class="word">로그아웃 아틀리에<small>LOGOUT ATELIER</small></span></div>
+          <div class="sizes">
+            <figure><span class="tab"><svg viewBox="0 0 64 64" width="16" height="16"><use href="#${id}"/></svg>로그아웃 아틀리에</span>16px 탭</figure>
+            <figure><svg viewBox="0 0 64 64" width="32" height="32"><use href="#${id}"/></svg>32px</figure>
+            <figure><span class="appIcon"><svg viewBox="0 0 64 64"><use href="#${id}"/></svg></span>홈 화면</figure>
+          </div>
+        </article>`);
+      }
+    </script>
+  </div>
+  <p style="margin-top:12px"><button class="btn btn-ghost" style="height:34px;font-size:13px" onclick="redraw()">로고 그려지는 애니메이션 다시 보기</button></p>
+
+  <!-- ───────── 2. 색 ───────── -->
+  <h2>2. 색 — 갈색 제거, 녹차색 키 컬러 + 올리브 보조색</h2>
+  <p class="note">녹차색은 행동을 부르는 버튼에만, 올리브는 지금 갈색이 하던 자리(링크·선택·포커스)에. 바탕·글자는 그대로.</p>
+  <div class="swatches">
+    <div class="sw"><i style="background:var(--key)"></i><div><b>키 · 녹차</b><br /><code id="kv">#B7CF8F</code></div></div>
+    <div class="sw"><i style="background:var(--key-hover)"></i><div><b>키 호버</b><br /><code id="kh">#A5C179</code></div></div>
+    <div class="sw"><i style="background:var(--key-line)"></i><div><b>키 테두리</b><br /><code id="kl">#8FAE62</code></div></div>
+    <div class="sw"><i style="background:var(--accent)"></i><div><b>보조 · 올리브</b><br /><code>#4F6A31</code></div></div>
+    <div class="sw"><i style="background:var(--accent-ink)"></i><div><b>보조 글자</b><br /><code>#3C5224</code></div></div>
+    <div class="sw"><i style="background:var(--paper)"></i><div><b>바탕 (유지)</b><br /><code>#F4F0E8</code></div></div>
+    <div class="sw"><i style="background:var(--ink)"></i><div><b>글자 (유지)</b><br /><code>#1D1A16</code></div></div>
+  </div>
+  <div class="tones" role="group" aria-label="녹차색 진하기">
+    <button class="tone" data-k="#C9DCA8,#B8D08F,#9DBA72"><i style="background:#C9DCA8"></i>연하게</button>
+    <button class="tone" aria-pressed="true" data-k="#B7CF8F,#A5C179,#8FAE62"><i style="background:#B7CF8F"></i>기본 (추천)</button>
+    <button class="tone" data-k="#A3C078,#92B266,#7C9C50"><i style="background:#A3C078"></i>진하게</button>
+  </div>
+
+  <h2>3. 버튼 · 링크 · 입력 (마우스를 올리고 눌러 보세요)</h2>
+  <div class="demoRow">
+    <a class="btn btn-key" href="#">클래스 예약하기 <span class="arr">→</span></a>
+    <a class="btn" href="#">장바구니 담기</a>
+    <a class="btn btn-ghost" href="#">전시실 둘러보기</a>
+    <a class="link" href="#">전시실 먼저 둘러보기 →</a>
+    <input class="input" placeholder="포커스 테두리" />
+    <span class="chip on">결제 완료</span><span class="chip">대기</span>
+  </div>
+  <div class="demoRow onDark">
+    <a class="btn btn-key" href="#">클래스 예약하기 <span class="arr">→</span></a>
+    <a class="btn btn-ghost" href="#">전시실 둘러보기</a>
+  </div>
+  <p class="note" style="margin-top:10px">「장바구니 담기」처럼 같은 화면에 녹차색 버튼이 이미 있으면 보조 동작은 먹색 버튼. 한 화면에 녹차색 버튼은 1~2개.</p>
+
+  <!-- ───────── 4. 히어로 ───────── -->
+  <h2>4. 히어로 — 3D 위에 소개글 (PC)</h2>
+  <p class="note">배경 사진은 3D 자리 표시용. 글 영역은 마우스를 통과시켜 뒤의 3D 를 그대로 드래그할 수 있고, 버튼만 눌립니다.</p>
+  <section class="hero play" id="heroPc">
+    <div class="heroText">
+      <p class="kicker fade" style="--i:0">IMPASTO ATELIER · 성수</p>
+      <h1><span class="line"><span style="--i:1">화면의 빛에서,</span></span><span class="line"><span style="--i:2">잠시 로그아웃.</span></span></h1>
+      <p class="fade" style="--i:4">하루 종일 스스로 빛나는 화면을 보셨다면,<br />오늘은 빛을 받아야 보이는 그림을 만들어 보세요.<br />나이프로 물감을 두껍게 쌓는 임파스토 화실입니다.</p>
+      <div class="fade" style="--i:6;display:flex;gap:10px;flex-wrap:wrap">
+        <span class="onDark" style="display:contents"><a class="btn btn-key" href="#">클래스 예약하기 <span class="arr">→</span></a><a class="btn btn-ghost" href="#">전시실 둘러보기</a></span>
+      </div>
+    </div>
+    <span class="hint">드래그해서 작품 주위를 둘러보세요 <i>↓</i></span>
+  </section>
+  <button class="btn btn-ghost replay" style="height:34px;font-size:13px" onclick="replay()">등장 애니메이션 다시 보기</button>
+
+  <h2>5. 히어로 — 모바일 (첫 화면이 3D)</h2>
+  <div class="mobileRow">
+    <div class="phone play" id="heroMo">
+      <div class="phoneHead"><svg viewBox="0 0 64 64" style="color:var(--cream)"><use href="#markA" /></svg>로그아웃 아틀리에</div>
+      <div class="heroText">
+        <h1><span class="line"><span style="--i:1">화면의 빛에서,</span></span><span class="line"><span style="--i:2">잠시 로그아웃.</span></span></h1>
+        <p class="fade" style="--i:4">스스로 빛나는 화면 대신, 빛을 받아야 보이는 그림을 만듭니다.</p>
+        <div class="fade onDark" style="--i:6;display:flex;gap:8px;flex-wrap:wrap;background:none">
+          <a class="btn btn-key" href="#">클래스 예약하기</a><a class="btn btn-ghost" href="#">전시실</a>
+        </div>
+        <span class="fade" style="--i:7;font-size:12px;color:#b9b0a3">「3D 조작」을 켜면 손가락으로 둘러볼 수 있어요</span>
+      </div>
+    </div>
+    <ul>
+      <li>3D 가 첫 화면 전체 (헤더 아래 ~ 화면 끝)</li>
+      <li>글은 아래쪽 어두운 그라데이션 위, 리드는 1~2줄로 축약</li>
+      <li>터치 3D 는 「3D 조작」을 켤 때만 → 스크롤은 그대로</li>
+    </ul>
+  </div>
+
+  <!-- ───────── 6. 섹션 견본 ───────── -->
+  <h2>6. 공감 섹션 · 스크롤 등장 견본</h2>
+  <section>
+    <p class="eyebrow reveal">하루의 빛</p>
+    <p class="quote"><span class="reveal" style="--d:1">“네, 알겠습니다.”</span><span class="reveal" style="--d:4">“괜찮아요, 제가 할게요.”</span></p>
+    <p class="reveal" style="--d:6;max-width:620px;color:var(--ink-2)">하루에도 몇 번씩 속마음과 조금 다른 말을 화면에 적어 보냅니다. 메시지에는 웃는 이모티콘을 붙이고, 회의실에서는 표정을 정리하고, 퇴근길 지하철에서는 아무 생각 없이 화면만 넘깁니다.</p>
+  </section>
+
+  <h2>7. 빛 섹션 — 같은 그림, 다른 오후</h2>
+  <section class="lightSec">
+    <div class="frame reveal" id="frame" data-t="am">
+      <img src="../../public/art/hero/color.webp" alt="임파스토 작품" />
+      <span class="glow am"></span><span class="glow pm"></span><span class="glow eve"></span>
+    </div>
+    <div>
+      <p class="eyebrow">빛</p>
+      <h2>같은 그림, 다른 오후.</h2>
+      <p style="color:var(--ink-2)">마른 물감의 결은 빛을 받아야 보입니다. 오전 창가에서는 결마다 짧은 그림자가 서고, 저녁 조명 아래에서는 색이 깊게 가라앉습니다. 그날의 손놀림은 볼 때마다 새로운 모습으로 다시 기억됩니다.</p>
+      <div class="seg" role="group" aria-label="빛 바꾸기">
+        <button aria-pressed="true" data-t="am">오전 10시</button><button aria-pressed="false" data-t="pm">오후 3시</button><button aria-pressed="false" data-t="eve">저녁 7시</button>
+      </div>
+      <p class="note" style="margin-top:10px">실제 구현은 사진 1장 + 필터·그라데이션 전환만 (3D 를 하나 더 띄우지 않음).</p>
+    </div>
+  </section>
+
+  <h2>8. 카드 등장 · 사진 호버</h2>
+  <div class="cards">
+    <article class="card reveal" style="--d:0"><div class="ph"><img src="../../public/art/works/work-01.webp" alt="" /></div><div>원데이 클래스</div></article>
+    <article class="card reveal" style="--d:1"><div class="ph"><img src="../../public/art/works/work-02.webp" alt="" /></div><div>정규 클래스</div></article>
+    <article class="card reveal" style="--d:2"><div class="ph"><img src="../../public/art/works/work-03.webp" alt="" /></div><div>온라인 클래스</div></article>
+  </div>
+</div>
+
+<script>
+  // 녹차색 진하기 바꾸기
+  document.querySelectorAll(".tone").forEach((b) => b.addEventListener("click", () => {
+    const [k, h, l] = b.dataset.k.split(",");
+    const r = document.documentElement.style;
+    r.setProperty("--key", k); r.setProperty("--key-hover", h); r.setProperty("--key-line", l);
+    kv.textContent = k; kh.textContent = h; kl.textContent = l;
+    document.querySelectorAll(".tone").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
+  // 애니메이션 다시 보기
+  const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+  function replay() { restart(heroPc, "play"); restart(heroMo, "play"); }
+  function redraw() { document.querySelectorAll("[data-draw]").forEach((el) => restart(el, "draw")); }
+  // 빛 전환
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    frame.dataset.t = b.dataset.t;
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  }));
+  // 스크롤 등장: 감시자 하나, 보이면 해제
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -10% 0px" });
+  document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+</script>
+</body>
+</html>

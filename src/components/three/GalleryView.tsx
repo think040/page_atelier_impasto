@@ -105,7 +105,7 @@ export default function GalleryView() {
           {tour.atHome && visitedCount === 0 && !tour.moving && (
             <div className={styles.intro}>
               <p>왼쪽 벽의 작품을 누르면 그 앞으로 걸어갑니다.</p>
-              <button className="btn" onClick={() => ctrl.goTo(0)}>
+              <button className="btn btn-key" onClick={() => ctrl.goTo(0)}>
                 첫 작품부터 보기
               </button>
             </div>
@@ -168,7 +168,7 @@ export default function GalleryView() {
                 <>
                   <p>9점을 모두 보셨어요. 복도 끝 벽에 작품이 모였습니다.</p>
                   <div className={styles.finaleBtns}>
-                    <button className="btn btn-sm" onClick={() => ctrl.goGrid()}>
+                    <button className="btn btn-sm btn-key" onClick={() => ctrl.goGrid()}>
                       모아 보기
                     </button>
                     <button className="btn btn-sm btn-ghost" onClick={() => ctrl.goHome()}>

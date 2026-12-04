@@ -352,3 +352,53 @@
     animation: none;
   }
 }
+
+/* 키트 카드: 올리면 살짝 떠오른다 */
+.kitCard {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s;
+}
+
+.kitCard:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+  border-color: var(--paper-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kitCard {
+    transition: none;
+  }
+
+  .kitCard:hover {
+    transform: none;
+  }
+}
+
+/* ── 사진: 바탕에서 살짝 뜬 카드 사진 (얕은 그림자) ── */
+.thumb,
+.cover,
+.detailImages {
+  box-shadow: var(--shadow-photo);
+}
+
+.thumb {
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;
+}
+
+.card:hover .thumb {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-photo-hover);
+}
+
+.kitCard img,
+.kitLine img {
+  box-shadow: var(--shadow-photo);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb,
+  .card:hover .thumb {
+    transition: none;
+    transform: none;
+  }
+}

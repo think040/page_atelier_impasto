@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Course, Kit } from "@/data/types";
 import { won } from "@/lib/format";
+import Reveal from "@/components/site/Reveal";
 import ClassCard from "./ClassCard";
 import styles from "./class.module.css";
 
@@ -41,9 +42,16 @@ export default function ClassList({ courses, kits }: { courses: Course[]; kits: 
       </div>
 
       <div className={styles.grid}>
-        {list.map((c, i) => (
-          <ClassCard key={c.id} course={c} priority={i < 3} />
-        ))}
+        {/* 첫 줄(3개)은 바로 보이게 — 가장 먼저 그려지는 사진을 늦추지 않는다. 그 아래는 스크롤하면 떠오른다 */}
+        {list.map((c, i) =>
+          i < 3 ? (
+            <ClassCard key={c.id} course={c} priority />
+          ) : (
+            <Reveal key={c.id} index={i % 3}>
+              <ClassCard course={c} />
+            </Reveal>
+          ),
+        )}
       </div>
 
       <section id="kits" className={styles.kits}>

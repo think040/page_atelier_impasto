@@ -56,7 +56,7 @@ export default function VideoPlayer({ lessonId, title, courseSlug }: { lessonId:
       tokens={r.tokens}
       metadata={{ video_title: title }}
       streamType="on-demand"
-      accentColor="#9a5a2c"
+      accentColor="#b7cf8f"
       playsInline
     />
   );

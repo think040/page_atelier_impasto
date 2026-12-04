@@ -1,105 +1,148 @@
 import Link from "next/link";
 import HeroView from "@/components/three/HeroView";
 import ClassPreview from "@/components/home/ClassPreview";
+import LightShift from "@/components/home/LightShift";
+import Reveal from "@/components/site/Reveal";
+import RevealTitle from "@/components/site/RevealTitle";
 import SiteData from "@/components/site/SiteData";
 import { getSiteSettings } from "@/lib/queries/public";
 import styles from "./home.module.css";
 
+const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
+
+// 카피 근거: docs/04-copy-empathy.md → docs/05-atelier-renewal.md (빛 공해 → 촉각 정화 → 새로운 시각·기억)
 export default async function Home() {
   // 관리자가 저장한 렌더링 설정 (캐시 · 저장하면 갱신)
   const settings = await getSiteSettings();
   return (
     <>
-      {/* ── 히어로: 3D 작품 감상실 ── */}
+      {/* ── 히어로: 3D 작품 감상실 위에 소개글 ── */}
       <section className={styles.hero}>
-        <div className={styles.heroText}>
-          <p className={styles.heroKicker}>IMPASTO ATELIER · 성수</p>
-          <h1>
-            화면의 빛에서,
+        <SiteData value={{ settings }}>
+          <HeroView>
+            <div className={styles.heroText}>
+              <p className={`${styles.heroKicker} ${styles.rise}`} style={step(0)}>
+                IMPASTO ATELIER · 성수
+              </p>
+              <RevealTitle as="h1" eager lines={["화면의 빛에서,", "잠시 로그아웃."]} />
+              <p className={`${styles.heroLead} ${styles.rise}`} style={step(4)}>
+                <span className={styles.leadLong}>
+                  하루 종일 스스로 빛나는 화면을 보셨다면,
+                  <br />
+                  오늘은 빛을 받아야 보이는 그림을 만들어 보세요.
+                  <br />
+                  나이프로 물감을 두껍게 쌓는 임파스토 화실입니다.
+                </span>
+                <span className={styles.leadShort}>스스로 빛나는 화면 대신, 빛을 받아야 보이는 그림을 만듭니다.</span>
+              </p>
+              <div className={`${styles.heroCta} ${styles.rise}`} style={step(6)}>
+                <Link href="/class" className="btn btn-key">
+                  클래스 예약하기 <span className="btn-arrow">→</span>
+                </Link>
+                <Link href="/exhibition" className={`btn btn-ghost ${styles.ghostLight}`}>
+                  전시실 둘러보기
+                </Link>
+              </div>
+            </div>
+          </HeroView>
+        </SiteData>
+      </section>
+
+
+      {/* ── 1. 공감 · 빛 공해 ── */}
+      <section className={`container ${styles.sec}`}>
+        <Reveal className={styles.mark}>
+          <p className="eyebrow">하루의 빛</p>
+        </Reveal>
+        <RevealTitle className={styles.quote} lines={["“네, 알겠습니다.”", "“괜찮아요, 제가 할게요.”"]} />
+        <Reveal className={styles.secBody} index={2}>
+          <p>
+            하루에도 몇 번씩 속마음과 조금 다른 말을 화면에 적어 보냅니다.
             <br />
-            잠시 로그아웃.
-          </h1>
-          <p className={styles.heroLead}>
-            나이프로 물감을 두껍게 쌓는 임파스토 화실입니다.
+            메시지에는 웃는 이모티콘을 붙이고, 회의실에서는 표정을 정리하고,
             <br />
-            손끝으로 만든 결 위에 진짜 빛이 내려앉는 걸 봅니다.
+            퇴근길 지하철에서는 아무 생각 없이 화면만 넘깁니다.
           </p>
-          <div className={styles.heroCta}>
-            <Link href="/class" className="btn">
-              클래스 보기
-            </Link>
-            <Link href="/exhibition" className={`btn btn-ghost ${styles.ghostLight}`}>
-              전시실 들어가기
-            </Link>
+          <p>아침엔 휴대폰, 낮엔 모니터, 밤엔 다시 휴대폰. 눈은 하루 내내 스스로 빛나는 납작한 화면을 봅니다.</p>
+          <p className={styles.ask}>그렇게 하루가 끝나면, 삼킨 말들은 어디로 갈까요?</p>
+        </Reveal>
+      </section>
+
+      {/* ── 2. 손 · 촉각 정화 ── */}
+      <section className={styles.handWrap}>
+        <div className={`container ${styles.sec}`}>
+          <Reveal className={styles.mark}>
+            <p className="eyebrow">손</p>
+          </Reveal>
+          <RevealTitle className={styles.secTitle} lines={["밀면, 물감이 밀어냅니다."]} />
+          <Reveal className={styles.secBody} index={1}>
+            <p>
+              나이프로 물감을 누르면 손바닥에 묵직한 저항이 돌아옵니다. 키보드처럼 가볍게 눌리지 않아요. 힘을 준 만큼 물감이
+              밀리고, 밀린 만큼 결이 남습니다.
+            </p>
+            <p>
+              화가 난 날은 세게 밀어내고, 마음이 무거운 날은 천천히 덮습니다. 말로 정리하기 어려운 것은 정리하지 않아도 됩니다.
+              두 시간 동안 손이 할 일을 마치고 나면, 꾹 참았던 것이 조금은 손 밖으로 나와 있습니다.
+            </p>
+          </Reveal>
+          <div className={styles.flow}>
+            <Reveal as="article">
+              <span className={styles.flowNo}>01</span>
+              <h3>누르는 힘</h3>
+              <p>손바닥에 돌아오는 무게. 그날 준 힘이 그대로 물감의 두께가 됩니다.</p>
+            </Reveal>
+            <Reveal as="article" index={1}>
+              <span className={styles.flowNo}>02</span>
+              <h3>미는 방향</h3>
+              <p>거칠게 밀어낸 자리도, 천천히 덮은 자리도 고르게 다듬어지지 않은 채 결로 남습니다.</p>
+            </Reveal>
+            <Reveal as="article" index={2}>
+              <span className={styles.flowNo}>03</span>
+              <h3>멈춘 자리</h3>
+              <p>나이프를 멈춘 곳에는 물감이 솟아 작은 언덕이 생깁니다. 망설인 순간도 흔적이 됩니다.</p>
+            </Reveal>
           </div>
         </div>
-        <div className={styles.heroStage}>
-          <SiteData value={{ settings }}>
-            <HeroView />
-          </SiteData>
-        </div>
       </section>
 
-      {/* ── 공감 ── */}
-      <section className={`container ${styles.intro}`}>
-        <p className="eyebrow">하루의 빛</p>
-        <h2>
-          아침엔 휴대폰, 낮엔 모니터, 밤엔 다시 휴대폰.
-          <br />
-          하루 대부분을 스스로 빛나는 납작한 화면 앞에서 보냅니다.
-        </h2>
-        <p>
-          답장을 쓰고, 숫자를 맞추고, 표정을 정리하는 사이 손은 하루 종일 같은 자리에서 같은 동작만 합니다.
-          이곳에서는 화면을 끄고, 손에 무게가 있는 도구를 쥡니다.
-        </p>
-      </section>
-
-      {/* ── 손끝 → 물감 → 빛 ── */}
-      <section className={styles.flowWrap}>
-        <div className={`container ${styles.flow}`}>
-          <article>
-            <span className={styles.flowNo}>01</span>
-            <h3>손끝</h3>
-            <p>
-              나이프를 누르는 힘, 미는 방향, 멈춘 자리. 그날의 손놀림이 고르게 다듬어지지 않은 채 그대로 물감에 옮겨 갑니다.
-            </p>
-          </article>
-          <article>
-            <span className={styles.flowNo}>02</span>
-            <h3>물감</h3>
-            <p>
-              말로 정리하기 어려운 것은 굳이 정리하지 않아도 됩니다. 거칠게 밀어낸 자리도, 천천히 덮은 자리도 두께가 되어
-              캔버스에 남습니다. 손이 할 일을 마치면 마음 한쪽이 조금 가벼워지기도 합니다.
-            </p>
-          </article>
-          <article>
-            <span className={styles.flowNo}>03</span>
-            <h3>빛</h3>
-            <p>
-              마른 물감의 결에 빛이 닿으면 작은 그림자가 생깁니다. 아침과 저녁의 그림이 다르고, 그날의 손놀림은 그렇게 다시
-              보이는 기억이 됩니다.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      {/* ── 임파스토 ── */}
-      <section className={`container ${styles.split}`}>
-        <div>
-          <p className="eyebrow">Impasto</p>
-          <h2>반죽처럼 두껍게</h2>
-        </div>
-        <div className={styles.splitBody}>
+      {/* ── 3. 빛 · 새로운 시각과 기억 ── */}
+      <section className={`container ${styles.sec}`}>
+        <Reveal className={styles.mark}>
+          <p className="eyebrow">빛</p>
+        </Reveal>
+        <RevealTitle className={styles.secTitle} lines={["같은 그림, 다른 오후."]} />
+        <Reveal className={styles.secBody} index={1}>
           <p>
-            임파스토(impasto)는 이탈리아어로 ‘반죽’입니다. 물감을 몇 밀리미터씩 두껍게 올려 붓과 나이프가 지나간 자리를 입체로
-            남기는 유화 기법이에요. 렘브란트는 밝은 곳에만 물감을 두껍게 올려 빛을 강조했고, 반 고흐는 화면 전체의 붓 터치로
-            움직임을 남겼습니다.
+            마른 물감의 결은 빛을 받아야 보입니다. 오전 창가에서는 결마다 짧은 그림자가 서고, 저녁 조명 아래에서는 색이 깊게
+            가라앉습니다.
           </p>
-          <p>
-            두꺼운 물감은 겉이 먼저 마르고 속은 몇 주에 걸쳐 마릅니다. 그래서 아래층은 얇게, 위로 갈수록 두껍게 올리는
-            ‘팻 오버 린(fat over lean)’ 순서를 지킵니다. 수업에서 차근차근 알려 드려요.
-          </p>
-          <ul className={styles.facts}>
+          <p>집에 걸어 둔 그림은 빛이 바뀔 때마다 조금씩 달라 보이고, 그날의 손놀림은 볼 때마다 새로운 모습으로 다시 기억됩니다.</p>
+        </Reveal>
+        <Reveal className={styles.lightFig} index={2}>
+          <LightShift />
+        </Reveal>
+      </section>
+
+      {/* ── 4. 임파스토 ── */}
+      <section className={styles.handWrap}>
+        <div className={`container ${styles.sec}`}>
+          <Reveal className={styles.mark}>
+            <p className="eyebrow">Impasto</p>
+          </Reveal>
+          <RevealTitle className={styles.secTitle} lines={["반죽처럼 두껍게"]} />
+          <Reveal className={styles.secBody} index={1}>
+            <p>
+              임파스토(impasto)는 이탈리아어로 ‘반죽’입니다. 물감을 몇 밀리미터씩 두껍게 올려 붓과 나이프가 지나간 자리를 입체로
+              남기는 유화 기법이에요. 렘브란트는 밝은 곳에만 물감을 두껍게 올려 빛을 강조했고, 반 고흐는 화면 전체의 붓 터치로
+              움직임을 남겼습니다.
+            </p>
+            <p>
+              두꺼운 물감은 겉이 먼저 마르고 속은 몇 주에 걸쳐 마릅니다. 그래서 아래층은 얇게, 위로 갈수록 두껍게 올리는
+              ‘팻 오버 린(fat over lean)’ 순서를 지킵니다. 수업에서 차근차근 알려 드려요. 그래서 임파스토 그림은 스스로 빛나지
+              않고, 빛을 받아 살아납니다.
+            </p>
+          </Reveal>
+          <Reveal as="ul" className={styles.facts} index={2}>
             <li>
               <strong>입체감</strong>
               <span>손끝에 걸리는 물감의 두께</span>
@@ -112,25 +155,37 @@ export default async function Home() {
               <strong>흔적</strong>
               <span>힘과 방향이 그대로 남는 결</span>
             </li>
-          </ul>
+          </Reveal>
         </div>
       </section>
 
-      {/* ── 이런 분께 ── */}
-      <section className={`container ${styles.forWhom}`}>
-        <h2>이런 분들이 오십니다</h2>
-        <ul>
-          <li>퇴근 후에도 머릿속이 쉽게 꺼지지 않는 분</li>
-          <li>스마트폰 말고 다른 방법으로 쉬어 보고 싶은 분</li>
-          <li>그림은 처음이지만 한 번쯤 해 보고 싶었던 분</li>
-          <li>두 시간 정도는 온전히 손에만 집중하고 싶은 분</li>
+      {/* ── 5. 안심 ── */}
+      <section className={`container ${styles.sec}`}>
+        <Reveal className={styles.mark}>
+          <p className="eyebrow">For you</p>
+        </Reveal>
+        <RevealTitle className={styles.secTitle} lines={["이런 분들이 오십니다"]} />
+        <ul className={styles.forWhomList}>
+          {[
+            "괜찮은 척하느라 하루가 유난히 길었던 분",
+            "퇴근 후에도 머릿속이 쉽게 꺼지지 않는 분",
+            "내 마음을 말이 아닌 다른 방법으로 꺼내 보고 싶은 분",
+            "그림은 처음이지만 한 번쯤 해 보고 싶었던 분",
+          ].map((t, i) => (
+            <Reveal as="li" key={t} index={i}>
+              {t}
+            </Reveal>
+          ))}
         </ul>
-        <p className={styles.noGrade}>잘 그릴 필요는 없습니다. 정답도, 평가도, 마감도 없어요.</p>
+        <Reveal className={styles.noGrade} index={2}>
+          <strong>잘 그릴 필요는 없어요.</strong>
+          <span>보고서도, 마감도, 평가도 없습니다. 틀린 붓 터치는 없어요.</span>
+        </Reveal>
       </section>
 
       {/* ── 클래스 ── */}
       <section className={`container ${styles.classes}`}>
-        <div className={styles.sectionHead}>
+        <Reveal className={styles.sectionHead}>
           <div>
             <p className="eyebrow">Class</p>
             <h2>클래스</h2>
@@ -138,28 +193,45 @@ export default async function Home() {
           <Link href="/class" className="btn btn-ghost btn-sm">
             전체 보기
           </Link>
-        </div>
-        <ClassPreview />
+        </Reveal>
+        <Reveal index={1}>
+          <ClassPreview />
+        </Reveal>
       </section>
 
       {/* ── 전시실 ── */}
       <section className={`container ${styles.exhibit}`}>
-        <Link href="/exhibition" className={styles.exhibitCard}>
-          <div>
-            <p className="eyebrow">Exhibition</p>
-            <h2>손끝의 기록</h2>
-            <p>긴 복도를 따라 걸으며 아홉 점의 작품을 한 점씩 봅니다. 다 보고 나면 복도 끝 벽에 작은 선물이 있어요.</p>
-          </div>
-          <span className={styles.arrow} aria-hidden>
-            →
-          </span>
-        </Link>
+        <Reveal>
+          <Link href="/exhibition" className={styles.exhibitCard}>
+            <div>
+              <p className="eyebrow">Exhibition</p>
+              <h2>손끝의 기록</h2>
+              <p>긴 복도를 따라 걸으며 아홉 점의 작품을 한 점씩 봅니다. 다 보고 나면 복도 끝 벽에 작은 선물이 있어요.</p>
+            </div>
+            <span className={styles.arrow} aria-hidden>
+              →
+            </span>
+          </Link>
+        </Reveal>
+      </section>
+
+      {/* ── 마무리 CTA ── */}
+      <section className={`container ${styles.sec}`}>
+        <RevealTitle className={styles.secTitle} lines={["오늘의 마음을 가지고 오세요.", "나머지는 물감과 함께 천천히 풀어 가요."]} />
+        <Reveal className={styles.closingCta} index={2}>
+          <Link href="/class" className="btn btn-key">
+            클래스 예약하기 <span className="btn-arrow">→</span>
+          </Link>
+          <Link href="/exhibition" className="link-line">
+            전시실 먼저 둘러보기 →
+          </Link>
+        </Reveal>
       </section>
 
       {/* ── 오시는 길 ── */}
-      <section className={`container ${styles.visit}`}>
-        <h2>오시는 길</h2>
-        <dl>
+      <section className={styles.visit}>
+        <Reveal as="h2">오시는 길</Reveal>
+        <Reveal as="dl" index={1}>
           <div>
             <dt>주소</dt>
             <dd>서울 성동구 성수이로 00, 2층 (샘플 주소)</dd>
@@ -172,7 +244,7 @@ export default async function Home() {
             <dt>준비물</dt>
             <dd>없음. 앞치마와 모든 재료가 준비되어 있어요. 유화 물감은 옷에 묻으면 잘 지워지지 않으니 편한 옷차림을 권해요.</dd>
           </div>
-        </dl>
+        </Reveal>
       </section>
     </>
   );

@@ -33,12 +33,9 @@
   gap: 10px;
 }
 
-.logoMark {
-  width: 26px;
-  height: 26px;
-  border-radius: 50% 46% 52% 44%;
-  background: radial-gradient(circle at 35% 30%, #d49a62, #9a5a2c 55%, #5c3216);
-  box-shadow: inset -2px -3px 4px rgb(0 0 0 / 25%);
+/* 미리 만든 공통 화면의 로고: 자리만 잡고, 실제 헤더가 뜨면 그려지며 나타난다 */
+.logoPending {
+  opacity: 0;
 }
 
 .logoText {
@@ -76,7 +73,8 @@
   opacity: 1;
 }
 
-.nav a.active::after {
+/* 밑줄: 호버하면 왼쪽에서 옅게 그어지고, 현재 메뉴는 진하게 */
+.nav a::after {
   content: "";
   position: absolute;
   left: 0;
@@ -85,6 +83,23 @@
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0.45;
+  transition: transform 0.25s ease, opacity 0.25s;
+}
+
+.nav a:hover::after {
+  transform: scaleX(1);
+}
+
+.nav a.active::after {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+.headerDark .nav a::after {
+  background: var(--key);
 }
 
 .navDivider {
@@ -171,6 +186,14 @@
   font-size: 18px;
   color: #f1ebe1;
   margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.footerName svg {
+  width: 26px;
+  height: 26px;
 }
 
 .footerMeta {
@@ -184,8 +207,14 @@
   flex-wrap: wrap;
 }
 
+.footerLinks a {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition: color 0.2s, background-size 0.25s;
+}
+
 .footerLinks a:hover {
   color: #fff;
+  background-size: 100% 1px;
 }
 
 .footerNote {

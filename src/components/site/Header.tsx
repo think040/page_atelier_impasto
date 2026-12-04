@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession } from "@/data/session";
+import LogoMark from "./LogoMark";
 import styles from "./site.module.css";
 
 const NAV = [
@@ -16,6 +17,8 @@ const NAV = [
 export default function Header() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  /** 로고 다시 그리기: 페이지가 바뀌거나 로고를 누를 때마다 key 가 바뀌어 획이 처음부터 다시 그려진다 */
+  const [clicks, setClicks] = useState(0);
   const session = useSession();
   const dark = pathname.startsWith("/exhibition");
 
@@ -26,9 +29,9 @@ export default function Header() {
   return (
     <header className={`${styles.header} ${dark ? styles.headerDark : ""}`}>
       <div className={styles.headerInner}>
-        <Link href="/" className={styles.logo} aria-label="로그아웃 아틀리에 홈">
-          <span className={styles.logoMark} aria-hidden />
-          <span className={styles.logoText}>
+        <Link href="/" className={styles.logo} aria-label="로그아웃 아틀리에 홈" onClick={() => setClicks((n) => n + 1)}>
+          <LogoMark key={`${pathname}#${clicks}`} />
+  <span className={styles.logoText}>
             로그아웃 아틀리에
             <small>LOGOUT ATELIER</small>
           </span>
@@ -72,7 +75,7 @@ export function HeaderShell() {
     <header className={styles.header}>
       <div className={styles.headerInner}>
         <Link href="/" className={styles.logo} aria-label="로그아웃 아틀리에 홈">
-          <span className={styles.logoMark} aria-hidden />
+          <LogoMark animate={false} className={styles.logoPending} />
           <span className={styles.logoText}>
             로그아웃 아틀리에
             <small>LOGOUT ATELIER</small>
