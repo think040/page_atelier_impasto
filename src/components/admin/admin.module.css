@@ -486,3 +486,214 @@
   border: 1px dashed var(--line);
   border-radius: 8px;
 }
+
+
+/* ── 주문: 검색 · 필터 · 묶어보기 ── */
+.orderHeadBtns {
+  display: flex;
+  gap: 6px;
+}
+
+.orderFilters {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-2, transparent);
+}
+
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+}
+
+.filterSearch {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.filterField {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.filterField :global(.select),
+.filterField :global(.input) {
+  font-size: 13.5px;
+  max-width: 320px;
+}
+
+.dateRange {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--ink-2);
+}
+
+.chipOn {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.buyerChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  background: var(--paper-3);
+  font-size: 13px;
+}
+
+.buyerChip button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-2);
+  padding: 2px 6px;
+}
+
+.orderBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.orderSummary {
+  flex: 1 1 auto;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.linkBtn {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.linkBtn:hover {
+  text-decoration-color: currentColor;
+}
+
+.lineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.lineHit {
+  font-weight: 600;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table th.num {
+  text-align: right;
+}
+
+.orderStatus {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--paper-3);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.order_paid {
+  background: #e3efe3;
+  color: #2f6a35;
+}
+
+.order_ready {
+  background: #fbf0dc;
+  color: #8a5a12;
+}
+
+.order_failed,
+.order_canceled {
+  background: #fdecea;
+  color: #b3261e;
+}
+
+.moreBtn {
+  margin-top: 10px;
+}
+
+.groupHead td {
+  background: var(--paper-3);
+}
+
+.groupSub td:first-child {
+  padding-left: 28px;
+  font-size: 13.5px;
+}
+
+.kindTag {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+/* 레슨 영상 미리보기 (관리자 클래스 편집) — 레슨 줄 아래 전체 폭 */
+.videoPreview {
+  grid-column: 1 / -1;
+  order: 1;
+  padding: 4px 0 10px;
+}
+
+.videoPreviewBox {
+  max-width: 640px;
+  aspect-ratio: 16 / 9;
+  background: #111;
+  color: #e9e2d7;
+  border-radius: 8px;
+  overflow: hidden;
+}

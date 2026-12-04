@@ -61,14 +61,26 @@ async function loadWorks(): Promise<StudentWork[]> {
   if (error) throw error;
   return (data as unknown as Row[]).map(toWork);
 }
+/** 한 번에 읽는 주문 수 (Supabase 기본 최대 행 수와 같음) · 안전 상한 */
+const ORDER_PAGE = 1000;
+const ORDER_MAX = 20_000;
+
+/** 주문 전체 — 관리자 화면이 브라우저에서 검색·필터·정렬·묶어보기를 하므로 끝까지 나눠 읽는다 */
 async function loadOrders(): Promise<Order[]> {
-  const { data, error } = await (await sb())
-    .from("orders")
-    .select("id, order_no, user_id, items, amount, status, created_at, order_name, shipping, method, failure_message, profiles(name)")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) throw error;
-  return (data as Row[]).map((o) => ({
+  const client = await sb();
+  const rows: Row[] = [];
+  for (let from = 0; from < ORDER_MAX; from += ORDER_PAGE) {
+    const { data, error } = await client
+      .from("orders")
+      .select("id, order_no, user_id, items, amount, status, created_at, order_name, shipping, method, failure_message, profiles(name)")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false }) // 같은 시각 주문이 페이지 경계에서 겹치거나 빠지지 않게
+      .range(from, from + ORDER_PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data as Row[]));
+    if (data.length < ORDER_PAGE) break;
+  }
+  return rows.map((o) => ({
     id: String(o.order_no ?? o.id),
     userId: String(o.user_id),
     items: (o.items as Order["items"]) ?? [],

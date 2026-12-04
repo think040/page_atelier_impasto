@@ -6,6 +6,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { createLessonUpload, removeLessonVideo, syncLessonVideo } from "@/app/admin/video-actions";
+import VideoPlayer from "@/components/learn/VideoPlayer";
 import { authMode } from "@/data/session";
 import type { Lesson } from "@/data/types";
 import styles from "./admin.module.css";
@@ -23,9 +24,22 @@ const LABEL: Record<Status, string> = {
 /** 처리 상태 확인 간격 (점점 길게, 최대 8번 ≈ 6분) */
 const BACKOFF_MS = [5_000, 10_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000];
 
-export default function LessonVideo({ lesson, saved, onStatus }: { lesson: Lesson; saved: boolean; onStatus: (s: Status) => void }) {
+export default function LessonVideo({
+  lesson,
+  courseSlug,
+  saved,
+  onStatus,
+}: {
+  lesson: Lesson;
+  courseSlug: string;
+  saved: boolean;
+  onStatus: (s: Status) => void;
+}) {
   const status: Status = lesson.videoStatus ?? "none";
   const [open, setOpen] = useState(false);
+  /** 미리보기 플레이어 — 「재생 가능」일 때 누를 때만 불러옴. 값은 열 때마다 새로 (영상 교체 후 새 토큰) */
+  const [preview, setPreview] = useState<number | null>(null);
+  const showPreview = preview !== null && status === "ready" && !open;
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -46,10 +60,21 @@ export default function LessonVideo({ lesson, saved, onStatus }: { lesson: Lesso
   };
 
   return (
+    <>
     <div className={styles.videoCell}>
       <span className={`${styles.videoTag} ${styles[`video_${status}`] ?? ""}`}>{LABEL[status]}</span>
+      {status === "ready" && !open && (
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-expanded={showPreview}
+          onClick={() => setPreview(showPreview ? null : Date.now())}
+        >
+          {showPreview ? "영상 닫기" : "▶ 영상 보기"}
+        </button>
+      )}
       {!open && (
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setMsg(""), setOpen(true))}>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setMsg(""), setPreview(null), setOpen(true))}>
           {status === "none" ? "영상 올리기" : "영상 교체"}
         </button>
       )}
@@ -68,7 +93,10 @@ export default function LessonVideo({ lesson, saved, onStatus }: { lesson: Lesso
             setBusy(true);
             const r = await removeLessonVideo(lesson.id);
             setBusy(false);
-            if (r.ok) onStatus("none");
+            if (r.ok) {
+              setPreview(null);
+              onStatus("none");
+            }
             else setMsg(r.error);
           }}
         >
@@ -105,5 +133,14 @@ export default function LessonVideo({ lesson, saved, onStatus }: { lesson: Lesso
       )}
       {msg && <small className={msg.startsWith("업로드 완료") ? styles.muted : styles.errText}>{msg}</small>}
     </div>
+    {/* 레슨 줄(grid) 아래에 전체 폭으로 — CSS order 로 같은 줄의 체크박스·버튼 뒤에 놓인다 */}
+    {showPreview && (
+      <div className={styles.videoPreview}>
+        <div className={styles.videoPreviewBox}>
+          <VideoPlayer key={preview} lessonId={lesson.id} title={lesson.title} courseSlug={courseSlug} />
+        </div>
+      </div>
+    )}
+    </>
   );
 }

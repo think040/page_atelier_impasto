@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { addComment, deleteComment, toggleLike } from "@/app/community/actions";
+import PhotoZoom from "@/components/three/PhotoZoom";
 import { authMode, useSession } from "@/data/session";
 import type { StudentWork } from "@/data/types";
 import styles from "./community.module.css";
@@ -133,7 +134,12 @@ function PostModal({
       else setError(r.error);
     });
 
+  // 사진만 화면 가득 보기 (전시실 작품 카드와 같은 PhotoZoom). 열려 있으면 이 창의 키 처리는 쉰다
+  const [zoom, setZoom] = useState<{ id: string; ratio: number } | null>(null);
+  const zoomed = zoom?.id === work.id;
+
   useEffect(() => {
+    if (zoomed) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
       if (e.key === "Escape") onClose();
@@ -142,7 +148,10 @@ function PostModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onPrev, onNext]);
+  }, [onClose, onPrev, onNext, zoomed]);
+
+  const [ratio, setRatio] = useState<{ id: string; r: number } | null>(null);
+  const openZoom = () => setZoom({ id: work.id, ratio: ratio?.id === work.id ? ratio.r : 1 });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,7 +183,19 @@ function PostModal({
       <article className={styles.post} onClick={(e) => e.stopPropagation()}>
         <div className={styles.media}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={work.image} alt={`${work.studentName} 수강생 작품 「${work.title}」`} />
+          <img
+            src={work.image}
+            alt={`${work.studentName} 수강생 작품 「${work.title}」`}
+            onLoad={(e) => {
+              const im = e.currentTarget;
+              if (im.naturalWidth && im.naturalHeight) setRatio({ id: work.id, r: im.naturalWidth / im.naturalHeight });
+            }}
+            onDoubleClick={openZoom}
+            title="더블클릭하면 크게 보기"
+          />
+          <button className={styles.zoomBtn} onClick={openZoom} aria-label="사진 크게 보기" title="사진 크게 보기">
+            ⤢
+          </button>
         </div>
         <div className={styles.panel}>
           <header className={styles.postHead}>
@@ -259,6 +280,11 @@ function PostModal({
         <button className={`${styles.nav} ${styles.navNext}`} onClick={(e) => (e.stopPropagation(), onNext())} aria-label="다음">
           ›
         </button>
+      )}
+      {zoomed && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <PhotoZoom src={work.image} alt={`${work.studentName} 수강생 작품 「${work.title}」`} ratio={zoom.ratio} onClose={() => setZoom(null)} />
+        </div>
       )}
     </div>
   );

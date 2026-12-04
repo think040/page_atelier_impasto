@@ -1,4 +1,4 @@
-// 전시실 카메라: 작품 투어(자동 이동) + PC 수동 조작(키보드/마우스, 이동 범위 제한)
+// 전시실 카메라: 작품 투어(자동 이동) + PC 수동 조작(키보드/마우스) + 터치 자유 조작(「3D 조작」), 이동 범위 제한
 //
 // 작품을 누르면
 //   ① 가는 방향의 복도 끝(좁은 벽)을 바라보도록 회전
@@ -47,6 +47,9 @@ const BOUNDS_SLACK = 0.05;
 /** 모아보기 → 처음 위치 크레인 이동: 최고 높이 · 시선 숙임 */
 const CRANE_LIFT = 0.35;
 const CRANE_TILT = 6 * DEG;
+/** 터치 자유 조작: 화면 높이만큼 손가락을 벌리면 앞으로(m) · 두 손가락을 화면 높이만큼 끌면 옆·위아래로(m) */
+const TOUCH_DOLLY_M = 4;
+const TOUCH_PAN_M = 2;
 
 /** 두 회전 사이의 각(rad) */
 function rotAngle(a: quaternion, b: quaternion): number {
@@ -433,18 +436,110 @@ export class TourController implements Controller {
     this.camera.rotation = this.math.eulerZXY(pitch * DEG, yaw * DEG, 0);
   }
 
+  /**
+   * 터치 자유 조작 한 단계 — 화면을 「잡고 끄는」 느낌 (스트리트 뷰와 같은 방향)
+   *  - look: 한 손가락 이동량(px) → 둘러보기 (오른쪽으로 끌면 왼쪽을 봄)
+   *  - spread: 두 손가락 사이 거리 변화(px) → 앞뒤 이동 (벌리면 앞으로)
+   *  - pan: 두 손가락 가운데 이동량(px) → 좌우·높이 이동 (오른쪽으로 끌면 왼쪽으로, 위로 끌면 아래로)
+   *  - viewH: 화면 높이(px). 이동량은 화면 높이 기준이라 기기 크기와 상관없이 같은 손짓 = 같은 거리
+   */
+  touchStep(viewH: number, look: { dx: number; dy: number } | null, spread = 0, pan = { dx: 0, dy: 0 }) {
+    this.interrupt();
+    if (look) this.rotateBy(-look.dx * this.lookSpeed, -look.dy * this.lookSpeed);
+    if (spread || pan.dx || pan.dy) {
+      const h = Math.max(viewH, 1);
+      const f = this.math.forward(this.camera.rotation);
+      const fwd = f3.normalize([f[0], 0, f[2]]);
+      const right: float3 = [fwd[2], 0, -fwd[0]];
+      const s = this.moveSpeed / 2.2; // 관리자 Move Speed 를 그대로 따름 (기본 2.2 = 1배)
+      const ahead = ((spread * TOUCH_DOLLY_M) / h) * s;
+      const side = ((-pan.dx * TOUCH_PAN_M) / h) * s;
+      const up = ((pan.dy * TOUCH_PAN_M) / h) * s;
+      this.moveBy(f3.add(f3.add(f3.scale(fwd, ahead), f3.scale(right, side)), [0, up, 0]));
+    }
+    this.userMoved = true;
+    this.engine.requestRender();
+  }
+
   // ── 입력 ──
+  /** 터치 자유 조작(「3D 조작」 켬): 한 손가락 둘러보기 · 두 손가락 핀치 앞뒤 · 두 손가락 끌기 좌우·높이. 끄면 탭·스와이프 투어 */
+  freeTouch = false;
+
   attach(el: HTMLElement): () => void {
     let down: { id: number; x: number; y: number; t: number; type: string } | null = null;
     let dragged = false;
     let last = { x: 0, y: 0 };
+    // 자유 조작 중인 손가락들 · 두 손가락 상태 · 이번 손짓에 두 손가락을 썼는지(그러면 탭으로 보지 않음)
+    const touches = new Map<number, { x: number; y: number }>();
+    let pinch = { dist: 0, cx: 0, cy: 0 };
+    let multi = false;
+    const pinchState = () => {
+      const [a, b] = [...touches.values()];
+      return a && b ? { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 } : { dist: 0, cx: 0, cy: 0 };
+    };
 
     const ndc = (e: PointerEvent): [number, number] => {
       const r = el.getBoundingClientRect();
       return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2];
     };
 
+    const tap = (e: PointerEvent) => {
+      const [x, y] = ndc(e);
+      const hit = this.engine.pick(x, y);
+      if (hit !== null) {
+        if (hit >= N) this.onOpenImage?.(hit - N);
+        else if (hit === this.state.focus) this.onOpenImage?.(hit);
+        else this.goTo(hit);
+      }
+    };
+
+    // ── 터치 자유 조작 ──
+    const freeDown = (e: PointerEvent) => {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      el.setPointerCapture(e.pointerId);
+      if (touches.size === 1) {
+        down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
+        last = { x: e.clientX, y: e.clientY };
+        dragged = false;
+        multi = false;
+      } else {
+        multi = true;
+        pinch = pinchState();
+      }
+    };
+    const freeMove = (e: PointerEvent) => {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const h = el.clientHeight;
+      if (touches.size >= 2) {
+        const p = pinchState();
+        if (pinch.dist > 0 && p.dist > 0) this.touchStep(h, null, p.dist - pinch.dist, { dx: p.cx - pinch.cx, dy: p.cy - pinch.cy });
+        pinch = p;
+        return;
+      }
+      if (!down || e.pointerId !== down.id) return;
+      if (!dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) dragged = true;
+      if (dragged) this.touchStep(h, { dx: e.clientX - last.x, dy: e.clientY - last.y });
+      last = { x: e.clientX, y: e.clientY };
+    };
+    const freeUp = (e: PointerEvent) => {
+      touches.delete(e.pointerId);
+      pinch = { dist: 0, cx: 0, cy: 0 };
+      if (touches.size === 0) {
+        if (down && !dragged && !multi) tap(e);
+        down = null;
+        return;
+      }
+      if (touches.size === 1) {
+        // 두 손가락 → 한 손가락: 남은 손가락으로 이어서 둘러보기 (튀지 않게 기준점을 다시 잡음)
+        const [[id, p]] = [...touches.entries()];
+        down = { id, x: p.x, y: p.y, t: performance.now(), type: "touch" };
+        last = { ...p };
+        dragged = true;
+      } else pinch = pinchState();
+    };
+
     const onDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch" && (this.freeTouch || touches.size)) return freeDown(e);
       if (down) return;
       down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
       last = { x: e.clientX, y: e.clientY };
@@ -452,6 +547,7 @@ export class TourController implements Controller {
       el.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
+      if (touches.has(e.pointerId)) return freeMove(e);
       if (!down) {
         // 호버: 커서 모양
         if (e.pointerType === "mouse") {
@@ -474,18 +570,12 @@ export class TourController implements Controller {
       last = { x: e.clientX, y: e.clientY };
     };
     const onUp = (e: PointerEvent) => {
+      if (touches.has(e.pointerId)) return freeUp(e);
       if (!down || e.pointerId !== down.id) return;
       const d = down;
       down = null;
-      if (!dragged) {
-        const [x, y] = ndc(e);
-        const hit = this.engine.pick(x, y);
-        if (hit !== null) {
-          if (hit >= N) this.onOpenImage?.(hit - N);
-          else if (hit === this.state.focus) this.onOpenImage?.(hit);
-          else this.goTo(hit);
-        }
-      } else if (d.type !== "mouse") {
+      if (!dragged) tap(e);
+      else if (d.type !== "mouse") {
         // 터치 스와이프: 왼쪽 → 다음, 오른쪽 → 이전
         const dx = e.clientX - d.x;
         const dt = performance.now() - d.t;
