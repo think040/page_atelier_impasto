@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import LogoMark from "./LogoMark";
 import styles from "./site.module.css";
 
 export default function Footer() {
@@ -11,7 +12,10 @@ export default function Footer() {
     <footer className={styles.footer}>
       <div className={`container ${styles.footerInner}`}>
         <div>
-          <p className={styles.footerName}>로그아웃 아틀리에</p>
+          <p className={styles.footerName}>
+            <LogoMark animate={false} />
+            로그아웃 아틀리에
+          </p>
           <p className={styles.footerMeta}>
             서울 성동구 성수이로 00, 2층 · 화–일 11:00–21:00 · 02-000-0000
           </p>

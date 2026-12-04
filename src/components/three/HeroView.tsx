@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { HeroInspector } from "@/components/hero/HeroInspector";
 import { HERO_ARTWORK } from "@/scene/artworks";
@@ -18,8 +18,9 @@ import styles from "./hero.module.css";
  * 소개 페이지 히어로: 임파스토 작품 한 점을 위한 3D 감상실 (Raster + Directional + 바닥 반사)
  * 카메라·인스펙터는 <참고1>(page_wgpu_hmap)과 같은 방식. 인스펙터 값은 저장되지 않는 체험용이다.
  */
-export default function HeroView() {
+export default function HeroView({ children }: { children?: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** 「3D 조작」 — 터치: 손가락으로 회전·줌 / PC: 휠 줌·방향키. 꺼져 있으면 휠·터치·방향키는 페이지 스크롤 (드래그 회전은 늘 됨) */
   const [touch3d, setTouch3d] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -41,7 +42,7 @@ export default function HeroView() {
 
   const make = useCallback<ControllerFactory<OrbitController>>((math, engine, settings) => {
     const c = new OrbitController(math, { ...heroPose(settings.camera), fov: settings.camera.fov }, HERO_CAMERA_LIMITS, () => engine.canvasAspect(), HERO_COLLIDER);
-    const detach = c.attach(canvasRef.current!, { allowTouch: () => touchRef.current });
+    const detach = c.attach(canvasRef.current!, { allowTouch: () => touchRef.current, allowWheel: () => touchRef.current });
     return { controller: c, cleanup: detach };
   }, []);
 
@@ -64,21 +65,81 @@ export default function HeroView() {
     h.controller?.setHome(heroPose(cam));
   }, [h.controller, cam]);
 
+  // 소개글이 겹치는 넓은 화면에서는 작품을 오른쪽으로 민다 (렌즈 이동 — 회전·줌 중심은 작품 그대로).
+  // 글 칸 폭만큼 밀어 작품이 글 오른쪽 빈 곳의 가운데쯤 오게. 좁은 화면(글이 아래)·인스펙터를 열었을 때는 가운데
+  const stageRef = useRef<HTMLDivElement>(null);
+  const hasOverlay = !!children;
+  useEffect(() => {
+    const ctrl = h.controller;
+    const eng = h.engine;
+    const stage = stageRef.current;
+    if (!ctrl || !eng || !stage) return;
+    let raf = 0;
+    const target = () => {
+      const w = stage.clientWidth;
+      if (!hasOverlay || panelOpen || w <= 900) return 0;
+      const text = stage.querySelector<HTMLElement>(`.${styles.overlay} > *`)?.offsetWidth ?? 520;
+      return Math.min(text / w, 0.32);
+    };
+    const go = (animate: boolean) => {
+      cancelAnimationFrame(raf);
+      const from = ctrl.camera.shiftX ?? 0;
+      const to = target();
+      if (Math.abs(to - from) < 1e-4) return;
+      if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        ctrl.camera.shiftX = to;
+        eng.requestRender();
+        return;
+      }
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / 450);
+        const e = 1 - (1 - k) ** 3;
+        ctrl.camera.shiftX = from + (to - from) * e;
+        eng.requestRender();
+        if (k < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    };
+    go(ctrl.camera.shiftX !== undefined); // 처음엔 바로, 인스펙터 열고 닫을 땐 부드럽게
+    const ro = new ResizeObserver(() => go(false));
+    ro.observe(stage);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [h.controller, h.engine, panelOpen, hasOverlay]);
+
+  // 3D 조작을 켠 채 아래로 스크롤해 히어로가 거의 안 보이면 자동으로 끈다 (돌아왔을 때 휠이 갇히지 않게)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!touch3d || !stage) return;
+    const io = new IntersectionObserver(([e]) => e.intersectionRatio < 0.3 && setTouch3d(false), { threshold: [0, 0.3] });
+    io.observe(stage);
+    return () => io.disconnect();
+  }, [touch3d]);
+
   const change = (next: SceneSettings) => {
     setLocal(next);
     setDirty(true);
   };
 
   return (
-    <div className={styles.stage}>
+    <div ref={stageRef} className={styles.stage}>
       <canvas
         ref={canvasRef}
         className={styles.canvas}
         style={{ touchAction: touch3d ? "none" : "pan-y" }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        aria-label={`3D 작품 감상실: ${HERO_ARTWORK.title}. 드래그해서 각도를 바꾸고, 클릭 후 휠로 가까이 볼 수 있습니다.`}
+        aria-label={`3D 작품 감상실: ${HERO_ARTWORK.title}. 드래그해서 각도를 바꿀 수 있고, 「3D 조작」을 켜면 휠로 가까이 볼 수 있습니다.`}
       />
+      {/* 3D 위에 겹치는 소개글 (홈에서 넘겨줌). 글 영역은 마우스를 통과시키고, 인스펙터를 열면 비켜 준다 */}
+      {children && (
+        <div className={`${styles.overlay} ${panelOpen ? styles.overlayAway : ""}`} aria-hidden={panelOpen || undefined}>
+          {children}
+        </div>
+      )}
       {site.render.showFps && isAdmin && h.status === "ready" && <FpsBadge stats={h.stats} />}
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
       {h.status === "error" && (
@@ -92,11 +153,20 @@ export default function HeroView() {
           <span className={styles.plate}>
             {HERO_ARTWORK.title}, {HERO_ARTWORK.year} · {HERO_ARTWORK.medium}
             <span className={styles.hint}>
-              {focused ? " · 휠 줌 · 우클릭 이동 · WASD/QE · Esc 해제" : " · 드래그 회전 · 클릭 후 휠로 가까이"}
+              {touch3d
+                ? focused
+                  ? " · 휠 줌 · 우클릭 이동 · WASD/QE"
+                  : " · 휠 줌 · 우클릭 이동"
+                : " · 드래그 회전 · 「3D 조작」을 켜면 휠로 가까이"}
             </span>
           </span>
           <div className={styles.buttons}>
-            <button className={`${styles.chip} ${styles.touchOnly} ${touch3d ? styles.chipOn : ""}`} onClick={() => setTouch3d((v) => !v)} aria-pressed={touch3d}>
+            <button
+              className={`${styles.chip} ${touch3d ? styles.chipOn : ""}`}
+              onClick={() => setTouch3d((v) => !v)}
+              aria-pressed={touch3d}
+              title={touch3d ? "끄면 휠·방향키가 다시 페이지를 스크롤해요" : "켜면 휠로 가까이 보고, 방향키·WASD 로 움직일 수 있어요"}
+            >
               {touch3d ? "3D 조작 켜짐" : "3D 조작"}
             </button>
             <button className={styles.chip} onClick={() => h.controller?.reset(true)}>

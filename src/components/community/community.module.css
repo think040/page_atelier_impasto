@@ -17,9 +17,9 @@
   width: clamp(76px, 14vw, 140px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #d49a62, #9a5a2c 55%, #5c3216);
+  background: radial-gradient(circle at 35% 30%, #dbe8c5, #b7cf8f 42%, #4f6a31);
   outline: 3px solid var(--paper);
-  box-shadow: 0 0 0 5px #c79363;
+  box-shadow: 0 0 0 5px var(--key-hover);
 }
 
 .profileText {
@@ -47,8 +47,8 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin-top: 4px;
+  gap: clamp(6px, 1.2vw, 14px);
+  margin-top: 8px;
 }
 
 .tile {
@@ -162,7 +162,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #e3b07f, #9a5a2c);
+  background: linear-gradient(135deg, #d3e3b8, #5f7d3a);
 }
 
 .avatarGray {
@@ -332,4 +332,41 @@
 .zoomBtn:focus-visible {
   opacity: 1;
   background: rgb(20 18 16 / 85%);
+}
+
+/* 마이크로 인터랙션: 타일 사진이 천천히 다가온다 */
+.tile img {
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tile:hover img,
+.tile:focus-visible img {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile img {
+    transition: none;
+  }
+}
+
+/* 사진: 바탕에서 살짝 뜬 카드 사진 (얕은 그림자, 올리면 조금 더 뜸) */
+.tile {
+  border-radius: 6px;
+  box-shadow: var(--shadow-photo);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;
+}
+
+.tile:hover,
+.tile:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-photo-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .tile:hover {
+    transition: none;
+    transform: none;
+  }
 }

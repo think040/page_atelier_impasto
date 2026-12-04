@@ -65,6 +65,8 @@ export interface CameraState {
   position: float3;
   rotation: quaternion;
   fovY: number; // 도
+  /** 화면 가로 렌즈 이동 (NDC, + = 오른쪽). 카메라·회전 중심은 그대로 두고 그림만 옆으로 민다 (히어로: 왼쪽 글과 균형) */
+  shiftX?: number;
 }
 
 export interface Controller {
@@ -985,7 +987,7 @@ export class Engine {
     const cam = this.controller?.camera;
     if (!cam) return null;
     const t = Math.tan((cam.fovY * DEG) / 2);
-    const local: float3 = [ndcX * t * this.aspect, ndcY * t, 1];
+    const local: float3 = [(ndcX - (cam.shiftX ?? 0)) * t * this.aspect, ndcY * t, 1];
     return { origin: cam.position, dir: f3.normalize(this.math.rotate(cam.rotation, local)) };
   }
 
@@ -1304,6 +1306,9 @@ export class Engine {
     // 카메라 (wasm SIMD)
     this.math.view(cam.position, cam.rotation, this.view);
     this.math.perspective(cam.fovY * DEG, this.aspect, 0.05, this.setup.zFar, this.proj);
+    // 렌즈 이동: clip.x += shiftX · clip.w (열 우선 행렬의 x 행에 w 행을 더함 — 원근·깊이는 그대로)
+    const shift = cam.shiftX ?? 0;
+    if (shift) for (let c = 0; c < 4; c++) this.proj[c * 4] += shift * this.proj[c * 4 + 3];
     this.math.mul(this.proj, this.view, this.viewProj);
     this.writeFrame(this.frameMain, this.view, this.viewProj, cam.position, false, time);
 

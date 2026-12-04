@@ -167,7 +167,7 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
             </Link>
           )
         ) : (
-          <button className="btn" onClick={addToCart} disabled={pickOne && !pick}>
+          <button className="btn btn-key" onClick={addToCart} disabled={pickOne && !pick}>
             {offline ? "신청하기" : "수강 신청"}
           </button>
         )}

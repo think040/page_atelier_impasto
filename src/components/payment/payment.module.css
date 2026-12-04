@@ -199,3 +199,8 @@
   grid-template-columns: 1fr auto;
   gap: 8px;
 }
+
+/* 사진: 바탕에서 살짝 뜬 카드 사진 */
+.line img {
+  box-shadow: var(--shadow-photo);
+}

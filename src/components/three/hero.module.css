@@ -100,3 +100,39 @@
     display: none;
   }
 }
+
+/* ── 3D 위에 겹치는 소개글 ──
+   글 영역은 마우스·터치를 통과시켜 뒤의 3D 를 그대로 드래그하고, 링크·버튼만 눌린다. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(18 16 14 / 86%) 0%, rgb(18 16 14 / 58%) 34%, rgb(18 16 14 / 0%) 62%);
+  transition: opacity 0.3s ease;
+}
+
+.overlay a,
+.overlay button {
+  pointer-events: auto;
+}
+
+/* 인스펙터를 열면 비켜 준다 */
+.overlayAway {
+  opacity: 0;
+}
+
+.overlayAway a,
+.overlayAway button {
+  pointer-events: none;
+}
+
+.controls {
+  z-index: 3;
+}
+
+@media (max-width: 900px) {
+  .overlay {
+    background: linear-gradient(180deg, rgb(18 16 14 / 0%) 34%, rgb(18 16 14 / 72%) 58%, rgb(18 16 14 / 92%) 100%);
+  }
+}

@@ -224,8 +224,12 @@ export class OrbitController implements Controller {
     return { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
   }
 
-  /** 입력 연결. allowTouch 가 false 면 터치는 페이지 스크롤에 양보한다 */
-  attach(el: HTMLElement, opts: { allowTouch: () => boolean }): () => void {
+  /**
+   * 입력 연결. allowTouch 가 false 면 터치는 페이지 스크롤에 양보한다.
+   * allowWheel 을 주면 휠 줌은 그 값이 true 일 때만(PC 「3D 조작」 켜짐) — 꺼져 있으면 휠은 늘 페이지 스크롤.
+   * 주지 않으면 예전처럼 캔버스가 포커스된 경우에만 줌.
+   */
+  attach(el: HTMLElement, opts: { allowTouch: () => boolean; allowWheel?: () => boolean }): () => void {
     this.el = el;
     const abort = new AbortController();
     const o = { signal: abort.signal };
@@ -279,8 +283,9 @@ export class OrbitController implements Controller {
     el.addEventListener(
       "wheel",
       (e) => {
-        // 페이지 스크롤을 막지 않도록, 캔버스가 포커스된 경우에만 줌
-        if (!this.enabled || document.activeElement !== el) return;
+        // 페이지 스크롤을 막지 않도록: 3D 조작이 켜졌을 때만(또는 포커스된 경우에만) 줌
+        if (!this.enabled) return;
+        if (opts.allowWheel ? !opts.allowWheel() : document.activeElement !== el) return;
         e.preventDefault();
         this.stopAnim();
         this.userMoved = true;
@@ -295,6 +300,8 @@ export class OrbitController implements Controller {
           el.blur();
           return;
         }
+        // PC 「3D 조작」이 꺼져 있으면 방향키·스페이스 등은 페이지 스크롤에 양보
+        if (opts.allowWheel && !opts.allowWheel()) return;
         const handled = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
         if (handled.includes(e.code)) {
           e.preventDefault();

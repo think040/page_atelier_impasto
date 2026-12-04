@@ -135,7 +135,7 @@ export default function CartView() {
                 {error}
               </p>
             )}
-            <button className="btn" onClick={pay} disabled={busy || blocked}>
+            <button className="btn btn-key" onClick={pay} disabled={busy || blocked}>
               {busy ? "주문 만드는 중…" : user ? `${won(total)} 결제하기` : "로그인 후 결제"}
             </button>
             <p className={styles.testNote}>

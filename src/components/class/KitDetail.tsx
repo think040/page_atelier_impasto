@@ -72,7 +72,7 @@ export default function KitDetail({ kit, courses }: { kit: Kit; courses: Course[
           <input className="input" type="number" min={1} max={kit.stock} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} />
         </label>
         <button
-          className="btn"
+          className="btn btn-key"
           disabled={kit.stock <= 0}
           onClick={() => {
             cart.add({ kind: "kit", id: kit.id, qty });
