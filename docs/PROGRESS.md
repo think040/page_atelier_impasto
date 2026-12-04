@@ -9,7 +9,7 @@
 ## 0. 다음에 시작할 때 먼저 볼 것
 
 - **Git 상태 (2026-12-03)**: 3단계(3-1~3-5) + 배포 설정을 `feature/stage3-supabase` 에서 커밋 3개(DB · 앱 · 배포 설정/문서)로 정리 → push → `main` 에 `--no-ff` 병합·push (사용자 승인). 작업 브랜치는 2026-12-03 사용자 요청으로 원격·로컬 모두 삭제 → **브랜치는 `main` 하나**
-- **2026-12-04**: `feature/orders-gallery-touch-video` → **`main` 병합·push 완료** (주문 검색·필터·묶어보기·CSV / 갤러리 3:4·확대 / 전시실 터치 3D 조작 / 관리자 영상 보기) — 6장 20번. 사용자 휴대폰 확인 대기
+- **2026-12-04**: `feature/orders-gallery-touch-video` → **`main` 병합·push 완료, 작업 브랜치 삭제** (주문 검색·필터·묶어보기·CSV / 갤러리 3:4·확대 / 전시실 터치 3D 조작 / 관리자 영상 보기) — 6장 20번. 사용자 휴대폰 확인 대기
 - 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
 - (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
