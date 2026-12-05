@@ -1,8 +1,8 @@
 // 엔진에 넘길 장면 구성 (캔버스 인스턴스, 이미지, 그림자 범위)
 import type { WasmMath } from "@/math/wasm";
 import type { SceneSetup } from "@/gpu/engine";
-import { HERO_ARTWORK } from "./artworks";
 import { artworkStore } from "./artworkStore";
+import { heroArtworkStore, heroCanvasSize, type HeroArtwork } from "./heroArtworks";
 import { GALLERY, HERO_TARGET, gridPlacement, heroPlacement, wallPlacement, type Placement } from "./layout";
 
 function instanceFrom(math: WasmMath, p: Placement, layer: number, kind: number) {
@@ -35,14 +35,17 @@ export function gallerySetup(math: WasmMath): SceneSetup {
   };
 }
 
-export function heroSetup(math: WasmMath): SceneSetup {
+/** 아틀리에 구성. art = 걸 작품 (기본: 관리자 미리보기 선택 → 대표 작품) */
+export function heroSetup(math: WasmMath, art: HeroArtwork = heroArtworkStore.initial()): SceneSetup {
+  const size = heroCanvasSize(art);
   return {
     kind: "hero",
-    images: [HERO_ARTWORK.color],
-    heroHeight: HERO_ARTWORK.height,
-    canvases: [{ instance: instanceFrom(math, heroPlacement(), 0, 2), withFront: false }],
+    images: [art.color],
+    heroHeight: art.height,
+    canvases: [{ instance: instanceFrom(math, heroPlacement(size), 0, 2), withFront: false }],
     dirShadowCenter: [HERO_TARGET[0], HERO_TARGET[1], -0.03],
-    dirShadowHalf: 1.25,
+    // 그림자 영역: 작품이 크면 넓힌다 (90cm 이하는 이전과 같은 1.25m)
+    dirShadowHalf: Math.max(1.25, Math.max(size[0], size[1]) / 2 + 0.5),
     clearColor: { r: 0.018, g: 0.016, b: 0.014, a: 1 },
     zFar: 40,
   };

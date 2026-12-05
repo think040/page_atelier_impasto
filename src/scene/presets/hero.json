@@ -31,7 +31,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.2,
-            "autoRotate": 0,
             "id": "sun",
             "name": "Directional Light",
             "kind": "directional"
@@ -115,7 +114,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.2,
-            "autoRotate": 0,
             "id": "sun",
             "name": "Directional Light",
             "kind": "directional"
@@ -199,7 +197,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.2,
-            "autoRotate": 0,
             "id": "sun",
             "name": "Directional Light",
             "kind": "directional"

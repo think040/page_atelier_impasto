@@ -72,3 +72,9 @@
   opacity: 0.3;
   cursor: default;
 }
+
+/* reserve: ▲▼ 가 보일 때 첫 요소 오른쪽을 비워 둔다 (▲▼ 가 보이는 조건과 똑같이) */
+.reserve:hover:not(:has(.item:hover)) > :first-child,
+.reserve:focus-within:not(:has(.item:focus-within)) > :first-child {
+  padding-right: var(--sort-reserve);
+}

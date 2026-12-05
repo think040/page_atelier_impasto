@@ -8,6 +8,7 @@ import { won } from "@/lib/format";
 import { ImageInput, ImageList } from "./ImageInput";
 import LessonVideo from "./LessonVideo";
 import styles from "./admin.module.css";
+import { NumInput } from "@/components/ui/NumInput";
 
 function blankCourse(type: Course["type"]): Course {
   return {
@@ -224,7 +225,7 @@ function CourseEditor({
           </label>
           <label className="field">
             <span>가격 (원)</span>
-            <input className="input" type="number" min={0} step={1000} value={c.price} onChange={(e) => set({ price: Number(e.target.value) || 0 })} />
+            <NumInput className="input" min={0} step={1000} value={c.price} onChange={(v) => set({ price: Math.max(0, Math.round(v)) })} />
           </label>
           <label className="field">
             <span>난이도</span>
@@ -243,7 +244,7 @@ function CourseEditor({
             </label>
             <label className="field">
               <span>정원 (회차당)</span>
-              <input className="input" type="number" min={1} value={c.capacity ?? 6} onChange={(e) => set({ capacity: Number(e.target.value) || 1 })} />
+              <NumInput className="input" min={1} value={c.capacity ?? 6} onChange={(v) => set({ capacity: Math.max(1, Math.round(v)) })} />
             </label>
           </div>
         )}
@@ -286,7 +287,7 @@ function CourseEditor({
                 {sec.lessons.map((l, li) => (
                   <div key={l.id} className={styles.lessonRow}>
                     <input className="input" value={l.title} onChange={(e) => setLesson(si, li, { title: e.target.value })} placeholder="제목" />
-                    <input className="input" type="number" min={1} value={l.durationMin} onChange={(e) => setLesson(si, li, { durationMin: Number(e.target.value) || 1 })} title="분" />
+                    <NumInput className="input" min={1} value={l.durationMin} onChange={(v) => setLesson(si, li, { durationMin: Math.max(1, Math.round(v)) })} title="분" />
                     {offline ? (
                       <>
                         <input className="input" type="date" value={l.schedule?.date ?? ""} onChange={(e) => setLesson(si, li, { schedule: { ...l.schedule!, date: e.target.value } })} />

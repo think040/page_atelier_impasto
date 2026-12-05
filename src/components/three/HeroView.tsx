@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { HeroInspector } from "@/components/hero/HeroInspector";
-import { HERO_ARTWORK } from "@/scene/artworks";
 import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera";
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { useSiteSettings } from "@/scene/useSiteSettings";
 import { useSession } from "@/data/session";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
+import { useHeroArtwork, useHeroHomeFit } from "./useHeroArtwork";
 import Loader from "./Loader";
 import FpsBadge from "./FpsBadge";
 import styles from "./hero.module.css";
@@ -50,24 +50,40 @@ export default function HeroView({ children }: { children?: ReactNode }) {
     followStore: false,
     initialSettings: () => localRef.current,
     restartKey: local.render.quality,
+    heroArtwork: () => artRef.current,
   });
 
   useEffect(() => {
     h.engine?.setSettings(local);
   }, [local, h.engine]);
 
+  // 걸린 작품 (재생 목록 · 자동 전환)
+  const stageRef = useRef<HTMLDivElement>(null);
+  const art = useHeroArtwork(h.engine, stageRef, "site");
+  // 엔진을 (다시) 만들 때 지금 재생 중인 작품으로 (위 useSceneEngine 이 비동기로 읽는다)
+  const artRef = useRef(art);
+  artRef.current = art;
+
+  // 조명 애니메이션: 「동작 줄이기」를 켠 방문자는 멈춘 상태로. 체험 패널에서 직접 켜면 그대로 움직인다
+  const [animForced, setAnimForced] = useState(false);
+  useEffect(() => {
+    const eng = h.engine;
+    if (!eng) return;
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => eng.setAnimAllowed(animForced || !mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [h.engine, animForced]);
+
   // 관리자가 기본 시점을 바꾸면 '기본 시점' 버튼의 목적지를 갱신 (fps 표시도 관리자 설정을 따른다)
   const site = useSiteSettings().hero;
   // FPS 표시는 설정이 켜져 있어도 관리자(강사) 계정에게만
   const isAdmin = useSession().user?.role === "instructor";
   const cam = site.camera;
-  useEffect(() => {
-    h.controller?.setHome(heroPose(cam));
-  }, [h.controller, cam]);
 
   // 소개글이 겹치는 넓은 화면에서는 작품을 오른쪽으로 민다 (렌즈 이동 — 회전·줌 중심은 작품 그대로).
   // 글 칸 폭만큼 밀어 작품이 글 오른쪽 빈 곳의 가운데쯤 오게. 좁은 화면(글이 아래)·인스펙터를 열었을 때는 가운데
-  const stageRef = useRef<HTMLDivElement>(null);
   const hasOverlay = !!children;
   useEffect(() => {
     const ctrl = h.controller;
@@ -110,6 +126,9 @@ export default function HeroView({ children }: { children?: ReactNode }) {
     };
   }, [h.controller, h.engine, panelOpen, hasOverlay]);
 
+  // 기본 시점을 작품 크기·화면 비율에 맞춘다 (렌즈 이동을 정한 뒤 — 그래서 위 효과 다음에 둔다)
+  useHeroHomeFit(h.controller, h.engine, cam, art, stageRef);
+
   // 3D 조작을 켠 채 아래로 스크롤해 히어로가 거의 안 보이면 자동으로 끈다 (돌아왔을 때 휠이 갇히지 않게)
   useEffect(() => {
     const stage = stageRef.current;
@@ -132,7 +151,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
         style={{ touchAction: touch3d ? "none" : "pan-y" }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        aria-label={`3D 작품 감상실: ${HERO_ARTWORK.title}. 드래그해서 각도를 바꿀 수 있고, 「3D 조작」을 켜면 휠로 가까이 볼 수 있습니다.`}
+        aria-label={`3D 작품 감상실: ${art.title}. 드래그해서 각도를 바꿀 수 있고, 「3D 조작」을 켜면 휠로 가까이 볼 수 있습니다.`}
       />
       {/* 3D 위에 겹치는 소개글 (홈에서 넘겨줌). 글 영역은 마우스를 통과시키고, 인스펙터를 열면 비켜 준다 */}
       {children && (
@@ -145,13 +164,13 @@ export default function HeroView({ children }: { children?: ReactNode }) {
       {h.status === "error" && (
         <div className={styles.fallback}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={HERO_ARTWORK.color} alt={HERO_ARTWORK.title} />
+          <img src={art.color} alt={art.title} />
         </div>
       )}
       {h.status === "ready" && (
         <div className={styles.controls}>
           <span className={styles.plate}>
-            {HERO_ARTWORK.title}, {HERO_ARTWORK.year} · {HERO_ARTWORK.medium}
+            {art.title}, {art.year} · {art.medium}
             <span className={styles.hint}>
               {touch3d
                 ? focused
@@ -192,6 +211,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
             setDirty(false);
           }}
           onClose={() => setPanelOpen(false)}
+          onAnimationToggle={setAnimForced}
         />
       )}
     </div>

@@ -6,10 +6,17 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { TourController } from "@/gpu/controllers/tour";
-import type { Controller } from "@/gpu/engine";
+import type { Controller, Engine } from "@/gpu/engine";
+import { animActive, defaultAnimation, type LightAnimation } from "@/scene/lightCurve";
+import { CurveEditor } from "./CurveEditor";
+import { HeroArtworkInspector, HeroPlaylistInspector, playlistBadge, useHeroGallery, useHeroPreviewId } from "./HeroArtworkPanels";
+import { useHeroArtwork, useHeroHomeFit } from "@/components/three/useHeroArtwork";
+import { featuredArtwork, heroArtworkStore } from "@/scene/heroArtworks";
+import curveStyles from "./curve.module.css";
+import heroStyles from "./heroArt.module.css";
 import { ARTWORK_COUNT } from "@/scene/artworks";
 import { GALLERY, gridPlacement, paintingCenter } from "@/scene/layout";
-import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera";
+import { HERO_CAMERA_LIMITS, HERO_COLLIDER, currentHeroFit, heroPose } from "@/scene/heroCamera";
 import { artworkStore, sizeForAspect } from "@/scene/artworkStore";
 import { useArtworks } from "@/scene/useArtworks";
 import { useSiteSettings } from "@/scene/useSiteSettings";
@@ -48,8 +55,11 @@ type Selection =
   | { kind: "quality" }
   | { kind: "camera" }
   | { kind: "artwork"; index: number }
-  | { kind: "material"; key: MaterialKey };
+  | { kind: "material"; key: MaterialKey }
+  | { kind: "heroPlaylist" }
+  | { kind: "heroArt"; id: string };
 type PreviewRef = React.MutableRefObject<Controller | null>;
+type EngineRef = React.MutableRefObject<Engine | null>;
 
 /** 미리보기 카메라를 지금 시점에서 기본 시점 c 로 부드럽게(ScLERP) 옮긴다 */
 function glideHome(preview: PreviewRef, c: CameraSettings) {
@@ -58,7 +68,7 @@ function glideHome(preview: PreviewRef, c: CameraSettings) {
     ctrl.setHome(c);
     ctrl.goHome();
   } else if (ctrl instanceof OrbitController) {
-    ctrl.setHome(heroPose(c));
+    ctrl.setHome(heroPose(c, currentHeroFit()));
     ctrl.reset(true);
   }
 }
@@ -164,7 +174,11 @@ export default function SceneInspector() {
     setSaved(r.ok ? "저장했어요 · 사이트에 반영" : r.error);
   };
   const preview: PreviewRef = useRef<Controller | null>(null);
+  const engineRef: EngineRef = useRef<Engine | null>(null);
   const arts = useArtworks();
+  const heroGallery = useHeroGallery();
+  const heroPreviewId = useHeroPreviewId();
+  const heroShowing = heroPreviewId ?? featuredArtwork(heroGallery).id;
   const dirty = useDirty();
   const anyDirty = dirty.hero || dirty.gallery;
   const [closed, toggleGroup] = useCollapsed();
@@ -191,10 +205,11 @@ export default function SceneInspector() {
   // 표시 순서 (기본: Cameras → Settings → Lights → Materials → Artworks)
   const [groupOrder, moveGroup] = useOrder(
     `hier.groups.${scene}`,
-    scene === "gallery" ? ["camera", "settings", "lights", "materials", "artworks"] : ["camera", "settings", "lights", "materials"],
+    ["camera", "settings", "lights", "materials", "artworks"],
   );
   const [lightOrder, moveLight] = useOrder(`hier.lights.${scene}`, s.lights.map((l) => l.id));
   const [artOrder, moveArt] = useOrder("hier.artworks", arts.map((a) => a.id));
+  const [heroArtOrder, moveHeroArt] = useOrder("hier.heroArtworks", heroGallery.items.map((a) => a.id));
 
   return (
     <div className={styles.layout}>
@@ -245,6 +260,8 @@ export default function SceneInspector() {
           ids={groupOrder}
           onMove={moveGroup}
           handle="[data-group-handle]"
+          reserve={44}
+          controlsClassName={styles.groupCtl}
           itemLabel={(id) => GROUP_LABEL[id] ?? id}
           render={(id) => {
             if (id === "camera")
@@ -279,6 +296,8 @@ export default function SceneInspector() {
                   {!closed.lights && (
                     <Sortable
                       ids={lightOrder}
+                      reserve={44}
+                      controlsClassName={styles.rowCtl}
                       onMove={moveLight}
                       itemLabel={(lid) => s.lights.find((l) => l.id === lid)?.name ?? lid}
                       render={(lid) => {
@@ -317,12 +336,55 @@ export default function SceneInspector() {
                     ))}
                 </>
               );
+            if (scene === "hero")
+              return (
+                <>
+                  <GroupHead title="Artworks" count={heroGallery.items.length} closed={!!closed.artworks} onToggle={() => toggleGroup("artworks")} />
+                  {!closed.artworks && (
+                    <>
+                      <button
+                        className={`${styles.hItem} ${sel.kind === "heroPlaylist" ? styles.hOn : ""}`}
+                        onClick={() => setSel({ kind: "heroPlaylist" })}
+                      >
+                        <span className={styles.icon}>▶</span>
+                        재생 목록 · 자동 전환
+                        <small>{heroGallery.autoplay && heroGallery.playlist.length > 1 ? `${heroGallery.playlist.length}점 · 켜짐` : `${heroGallery.playlist.length}점`}</small>
+                      </button>
+                      <Sortable
+                        ids={heroArtOrder}
+                        reserve={44}
+                        controlsClassName={styles.rowCtl}
+                        onMove={moveHeroArt}
+                        itemLabel={(aid) => heroGallery.items.find((a) => a.id === aid)?.title ?? aid}
+                        render={(aid) => {
+                          const a = heroGallery.items.find((x) => x.id === aid)!;
+                          return (
+                            <button
+                              className={`${styles.hItem} ${sel.kind === "heroArt" && sel.id === aid ? styles.hOn : ""} ${heroGallery.playlist.includes(aid) ? "" : styles.hOff}`}
+                              onClick={() => setSel({ kind: "heroArt", id: aid })}
+                              onDoubleClick={() => heroArtworkStore.setPreview(aid)}
+                              title="더블클릭 = 미리보기에 걸기"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={a.color} alt="" className={heroStyles.hThumb} />
+                              {heroShowing === aid ? <b>{a.title}</b> : a.title}
+                              <small>{playlistBadge(heroGallery, aid)}</small>
+                            </button>
+                          );
+                        }}
+                      />
+                    </>
+                  )}
+                </>
+              );
             return (
               <>
                 <GroupHead title="Artworks" count={arts.length} closed={!!closed.artworks} onToggle={() => toggleGroup("artworks")} />
                 {!closed.artworks && (
                   <Sortable
                     ids={artOrder}
+                    reserve={44}
+                    controlsClassName={styles.rowCtl}
                     onMove={moveArt}
                     itemLabel={(aid) => arts.find((a) => a.id === aid)?.title ?? aid}
                     render={(aid) => {
@@ -351,11 +413,15 @@ export default function SceneInspector() {
       </aside>
 
       {/* Preview */}
-      <Preview scene={scene} key={scene} controllerRef={preview} />
+      <Preview scene={scene} key={scene} controllerRef={preview} engineRef={engineRef} />
 
       {/* Inspector */}
       <aside className={styles.inspector}>
-        {light && sel.kind === "light" && <LightInspector scene={scene} light={light} index={sel.index} set={(p) => setLight(sel.index, p)} />}
+        {light && sel.kind === "light" && (
+          <LightInspector scene={scene} light={light} index={sel.index} set={(p) => setLight(sel.index, p)} engineRef={engineRef} />
+        )}
+        {sel.kind === "heroPlaylist" && scene === "hero" && <HeroPlaylistInspector onSelect={(id) => setSel({ kind: "heroArt", id })} />}
+        {sel.kind === "heroArt" && scene === "hero" && <HeroArtworkInspector id={sel.id} onDeleted={() => setSel({ kind: "heroPlaylist" })} />}
         {sel.kind === "quality" && <QualityInspector scene={scene} s={s} update={update} />}
         {sel.kind === "camera" && (
           <CameraInspector
@@ -381,8 +447,69 @@ export default function SceneInspector() {
   );
 }
 
-function LightInspector({ scene, light, index, set }: { scene: SceneKey; light: LightSettings; index: number; set: (p: Partial<LightSettings>) => void }) {
+/**
+ * 애니메이션 중인 조명의 지금 회전 (미리보기 엔진이 곡선 → 쿼터니언 → 오일러로 계산한 값). 초당 10회.
+ * 애니메이션이 아니면 null
+ */
+function useLiveLightRotation(engineRef: EngineRef, index: number, on: boolean): { x: number; y: number } | null {
+  const [rot, setRot] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!on) {
+      setRot(null);
+      return;
+    }
+    let last = "";
+    const read = () => {
+      const r = engineRef.current?.getLightRotation(index) ?? null;
+      const v = r ? { x: r1(r.x), y: r1(r.y) } : null;
+      const key = JSON.stringify(v);
+      if (key !== last) {
+        last = key;
+        setRot(v);
+      }
+    };
+    read();
+    const id = window.setInterval(read, 100);
+    return () => window.clearInterval(id);
+  }, [engineRef, index, on]);
+  return rot;
+}
+
+/** 읽기 전용 슬라이더 (애니메이션이 값을 정하는 동안) */
+function LiveSlider({ label, value, min, max, hint }: { label: string; value: number; min: number; max: number; hint?: string }) {
+  return (
+    <Row label={label} hint={hint}>
+      <input className={`${styles.range} ${styles.rangeLive}`} type="range" min={min} max={max} step={0.1} value={Math.min(max, Math.max(min, value))} disabled readOnly />
+      <span className={`${styles.num} ${styles.numLive}`}>{value.toFixed(1)}</span>
+    </Row>
+  );
+}
+
+function LightInspector({
+  scene,
+  light,
+  index,
+  set,
+  engineRef,
+}: {
+  scene: SceneKey;
+  light: LightSettings;
+  index: number;
+  set: (p: Partial<LightSettings>) => void;
+  engineRef: EngineRef;
+}) {
   const spot = light.kind === "spot";
+  const animOn = !spot && light.enabled && animActive(light.animation);
+  const live = useLiveLightRotation(engineRef, index, animOn);
+  const [bigCurve, setBigCurve] = useState(false);
+  const setAnim = (a: LightAnimation) => set({ animation: a });
+  // 크게 편집 창: 어디에 포커스가 있든 Esc 로 닫는다
+  useEffect(() => {
+    if (!bigCurve) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setBigCurve(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [bigCurve]);
   const [aimLock, setAimLock] = useState(true);
   // 작품 조준: 조명 이름 순서대로 작품/그리드를 가리킨다
   const aim = () => {
@@ -418,9 +545,20 @@ function LightInspector({ scene, light, index, set }: { scene: SceneKey; light: 
           </>
         )}
         {spot && <Vec3Field label="Position" value={light.position} onChange={(v) => set({ position: v })} />}
-        <Slider label="Rotation X" value={light.rotation.x} min={-90} max={90} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, x: v } })} hint="pitch (아래 방향이 +)" />
-        <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, y: v } })} hint="yaw" />
-        {!spot && <Slider label="Auto Rotate (°/s)" value={light.autoRotate ?? 0} min={-60} max={60} step={1} onChange={(v) => set({ autoRotate: v })} />}
+        {animOn && live ? (
+          <>
+            <LiveSlider label="Rotation X" value={live.x} min={-90} max={90} hint="애니메이션이 정하는 값 (쿼터니언 → 오일러)" />
+            <LiveSlider label="Rotation Y" value={live.y} min={-180} max={180} hint="애니메이션이 정하는 값 (쿼터니언 → 오일러)" />
+            <p className={styles.note}>
+              애니메이션 실행 중 — 곡선 값으로 만든 회전 쿼터니언을 <code>quat_to_euler_zxy</code> 로 되돌린 값입니다(초당 10회). 애니메이션을 끄면 저장된 회전(X {light.rotation.x}° · Y {light.rotation.y}°)으로 돌아가고 다시 편집할 수 있어요.
+            </p>
+          </>
+        ) : (
+          <>
+            <Slider label="Rotation X" value={light.rotation.x} min={-90} max={90} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, x: v } })} hint="pitch (아래 방향이 +)" />
+            <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, y: v } })} hint="yaw" />
+          </>
+        )}
         <div className={styles.rowBtn}>
           {spot && scene === "gallery" && (
             <button className="btn btn-sm btn-ghost" onClick={aim}>
@@ -477,6 +615,40 @@ function LightInspector({ scene, light, index, set }: { scene: SceneKey; light: 
         )}
       </Panel>
   );
+  const anim = light.animation;
+  const animation = (
+    <Panel
+      title="Animation (Spline)"
+      icon="∿"
+      right={
+        anim && (
+          <input type="checkbox" checked={anim.enabled} onChange={(e) => setAnim({ ...anim, enabled: e.target.checked })} aria-label="애니메이션 켜기" title="애니메이션 켜기/끄기" />
+        )
+      }
+    >
+      {anim ? (
+        <>
+          {!anim.enabled && <p className={styles.note}>꺼져 있어요 — 제목줄 체크박스로 켜면 미리보기·사이트에서 빛이 곡선을 따라 움직입니다. 꺼진 상태에서도 곡선은 편집할 수 있어요.</p>}
+          {anim.enabled && !light.enabled && <p className={styles.note}>조명이 꺼져 있어 움직이지 않아요.</p>}
+          <CurveEditor anim={anim} base={light.rotation} onChange={setAnim} engineRef={engineRef} />
+          <div className={styles.rowBtn}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBigCurve(true)}>
+              ⤢ 크게 편집
+            </button>
+          </div>
+          <p className={styles.note}>
+            곡선 값은 <b>절대 각도</b>입니다(켜진 곡선이 Transform 회전을 대신함). 그림자도 매 프레임 다시 그립니다(「계단 간격」을 주면 그 간격마다 한 번 — 부하 감소). 툴바의 「저장」을 눌러야 사이트에 반영되고, 렌더링 프리셋에도 들어갑니다. 「동작 줄이기」를 켠 방문자에게는 멈춘 상태로 보입니다.
+          </p>
+        </>
+      ) : (
+        <div className={styles.rowBtn}>
+          <button type="button" className="btn btn-sm" onClick={() => setAnim(defaultAnimation(light.rotation))}>
+            애니메이션 만들기
+          </button>
+        </div>
+      )}
+    </Panel>
+  );
   return (
     <>
       <Panel
@@ -490,11 +662,27 @@ function LightInspector({ scene, light, index, set }: { scene: SceneKey; light: 
         orderKey="insp.light"
         panels={[
           ["transform", "Transform", transform],
+          ...(!spot && scene === "hero" ? ([["animation", "Animation", animation]] as [string, string, ReactNode][]) : []),
           ["light", "Light", lightPanel],
           ["shadows", "Shadows", shadows],
         ]}
       />
       <p className={styles.foot}>#{index + 1} · {light.id}</p>
+      {bigCurve && anim && (
+        <div className={curveStyles.overlay} role="dialog" aria-modal="true" aria-label="애니메이션 곡선 크게 편집">
+          <div className={curveStyles.overlayBox}>
+            <div className={curveStyles.overlayHead}>
+              <span>
+                {light.name} · Animation {anim.enabled ? "" : "(꺼짐 — 켜야 미리보기에서 움직여요)"}
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setBigCurve(false)}>
+                닫기 (Esc)
+              </button>
+            </div>
+            <CurveEditor anim={anim} base={light.rotation} onChange={setAnim} engineRef={engineRef} big />
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -766,8 +954,9 @@ const MATERIAL_NOTE: Record<MaterialKey, string> = {
   canvas: "작품 그림면 · 캔버스 옆면(조금 더 거칠게). 뒷면 리넨은 Base Color 만 따릅니다.",
 };
 
-function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: PreviewRef }) {
+function Preview({ scene, controllerRef, engineRef }: { scene: SceneKey; controllerRef: PreviewRef; engineRef: EngineRef }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const make = useCallback<ControllerFactory<Controller>>(
     (math, engine, settings) => {
       if (scene === "gallery") {
@@ -785,10 +974,19 @@ function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: Pre
   const tour = h.controller instanceof TourController ? h.controller : null;
   useEffect(() => {
     controllerRef.current = h.controller;
+    engineRef.current = h.engine;
     return () => {
       controllerRef.current = null;
+      engineRef.current = null;
     };
-  }, [h.controller, controllerRef]);
+  }, [h.controller, h.engine, controllerRef, engineRef]);
+
+  // 아틀리에: 「지금 이 작품 보기」로 고른 작품(없으면 대표 작품)을 건다. 크기를 바꾸면 메시가 바로 바뀐다
+  const heroArt = useHeroArtwork(scene === "hero" ? h.engine : null, boxRef, "admin");
+  // 기본 시점을 걸린 작품 크기·미리보기 비율에 맞춘다 (방문자 화면과 같은 규칙)
+  const heroCam = useSettings().hero.camera;
+  const orbit = scene === "hero" && h.controller instanceof OrbitController ? h.controller : null;
+  const heroFit = useHeroHomeFit(orbit, scene === "hero" ? h.engine : null, heroCam, heroArt, boxRef);
 
   // 카메라 FOV 를 설정과 동기화
   const fov = useSettings()[scene].camera.fov;
@@ -801,7 +999,7 @@ function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: Pre
   }, [fov, h.controller, h.engine]);
 
   return (
-    <div className={styles.preview}>
+    <div ref={boxRef} className={styles.preview}>
       <canvas ref={canvasRef} className={styles.previewCanvas} />
       {h.status === "loading" && <Loader ratio={h.progress.ratio} label={h.progress.label} dark />}
       {h.status === "error" && <p className={styles.previewErr}>{h.error}</p>}
@@ -815,6 +1013,7 @@ function Preview({ scene, controllerRef }: { scene: SceneKey; controllerRef: Pre
                 ? " · 컬링 꺼짐"
                 : " · 컬링 미지원 기기")}
           {h.stats.gpu && ` · GPU ${h.stats.gpu.sum.toFixed(2)}ms`}
+          {scene === "hero" && ` · 작품: ${heroArt.title}${heroCam.fitArtwork !== false ? ` · 시점 ×${heroFit.toFixed(2)}` : ""}`}
         </div>
       )}
       {tour && (
@@ -901,24 +1100,26 @@ function CameraInspector({
     if (ctrl instanceof TourController) ctrl.setPose({ position: p.position ?? live.position, yaw: p.yaw ?? live.yaw, pitch: p.pitch ?? live.pitch });
     else if (ctrl instanceof OrbitController) ctrl.setPose({ ...(p.position ? { target: p.position } : {}), yaw: p.yaw, pitch: p.pitch, distance: p.distance });
   };
+  // 아틀리에: 작품 크기 맞춤 배율 (실제 거리 = 저장 Distance × fit)
+  const fit = gallery ? 1 : cam.fitArtwork !== false ? currentHeroFit() : 1;
   const saveHome = () => {
     if (!live) return;
     const p: Partial<CameraSettings> = gallery
       ? { position: live.position, yaw: live.yaw, pitch: live.pitch }
-      : { position: live.position, yaw: live.yaw, pitch: live.pitch, distance: live.distance };
+      : { position: live.position, yaw: live.yaw, pitch: live.pitch, distance: r2(live.distance / fit) };
     set(p);
     // 카메라는 이미 그 자리 — 목적지만 갱신
     const c = { ...cam, ...p };
     const ctrl = preview.current;
     if (ctrl instanceof TourController) ctrl.setHome(c);
-    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c));
+    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c, fit));
   };
 
   // ── 기본 시점: 값을 바꾸면 저장 값이 바뀌고, 미리보기도 그 시점으로 옮겨 바로 확인 ──
   const jump = (c: CameraSettings) => {
     const ctrl = preview.current;
     if (ctrl instanceof TourController) ctrl.setHome(c, true);
-    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c), true);
+    else if (ctrl instanceof OrbitController) ctrl.setHome(heroPose(c, c.fitArtwork !== false ? currentHeroFit() : 1), true);
   };
   const applyHome = (p: Partial<CameraSettings>) => {
     set(p);
@@ -929,7 +1130,7 @@ function CameraInspector({
     live.yaw === r1(cam.yaw) &&
     live.pitch === r1(cam.pitch) &&
     live.position.every((v, i) => v === r2(cam.position[i])) &&
-    (gallery || live.distance === r2(cam.distance));
+    (gallery || Math.abs(live.distance - r2(cam.distance * fit)) <= 0.011);
 
   const transform = (
     <Panel title="Transform" icon="✛">
@@ -965,6 +1166,16 @@ function CameraInspector({
       <Slider label="Yaw" value={cam.yaw} min={gallery ? -180 : L.yaw[0]} max={gallery ? 180 : L.yaw[1]} step={0.5} onChange={(v) => applyHome({ yaw: v })} hint="0 = 정면(+z)" />
       <Slider label="Pitch" value={cam.pitch} min={gallery ? -35 : L.pitch[0]} max={gallery ? 35 : L.pitch[1]} step={0.5} onChange={(v) => applyHome({ pitch: v })} hint="아래를 볼수록 +" />
       {!gallery && <Slider label="Distance (m)" value={cam.distance} min={L.distance[0]} max={L.distance[1]} step={0.01} onChange={(v) => applyHome({ distance: v })} />}
+      {!gallery && (
+        <>
+          <Toggle label="작품 크기에 맞춤" value={cam.fitArtwork !== false} onChange={(v) => applyHome({ fitArtwork: v })} />
+          <p className={styles.note}>
+            {cam.fitArtwork !== false
+              ? `켬: Distance 는 기준 작품(90 × 90cm) 거리이고, 걸린 작품이 같은 비율로 화면에 들어오도록 거리를 늘이거나 줄입니다 — 세로는 FOV, 가로는 화면 비율(소개글 칸 제외)로 따져 더 빠듯한 쪽에 맞춤. 지금 ×${fit.toFixed(2)} → 실제 ${(cam.distance * fit).toFixed(2)} m. 작품이 바뀌면 방문자가 카메라를 움직이지 않은 경우에만 새 시점으로 부드럽게 옮겨 갑니다.`
+              : "끔: 작품 크기와 관계없이 Distance 그대로."}
+          </p>
+        </>
+      )}
       <div className={styles.rowBtn}>
         <button className="btn btn-sm btn-ghost" onClick={() => glideHome(preview, cam)} disabled={atHome}>
           기본 시점으로 이동

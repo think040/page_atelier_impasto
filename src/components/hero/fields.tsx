@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { NumInput } from "@/components/ui/NumInput";
 import styles from "./inspector.module.css";
 
 export function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
@@ -51,16 +52,7 @@ export function Slider({
         onChange={(e) => onChange(Number(e.target.value))}
       />
       <span className={styles.numberWrap}>
-        <input
-          className={styles.number}
-          type="number"
-          step={step}
-          value={Number(value.toFixed(d))}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            if (Number.isFinite(v)) onChange(v);
-          }}
-        />
+        <NumInput className={styles.number} step={step} digits={d} value={value} onChange={onChange} />
         {unit && <span className={styles.unit}>{unit}</span>}
       </span>
     </label>
@@ -154,14 +146,12 @@ export function Vec3Field({
             <span className={styles.axis} data-axis={axis}>
               {axis}
             </span>
-            <input
+            <NumInput
               className={styles.number}
-              type="number"
               step={step}
-              value={Number(value[i].toFixed(d))}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isFinite(v)) return;
+              digits={d}
+              value={value[i]}
+              onChange={(v) => {
                 const next = [...value] as [number, number, number];
                 next[i] = v;
                 onChange(next);

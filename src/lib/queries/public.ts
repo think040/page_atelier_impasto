@@ -127,20 +127,26 @@ export interface SiteSettingsRows {
   scene: unknown | null;
   /** 프리셋 파일 (없으면 저장소의 src/scene/presets/*.json) */
   presets: { hero: unknown | null; gallery: unknown | null };
+  /** 아틀리에 작품 목록 · 재생 목록 (없으면 기본 작품 한 점) */
+  heroArtworks: unknown | null;
 }
 
 export async function getSiteSettings(): Promise<SiteSettingsRows> {
   "use cache";
   cacheLife("hours");
   cacheTag(TAG.settings);
-  const empty: SiteSettingsRows = { scene: null, presets: { hero: null, gallery: null } };
+  const empty: SiteSettingsRows = { scene: null, presets: { hero: null, gallery: null }, heroArtworks: null };
   if (!supabaseConfigured) return empty;
 
   const { data, error } = await createPublicClient()
     .from("site_settings")
     .select("key, value")
-    .in("key", ["scene", "presets.hero", "presets.gallery"]);
+    .in("key", ["scene", "presets.hero", "presets.gallery", "hero.artworks"]);
   if (error) fail("사이트 설정", error);
   const get = (k: string) => (data as Row[]).find((r) => r.key === k)?.value ?? null;
-  return { scene: get("scene"), presets: { hero: get("presets.hero"), gallery: get("presets.gallery") } };
+  return {
+    scene: get("scene"),
+    presets: { hero: get("presets.hero"), gallery: get("presets.gallery") },
+    heroArtworks: get("hero.artworks"),
+  };
 }

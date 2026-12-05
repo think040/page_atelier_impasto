@@ -378,6 +378,18 @@ export class OrbitController implements Controller {
     if (jump) this.reset();
   }
 
+  /** 기본 시점에 있는가 (조작하지 않았는가). 기본 시점으로 이동 중이면 목적지 기준 */
+  atHome(): boolean {
+    const p = this.anim ? this.anim.to : this.pose;
+    const h = this.home;
+    return (
+      Math.abs(p.yaw - h.yaw) < 0.05 &&
+      Math.abs(p.pitch - h.pitch) < 0.05 &&
+      Math.abs(p.distance - h.distance) < 0.01 &&
+      f3.distance(p.target, h.target) < 0.005
+    );
+  }
+
   /** 현재 시점 (막힌 경우 실제 카메라까지의 거리) */
   getPose(): OrbitPose {
     const fwd = this.math.forward(this.math.eulerZXY(this.pose.pitch * DEG, this.pose.yaw * DEG, 0));

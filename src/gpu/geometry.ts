@@ -184,10 +184,10 @@ export function buildCanvasMesh(w: number, h: number, withFront: boolean): Mesh 
   return m.build();
 }
 
-/** 히어로 그림 면 inset 영역 (로컬) */
-export function heroPaintRect() {
-  const a = HERO.paintW / 2 - CANVAS.bevel;
-  const b = HERO.paintH / 2 - CANVAS.bevel;
+/** 히어로 그림 면 inset 영역 (로컬). size = 캔버스 가로·세로 (m), 작품마다 다르다 */
+export function heroPaintRect(size: readonly [number, number] = [HERO.paintW, HERO.paintH]) {
+  const a = size[0] / 2 - CANVAS.bevel;
+  const b = size[1] / 2 - CANVAS.bevel;
   return { min: [-a, -b] as [number, number], size: [2 * a, 2 * b] as [number, number], frontZ: -CANVAS.depth };
 }
 
@@ -299,20 +299,22 @@ export function buildHeroRoom(): Mesh {
 }
 
 // ── 히어로 그림 면 그리드 (uv 만, 위치는 버텍스 셰이더에서 하이트맵으로) ──
-export function buildPaintingGrid(segments: number) {
-  const n = segments + 1;
-  const uvs = new Float32Array(n * n * 2);
-  for (let y = 0; y < n; y++) {
+// 칸이 정사각형이 되도록 가로 sx × 세로 sy 칸 (작품 비율대로). sy 를 생략하면 정사각형
+export function buildPaintingGrid(sx: number, sy = sx) {
+  const n = sx + 1;
+  const rows = sy + 1;
+  const uvs = new Float32Array(n * rows * 2);
+  for (let y = 0; y < rows; y++) {
     for (let x = 0; x < n; x++) {
       const i = (y * n + x) * 2;
-      uvs[i] = x / segments;
-      uvs[i + 1] = y / segments;
+      uvs[i] = x / sx;
+      uvs[i + 1] = y / sy;
     }
   }
-  const indices = new Uint32Array(segments * segments * 6);
+  const indices = new Uint32Array(sx * sy * 6);
   let k = 0;
-  for (let y = 0; y < segments; y++) {
-    for (let x = 0; x < segments; x++) {
+  for (let y = 0; y < sy; y++) {
+    for (let x = 0; x < sx; x++) {
       const i0 = y * n + x;
       const i1 = i0 + 1;
       const i2 = i0 + n;
@@ -393,8 +395,14 @@ export function buildScene(math: WasmMath, req: GeometryRequest): GeometryResult
 
   let heroGrid: GeometryResult["heroGrid"];
   if (req.kind === "hero") {
-    const g = buildPaintingGrid(req.heroGridSegments);
-    const w = buildPaintingGrid(req.heroWireSegments);
+    // 긴 변 = 품질 설정 칸 수, 짧은 변은 비율대로 (칸이 정사각형 → 물감 질감 밀도가 작품마다 같다)
+    const [cw, ch] = req.canvases[0];
+    const cells = (n: number): [number, number] => {
+      const a = cw / ch;
+      return a >= 1 ? [n, Math.max(2, Math.round(n / a))] : [Math.max(2, Math.round(n * a)), n];
+    };
+    const g = buildPaintingGrid(...cells(req.heroGridSegments));
+    const w = buildPaintingGrid(...cells(req.heroWireSegments));
     heroGrid = { uvs: g.uvs, indices: g.indices, wireUvs: w.uvs, wireIndices: buildEdges(w.indices) };
   }
 

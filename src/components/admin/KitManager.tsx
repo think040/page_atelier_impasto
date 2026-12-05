@@ -7,6 +7,7 @@ import type { Kit } from "@/data/types";
 import { won } from "@/lib/format";
 import { ImageInput, ImageList } from "./ImageInput";
 import styles from "./admin.module.css";
+import { NumInput } from "@/components/ui/NumInput";
 
 const blank = (): Kit => ({
   id: uid("k"),
@@ -78,11 +79,11 @@ export default function KitManager() {
           <div className={styles.cols}>
             <label className="field">
               <span>가격 (원)</span>
-              <input className="input" type="number" min={0} step={1000} value={k.price} onChange={(e) => set({ price: Number(e.target.value) || 0 })} />
+              <NumInput className="input" min={0} step={1000} value={k.price} onChange={(v) => set({ price: Math.max(0, Math.round(v)) })} />
             </label>
             <label className="field">
               <span>재고</span>
-              <input className="input" type="number" min={0} value={k.stock} onChange={(e) => set({ stock: Number(e.target.value) || 0 })} />
+              <NumInput className="input" min={0} value={k.stock} onChange={(v) => set({ stock: Math.max(0, Math.round(v)) })} />
             </label>
           </div>
           <label className="field">

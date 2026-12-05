@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { HERO_ARTWORK } from "@/scene/artworks";
+import { useState, useSyncExternalStore } from "react";
+import { featuredArtwork, heroArtworkStore } from "@/scene/heroArtworks";
 import styles from "./lightShift.module.css";
 
 const TIMES = [
@@ -19,10 +19,17 @@ type Time = (typeof TIMES)[number]["id"];
 export default function LightShift() {
   const [t, setT] = useState<Time>("am");
   const now = TIMES.find((x) => x.id === t)!;
+  // 대표 작품 (관리자 › 렌더링 › 아틀리에 › Artworks 재생 목록 첫 작품)
+  const g = useSyncExternalStore(
+    (l) => heroArtworkStore.subscribe(l),
+    () => heroArtworkStore.get(),
+    () => heroArtworkStore.serverSnapshot(),
+  );
+  const art = featuredArtwork(g);
   return (
     <figure className={styles.figure}>
       <div className={styles.frame} data-t={t}>
-        <Image src={HERO_ARTWORK.color} alt={`「${HERO_ARTWORK.title}」 — ${now.label}의 빛`} fill sizes="(max-width: 820px) 100vw, 560px" />
+        <Image src={art.color} alt={`「${art.title}」 — ${now.label}의 빛`} fill sizes="(max-width: 820px) 100vw, 560px" />
         <span className={`${styles.glow} ${styles.am}`} aria-hidden />
         <span className={`${styles.glow} ${styles.pm}`} aria-hidden />
         <span className={`${styles.glow} ${styles.eve}`} aria-hidden />

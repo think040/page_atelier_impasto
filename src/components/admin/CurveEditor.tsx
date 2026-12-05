@@ -1,0 +1,745 @@
+"use client";
+// Directional Light 회전 애니메이션 곡선 편집기 (Unity Animation Curve 편집기 방식)
+//  - 그래프: 가로 = 시간(초), 세로 = 각도(°). Rotation X(빨강) · Rotation Y(초록) — 편집 중인 곡선만 진하게
+//  - 정점: 빈 곳 더블클릭 = 추가 · 드래그 = 이동(Ctrl = 0.1초·1° 단위) · Delete / 우클릭 = 삭제
+//  - 기울기: 선택한 정점의 양쪽 핸들을 드래그 (Auto·Linear 이면 Free 로 바뀜, Broken 은 한쪽만)
+//  - 보기: 휠 = 확대·축소(Shift = 시간만, Ctrl = 각도만) · 가운데/오른쪽 드래그 또는 Alt+드래그 = 이동 · F = 전체 보기
+//  - 위쪽 눈금자를 누르거나 끌면 그 시간으로 이동(재생 멈춤). 재생 위치는 미리보기 엔진의 애니메이션 시계를 따른다
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Engine } from "@/gpu/engine";
+import {
+  CURVE_PRESETS,
+  MIN_KEY_GAP,
+  TANGENT_MODES,
+  WRAP_MODES,
+  curveSpan,
+  evalCurve,
+  localTime,
+  makePreset,
+  ANIM_STEP_MAX_MS,
+  animStep,
+  makeSunPreset,
+  normalizeKeys,
+  offsetValues,
+  quantizeTime,
+  scaleDuration,
+  yawBehindWall,
+  type AnimCurve,
+  type CurveAxis,
+  type CurveKey,
+  type CurvePresetId,
+  type LightAnimation,
+  type TangentMode,
+  type WrapMode,
+} from "@/scene/lightCurve";
+import { NumberBox, Row, Select } from "./fields";
+import styles from "./curve.module.css";
+
+type EngineRef = React.MutableRefObject<Engine | null>;
+
+interface View {
+  t0: number;
+  t1: number;
+  v0: number;
+  v1: number;
+}
+
+const AXIS_LABEL: Record<CurveAxis, string> = { x: "Rotation X", y: "Rotation Y" };
+const AXIS_HINT: Record<CurveAxis, string> = { x: "pitch · 아래가 +", y: "yaw" };
+const LEFT = 38; // 값 눈금 폭
+const TOP = 18; // 시간 눈금자 높이
+const HANDLE = 42; // 기울기 핸들 길이 (px)
+
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** 보기 좋은 눈금 간격 */
+function niceStep(range: number, px: number, minPx: number): number {
+  const raw = (range * minPx) / Math.max(1, px);
+  const p = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+
+/** 곡선 하나에 맞춘 보기 범위 */
+function fitView(c: AnimCurve, other?: AnimCurve): View {
+  const { t0, t1 } = curveSpan(c);
+  let lo = Infinity;
+  let hi = -Infinity;
+  const len = Math.max(1, t1 - t0);
+  for (let i = 0; i <= 120; i++) {
+    const v = evalCurve({ ...c, wrap: "once" }, t0 + (len * i) / 120);
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  for (const k of c.keys) {
+    lo = Math.min(lo, k.v);
+    hi = Math.max(hi, k.v);
+  }
+  void other;
+  if (hi - lo < 10) {
+    const m = (hi + lo) / 2;
+    lo = m - 5;
+    hi = m + 5;
+  }
+  const padV = (hi - lo) * 0.15;
+  const padT = len * 0.06;
+  return { t0: t0 - padT, t1: t0 + len + padT, v0: lo - padV, v1: hi + padV };
+}
+
+type Drag =
+  | { kind: "key"; index: number; startX: number; startY: number; moved: boolean }
+  | { kind: "handle"; index: number; side: "in" | "out" }
+  | { kind: "pan"; x: number; y: number; view: View }
+  | { kind: "scrub" };
+
+export function CurveEditor({
+  anim,
+  base,
+  onChange,
+  engineRef,
+  big = false,
+}: {
+  anim: LightAnimation;
+  /** Transform 회전 (프리셋 중심 기본값) */
+  base: { x: number; y: number };
+  onChange: (next: LightAnimation) => void;
+  engineRef: EngineRef;
+  big?: boolean;
+}) {
+  const [axis, setAxis] = useState<CurveAxis>("y");
+  const [sel, setSel] = useState<Record<CurveAxis, number | null>>({ x: null, y: null });
+  const curve = anim[axis];
+  const other = anim[axis === "x" ? "y" : "x"];
+  /** 계단 간격 (초, 0 = 없음) */
+  const stepSec = animStep(anim);
+  const keys = curve.keys;
+  const selected = sel[axis] !== null && sel[axis]! < keys.length ? sel[axis] : null;
+  const setSelected = (i: number | null) => setSel((s) => ({ ...s, [axis]: i }));
+
+  // 최신 값 (포인터 이벤트 안에서 사용)
+  const animRef = useRef(anim);
+  animRef.current = anim;
+
+  const setCurve = useCallback(
+    (c: AnimCurve, which: CurveAxis = axis) => onChange({ ...animRef.current, [which]: c }),
+    [axis, onChange],
+  );
+  const setKeys = (next: CurveKey[]) => setCurve({ ...curve, keys: next });
+
+  // ── 크기 · 보기 범위 ──
+  const boxRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [W, setW] = useState(300);
+  const H = big ? 420 : 210;
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.max(200, el.clientWidth)));
+    ro.observe(el);
+    setW(Math.max(200, el.clientWidth));
+    return () => ro.disconnect();
+  }, []);
+  const [view, setView] = useState<View>(() => fitView(curve));
+  const fit = useCallback(() => setView(fitView(animRef.current[axis])), [axis]);
+  // 곡선(축)을 바꾸면 그 곡선에 맞춘다
+  useEffect(() => {
+    fit();
+  }, [axis, fit]);
+
+  const plotW = W - LEFT - 6;
+  const plotH = H - TOP - 6;
+  const sx = plotW / Math.max(1e-6, view.t1 - view.t0);
+  const sy = plotH / Math.max(1e-6, view.v1 - view.v0);
+  const X = (t: number) => LEFT + (t - view.t0) * sx;
+  const Y = (v: number) => TOP + (view.v1 - v) * sy;
+  const T = (x: number) => view.t0 + (x - LEFT) / sx;
+  const V = (y: number) => view.v1 - (y - TOP) / sy;
+
+  // ── 그리기 데이터 ──
+  const pathOf = useCallback(
+    (c: AnimCurve, inside: boolean) => {
+      if (!c.keys.length) return "";
+      const { t0, t1 } = curveSpan(c);
+      let d = "";
+      for (let x = LEFT; x <= LEFT + plotW; x += 2) {
+        const t = T(x);
+        if (inside && (t < t0 - 1e-6 || t > t1 + 1e-6)) continue;
+        const y = Math.max(-1000, Math.min(H + 1000, Y(evalCurve(c, t))));
+        d += `${d ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+      }
+      return d;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, W, H],
+  );
+  // 계단 간격이 있으면 실제로 쓰이는 계단 모양 (계단 시작 시각의 값을 다음 계단까지 유지).
+  // 계단이 2px 보다 좁으면 곡선과 구분되지 않으므로 그리지 않는다
+  const stepOf = useCallback(
+    (c: AnimCurve, step: number) => {
+      if (!c.keys.length || step <= 0 || step * sx < 2) return "";
+      let d = "";
+      const first = Math.floor(view.t0 / step) * step;
+      for (let t = first, n = 0; t <= view.t1 && n < 4000; t += step, n++) {
+        const y = Math.max(-1000, Math.min(H + 1000, Y(evalCurve(c, t)))).toFixed(1);
+        const x0 = Math.max(LEFT, X(t)).toFixed(1);
+        const x1 = Math.min(LEFT + plotW, X(t + step)).toFixed(1);
+        d += `${d ? "L" : "M"}${x0},${y}L${x1},${y}`;
+      }
+      return d;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, W, H],
+  );
+  const grid = useMemo(() => {
+    const ts = niceStep(view.t1 - view.t0, plotW, 46);
+    const vs = niceStep(view.v1 - view.v0, plotH, 26);
+    const tl: number[] = [];
+    for (let t = Math.ceil(view.t0 / ts) * ts; t <= view.t1; t += ts) tl.push(r3(t));
+    const vl: number[] = [];
+    for (let v = Math.ceil(view.v0 / vs) * vs; v <= view.v1; v += vs) vl.push(r3(v));
+    return { tl, vl };
+  }, [view, plotW, plotH]);
+
+  // 기울기 핸들 위치 (픽셀 공간에서 일정 길이)
+  const handlePos = (k: CurveKey, side: "in" | "out") => {
+    const slope = side === "in" ? k.in : k.out;
+    const dx = sx;
+    const dy = -slope * sy;
+    const len = Math.hypot(dx, dy) || 1;
+    const s = side === "in" ? -1 : 1;
+    return { x: X(k.t) + (s * dx * HANDLE) / len, y: Y(k.v) + (s * dy * HANDLE) / len };
+  };
+
+  // ── 재생 위치 (엔진 시계) — React 렌더 없이 직접 갱신 ──
+  const headRef = useRef<SVGLineElement>(null);
+  const readRef = useRef<HTMLSpanElement>(null);
+  const [paused, setPaused] = useState(false);
+  const geo = useRef({ X, curve, anim });
+  geo.current = { X, curve, anim };
+  /** 실제로 그린 횟수 (초당) 표시 — 엔진이 그린 프레임 수를 0.5초마다 세어 */
+  const rateRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    let rateT0 = performance.now();
+    let rateF0 = -1;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const eng = engineRef.current;
+      if (!eng) return;
+      const { X: toX, curve: c, anim: a } = geo.current;
+      const now = performance.now();
+      if (rateF0 < 0) rateF0 = eng.renderedFrames;
+      if (now - rateT0 >= 500) {
+        const rate = ((eng.renderedFrames - rateF0) * 1000) / (now - rateT0);
+        if (rateRef.current) rateRef.current.textContent = `실측 초당 ${Math.round(rate)}번`;
+        rateT0 = now;
+        rateF0 = eng.renderedFrames;
+      }
+      // 재생 위치·값 표시도 엔진과 같은 계단 시각으로 (계단 간격이 있으면 계단마다 한 번씩 움직임)
+      const time = quantizeTime(eng.getAnimTime(), animStep(a));
+      const lt = localTime(c, time);
+      const x = toX(lt);
+      const line = headRef.current;
+      if (line) {
+        line.setAttribute("x1", String(x));
+        line.setAttribute("x2", String(x));
+      }
+      const read = readRef.current;
+      if (read) {
+        const vx = a.x.keys.length ? evalCurve(a.x, time) : 0;
+        const vy = a.y.keys.length ? evalCurve(a.y, time) : 0;
+        read.textContent = `${time.toFixed(2)}s · 곡선 X ${a.x.enabled ? vx.toFixed(1) + "°" : "끔"} · Y ${a.y.enabled ? vy.toFixed(1) + "°" : "끔"}`;
+      }
+      if (eng.isAnimPaused() !== pausedRef.current) setPaused(eng.isAnimPaused());
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [engineRef]);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+
+  const togglePlay = () => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.setAnimPaused(!eng.isAnimPaused());
+    setPaused(eng.isAnimPaused());
+  };
+  const seek = (t: number, pause = true) => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.setAnimTime(t);
+    if (pause) {
+      eng.setAnimPaused(true);
+      setPaused(true);
+    }
+  };
+
+  // ── 포인터 ──
+  const drag = useRef<Drag | null>(null);
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const snap = (v: number, step: number, on: boolean) => (on ? Math.round(v / step) * step : v);
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const p = local(e);
+    const target = e.target as Element;
+    svgRef.current?.focus();
+    const pan = e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey);
+    if (pan && !target.getAttribute("data-key")) {
+      drag.current = { kind: "pan", x: p.x, y: p.y, view };
+    } else if (e.button === 0 && p.y < TOP) {
+      drag.current = { kind: "scrub" };
+      seek(Math.max(0, T(p.x)));
+    } else if (e.button === 0 && target.getAttribute("data-handle")) {
+      const [i, side] = target.getAttribute("data-handle")!.split(":");
+      drag.current = { kind: "handle", index: Number(i), side: side as "in" | "out" };
+    } else if (e.button === 0 && target.getAttribute("data-key")) {
+      const i = Number(target.getAttribute("data-key"));
+      setSelected(i);
+      drag.current = { kind: "key", index: i, startX: p.x, startY: p.y, moved: false };
+    } else if (e.button === 0) {
+      setSelected(null);
+      return;
+    } else return;
+    svgRef.current?.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const p = local(e);
+    const cur = animRef.current[axis];
+    if (d.kind === "pan") {
+      const dt = (p.x - d.x) / sx;
+      const dv = (p.y - d.y) / sy;
+      setView({ t0: d.view.t0 - dt, t1: d.view.t1 - dt, v0: d.view.v0 + dv, v1: d.view.v1 + dv });
+      return;
+    }
+    if (d.kind === "scrub") {
+      seek(Math.max(0, T(p.x)));
+      return;
+    }
+    if (d.kind === "key") {
+      if (!d.moved && Math.hypot(p.x - d.startX, p.y - d.startY) < 3) return;
+      d.moved = true;
+      const ks = cur.keys.slice();
+      const k = ks[d.index];
+      const prev = ks[d.index - 1];
+      const next = ks[d.index + 1];
+      let t = snap(T(p.x), 0.1, e.ctrlKey || e.metaKey);
+      t = Math.max(prev ? prev.t + MIN_KEY_GAP : -Infinity, Math.min(next ? next.t - MIN_KEY_GAP : Infinity, t));
+      if (d.index === 0) t = Math.max(0, t);
+      const v = snap(V(p.y), 1, e.ctrlKey || e.metaKey);
+      ks[d.index] = { ...k, t: r3(t), v: r3(v) };
+      setCurve({ ...cur, keys: normalizeKeys(ks) });
+      return;
+    }
+    if (d.kind === "handle") {
+      const ks = cur.keys.slice();
+      const k = ks[d.index];
+      let dt = (p.x - X(k.t)) / sx;
+      const dv = -(p.y - Y(k.v)) / sy;
+      // 들어오는 핸들은 왼쪽, 나가는 핸들은 오른쪽에만
+      if (d.side === "in") dt = Math.min(dt, -1e-3);
+      else dt = Math.max(dt, 1e-3);
+      const slope = r3(dv / dt);
+      const mode: TangentMode = k.mode === "broken" ? "broken" : "free";
+      ks[d.index] =
+        mode === "broken" ? { ...k, mode, [d.side]: slope } : { ...k, mode, in: slope, out: slope };
+      setCurve({ ...cur, keys: normalizeKeys(ks) });
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    drag.current = null;
+    svgRef.current?.releasePointerCapture(e.pointerId);
+  };
+
+  const addKeyAt = (t: number, v: number) => {
+    const ks = keys.slice();
+    if (ks.some((k) => Math.abs(k.t - t) < MIN_KEY_GAP)) return;
+    const nk: CurveKey = { t: r3(Math.max(0, t)), v: r3(v), in: 0, out: 0, mode: "auto" };
+    const next = normalizeKeys([...ks, nk]);
+    setKeys(next);
+    setSelected(next.findIndex((k) => k.t === nk.t));
+  };
+
+  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const p = local(e);
+    if (p.y < TOP || (e.target as Element).getAttribute("data-key")) return;
+    addKeyAt(T(p.x), V(p.y));
+  };
+
+  const removeKey = (i: number) => {
+    if (keys.length <= 1) return;
+    setKeys(normalizeKeys(keys.filter((_, k) => k !== i)));
+    setSelected(null);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && selected !== null) {
+      e.preventDefault();
+      removeKey(selected);
+    } else if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      fit();
+    }
+  };
+
+  // 휠 확대·축소 (페이지 스크롤 막기 → passive:false)
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = svg.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      const v = viewRef.current;
+      const k = Math.exp(Math.sign(e.deltaY) * 0.15);
+      const ct = v.t0 + ((x - LEFT) / Math.max(1, r.width - LEFT - 6)) * (v.t1 - v.t0);
+      const cv = v.v1 - ((y - TOP) / Math.max(1, r.height - TOP - 6)) * (v.v1 - v.v0);
+      const zt = e.ctrlKey ? 1 : k;
+      const zv = e.shiftKey ? 1 : k;
+      setView({ t0: ct - (ct - v.t0) * zt, t1: ct + (v.t1 - ct) * zt, v0: cv - (cv - v.v0) * zv, v1: cv + (v.v1 - cv) * zv });
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // ── 프리셋 ──
+  const [preset, setPreset] = useState<CurvePresetId>("range");
+  // min · max = 범위 왕복의 시작 · 끝 (NaN = 아직 안 정함 → 지금 각도 기준 기본 범위)
+  const [params, setParams] = useState({ amplitude: 20, period: 24, min: NaN, max: NaN, direction: 1 as 1 | -1, center: NaN });
+  const center = Number.isFinite(params.center) ? params.center : base[axis];
+  const presetInfo = CURVE_PRESETS.find((p) => p.id === preset)!;
+  // 범위 왕복의 기본 범위: Y = 지금 각도 −32° ~ +8° (±84° 안 — 빛이 벽 뒤로 넘어가지 않게), X = 지금 각도 ±15° (−10°~89°)
+  const defMin = axis === "y" ? Math.max(-84, center - 32) : Math.max(-10, center - 15);
+  const defMax = axis === "y" ? Math.min(84, center + 8) : Math.min(89, center + 15);
+  // 첫 값 = 곡선 첫 키, 둘째 값 = 마지막 키 (정렬하지 않음 → 큰 값~작은 값이면 내려가는 곡선)
+  const rangeMin = Number.isFinite(params.min) ? params.min : r3(Math.min(defMin, defMax));
+  const rangeMax = Number.isFinite(params.max) ? params.max : r3(Math.max(defMin, defMax));
+  const applyPreset = () => {
+    const p = { center, amplitude: params.amplitude, period: params.period, min: rangeMin, max: rangeMax, direction: params.direction };
+    if (preset === "sun") {
+      // 해는 작품 정면(Y 0°)을 중심으로 왼쪽 → 오른쪽 (±88° 안이어야 앞면을 비춘다)
+      const s = makeSunPreset({ ...p, center: 0, amplitude: Math.min(84, Math.abs(params.amplitude)) });
+      onChange({ ...animRef.current, enabled: true, x: s.x, y: s.y });
+      setSel({ x: null, y: null });
+      setView(fitView(axis === "x" ? s.x : s.y));
+      return;
+    }
+    const c = makePreset(preset, p);
+    onChange({ ...animRef.current, enabled: true, [axis]: c });
+    setSelected(null);
+    setView(fitView(c));
+  };
+  // 프리셋을 고르면 그 프리셋에 맞는 기본값
+  const pickPreset = (id: CurvePresetId) => {
+    setPreset(id);
+    setParams((p) => ({
+      ...p,
+      min: NaN,
+      max: NaN,
+      amplitude: id === "breath" ? 3 : id === "sun" ? 70 : p.amplitude === 3 || p.amplitude === 70 ? 20 : p.amplitude,
+      period: id === "breath" ? 6 : id === "spin" ? 60 : id === "sun" ? 40 : p.period,
+    }));
+  };
+
+  // 길이 · 전체 이동
+  const span = curveSpan(curve);
+  const [shift, setShift] = useState(5);
+
+  const k = selected !== null ? keys[selected] : null;
+  const setKey = (patch: Partial<CurveKey>) => {
+    if (selected === null) return;
+    const ks = keys.slice();
+    const cur = ks[selected];
+    let nk = { ...cur, ...patch };
+    if (patch.mode === "free") nk = { ...nk, out: nk.in };
+    if (patch.in !== undefined && cur.mode === "free") nk.out = patch.in;
+    if (patch.out !== undefined && cur.mode === "free") nk.in = patch.out;
+    if ((patch.in !== undefined || patch.out !== undefined) && (cur.mode === "auto" || cur.mode === "linear")) nk.mode = "free";
+    ks[selected] = nk;
+    const sorted = normalizeKeys(ks);
+    setKeys(sorted);
+    setSelected(sorted.indexOf(sorted.find((x) => x.t === nk.t)!));
+  };
+
+  const colorOf = (a: CurveAxis) => (a === "x" ? "#e06c6c" : "#7fc97f");
+  const activeColor = colorOf(axis);
+  const otherAxis: CurveAxis = axis === "x" ? "y" : "x";
+
+  return (
+    <div className={`${styles.editor} ${big ? styles.big : ""}`}>
+      {/* 곡선 고르기 + 켜기/끄기 */}
+      <div className={styles.axisTabs} role="tablist">
+        {(["x", "y"] as CurveAxis[]).map((a) => (
+          <div key={a} className={`${styles.axisTab} ${axis === a ? styles.axisOn : ""}`}>
+            <input
+              type="checkbox"
+              checked={anim[a].enabled}
+              onChange={(e) => setCurve({ ...anim[a], enabled: e.target.checked }, a)}
+              aria-label={`${AXIS_LABEL[a]} 곡선 켜기`}
+              title="이 곡선 켜기/끄기 (끄면 Transform 값 고정)"
+            />
+            <button type="button" role="tab" aria-selected={axis === a} onClick={() => setAxis(a)} style={{ color: colorOf(a) }}>
+              {AXIS_LABEL[a]}
+            </button>
+            <small>{AXIS_HINT[a]}</small>
+          </div>
+        ))}
+      </div>
+
+      {/* 그래프 */}
+      <div ref={boxRef} className={styles.graphBox}>
+        <svg
+          ref={svgRef}
+          className={styles.graph}
+          width={W}
+          height={H}
+          tabIndex={0}
+          role="application"
+          aria-label={`${AXIS_LABEL[axis]} 애니메이션 곡선. 더블클릭으로 정점 추가, 드래그로 이동, Delete 로 삭제, F 로 전체 보기`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onDoubleClick={onDoubleClick}
+          onKeyDown={onKeyDown}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const key = (e.target as Element).getAttribute("data-key");
+            if (key !== null) removeKey(Number(key));
+          }}
+        >
+          <rect x={LEFT} y={TOP} width={plotW} height={plotH} className={styles.plotBg} />
+          {/* 눈금 */}
+          {grid.vl.map((v) => (
+            <g key={`v${v}`}>
+              <line x1={LEFT} x2={LEFT + plotW} y1={Y(v)} y2={Y(v)} className={v === 0 ? styles.zero : styles.gridLine} />
+              <text x={LEFT - 4} y={Y(v) + 3} className={styles.vLabel}>
+                {v}°
+              </text>
+            </g>
+          ))}
+          <rect x={LEFT} y={0} width={plotW} height={TOP} className={styles.ruler} />
+          {grid.tl.map((t) => (
+            <g key={`t${t}`}>
+              <line x1={X(t)} x2={X(t)} y1={TOP} y2={TOP + plotH} className={styles.gridLine} />
+              <text x={X(t)} y={TOP - 5} className={styles.tLabel}>
+                {t}s
+              </text>
+            </g>
+          ))}
+          {/* 곡선 구간 (시작·끝) */}
+          <rect x={X(span.t0)} y={TOP} width={Math.max(0, X(span.t1) - X(span.t0))} height={plotH} className={styles.spanBg} />
+          {/* 다른 곡선 (흐리게) */}
+          {other.keys.length > 0 && (
+            <path d={pathOf(other, false)} fill="none" stroke={colorOf(otherAxis)} strokeOpacity={other.enabled ? 0.28 : 0.12} strokeWidth={1.2} />
+          )}
+          {/* 편집 중인 곡선: 반복 부분은 점선, 정점 구간은 실선 */}
+          <path d={pathOf(curve, false)} fill="none" stroke={activeColor} strokeOpacity={0.45} strokeWidth={1.2} strokeDasharray="4 3" />
+          <path d={pathOf(curve, true)} fill="none" stroke={activeColor} strokeOpacity={curve.enabled ? 1 : 0.4} strokeWidth={2} />
+          {/* 계단 간격: 실제로 쓰이는 값 (계단 함수) */}
+          {stepSec > 0 && <path d={stepOf(curve, stepSec)} fill="none" stroke={activeColor} strokeOpacity={curve.enabled ? 0.85 : 0.3} strokeWidth={1} className={styles.stepPath} />}
+          {/* 기울기 핸들 */}
+          {k && (
+            <g>
+              {(["in", "out"] as const)
+                .filter((side) => (side === "in" ? selected! > 0 : selected! < keys.length - 1 && k.mode !== "constant"))
+                .map((side) => {
+                  const hp = handlePos(k, side);
+                  return (
+                    <g key={side}>
+                      <line x1={X(k.t)} y1={Y(k.v)} x2={hp.x} y2={hp.y} className={styles.handleLine} />
+                      <circle cx={hp.x} cy={hp.y} r={5} className={styles.handle} data-handle={`${selected}:${side}`} />
+                    </g>
+                  );
+                })}
+            </g>
+          )}
+          {/* 정점 */}
+          {keys.map((kk, i) => (
+            <rect
+              key={i}
+              x={X(kk.t) - 5}
+              y={Y(kk.v) - 5}
+              width={10}
+              height={10}
+              transform={`rotate(45 ${X(kk.t)} ${Y(kk.v)})`}
+              className={`${styles.key} ${selected === i ? styles.keyOn : ""}`}
+              style={{ stroke: activeColor }}
+              data-key={i}
+            >
+              <title>
+                {kk.t.toFixed(2)}s · {kk.v.toFixed(1)}° ({kk.mode})
+              </title>
+            </rect>
+          ))}
+          {/* 재생 위치 */}
+          <line ref={headRef} x1={LEFT} x2={LEFT} y1={0} y2={TOP + plotH} className={styles.playhead} />
+        </svg>
+      </div>
+
+      {axis === "y" && yawBehindWall(curve) && curve.keys.length > 1 && (
+        <p className={styles.warn}>
+          Rotation Y 가 ±88° 밖으로 나가는 구간이 있어요 — 그동안은 빛이 벽 뒤쪽에서 들어와 작품 앞면이 어두워집니다 (한 바퀴 회전이라면 의도한 것일 수 있어요).
+        </p>
+      )}
+
+      {/* 재생 */}
+      <div className={styles.transport}>
+        <button type="button" className={styles.tBtn} onClick={() => seek(0, false)} title="처음으로 (0초)">
+          ⏮
+        </button>
+        <button type="button" className={styles.tBtn} onClick={togglePlay} title={paused ? "재생" : "멈춤"}>
+          {paused ? "▶" : "⏸"}
+        </button>
+        <span ref={readRef} className={styles.readout} aria-live="off" />
+        <button type="button" className={styles.tBtn} onClick={fit} title="전체 보기 (F)">
+          ⤢
+        </button>
+      </div>
+
+      {/* 정점 */}
+      <div className={styles.section}>
+        <div className={styles.secHead}>
+          <span>정점 {k ? `#${selected! + 1} / ${keys.length}` : `${keys.length}개`}</span>
+          <span className={styles.secBtns}>
+            <button
+              type="button"
+              className={styles.sBtn}
+              onClick={() => {
+                const t = localTime(curve, engineRef.current?.getAnimTime() ?? 0);
+                addKeyAt(span.len > 0 && Math.abs(t - span.t1) < MIN_KEY_GAP ? t + 1 : t, evalCurve(curve, t));
+              }}
+              title="재생 위치에 정점 추가 (그래프 빈 곳 더블클릭과 같음)"
+            >
+              + 정점
+            </button>
+            <button type="button" className={styles.sBtn} onClick={() => selected !== null && removeKey(selected)} disabled={selected === null || keys.length <= 1} title="선택한 정점 삭제 (Delete · 우클릭)">
+              − 정점
+            </button>
+          </span>
+        </div>
+        {k ? (
+          <>
+            <Row label="Time (s)">
+              <NumberBox value={k.t} step={0.01} onChange={(t) => setKey({ t: Math.max(0, t) })} />
+              <span className={styles.unit}>Value (°)</span>
+              <NumberBox value={k.v} step={0.1} onChange={(v) => setKey({ v })} />
+            </Row>
+            <Select<TangentMode> label="Tangent" value={k.mode} options={TANGENT_MODES} onChange={(mode) => setKey({ mode })} />
+            <Row label="In / Out (°/s)">
+              <NumberBox value={k.in} step={0.01} onChange={(v) => setKey({ in: v })} />
+              <NumberBox value={k.out} step={0.01} onChange={(v) => setKey({ out: v })} />
+            </Row>
+          </>
+        ) : (
+          <p className={styles.help}>정점을 누르면 시간·값·기울기를 숫자로 고칠 수 있어요. 빈 곳 더블클릭 = 추가 · Delete/우클릭 = 삭제 · Ctrl+드래그 = 0.1초·1° 단위.</p>
+        )}
+      </div>
+
+      {/* 곡선 */}
+      <div className={styles.section}>
+        <div className={styles.secHead}>
+          <span>{AXIS_LABEL[axis]} 곡선</span>
+        </div>
+        <Select<WrapMode> label="반복" value={curve.wrap} options={WRAP_MODES} onChange={(wrap) => setCurve({ ...curve, wrap })} />
+        <Row label="길이 (s)" hint="모든 정점 시간을 늘이거나 줄여 곡선 길이를 바꿉니다">
+          <NumberBox value={r3(span.len)} step={0.1} onChange={(len) => len >= MIN_KEY_GAP && setCurve(scaleDuration(curve, len))} />
+          <span className={styles.unit}>{curve.wrap === "pingpong" ? `왕복 ${r3(span.len * 2)}s` : ""}</span>
+        </Row>
+        <Row label="전체 이동 (°)" hint="곡선 모양은 그대로 모든 정점 값을 위아래로">
+          <NumberBox value={shift} step={1} onChange={setShift} />
+          <button type="button" className={styles.sBtn} onClick={() => setCurve(offsetValues(curve, -shift))}>
+            −
+          </button>
+          <button type="button" className={styles.sBtn} onClick={() => setCurve(offsetValues(curve, shift))}>
+            +
+          </button>
+        </Row>
+      </div>
+
+      {/* 계단 (부하 줄이기) — X·Y 곡선 공통 */}
+      <div className={styles.section}>
+        <div className={styles.secHead}>
+          <span>계단 (부하 줄이기) · X · Y 공통</span>
+        </div>
+        <Row label="계단 간격 (ms)" hint={`0 = 매 프레임 부드럽게. 0 보다 크면 그 간격마다 한 번만 빛·그림자를 다시 계산하고 화면을 다시 그립니다 (최대 ${ANIM_STEP_MAX_MS}ms)`}>
+          <NumberBox
+            value={anim.stepMs ?? 0}
+            step={10}
+            onChange={(v) => onChange({ ...animRef.current, stepMs: Math.min(ANIM_STEP_MAX_MS, Math.max(0, Math.round(v))) })}
+          />
+          <span className={styles.unit}>{stepSec > 0 ? `초당 ${r3(1 / stepSec)}번 다시 그림` : "매 프레임"}</span>
+        </Row>
+        <Row label="실제 그린 횟수" hint="미리보기 엔진이 실제로 화면을 그린 횟수 (0.5초마다 갱신). 카메라를 돌리거나 작품이 바뀌는 동안은 그만큼 더 그립니다">
+          <span ref={rateRef} className={styles.unit} aria-live="off">
+            측정 중…
+          </span>
+        </Row>
+        {stepSec > 0 && <p className={styles.help}>그래프의 가는 계단선이 실제로 쓰이는 값입니다. 간격이 클수록 부하는 줄지만 빛·그림자가 끊겨 움직입니다 (카메라를 돌리는 동안은 평소처럼 매 프레임 그림).</p>}
+      </div>
+
+      {/* 프리셋 */}
+      <div className={styles.section}>
+        <div className={styles.secHead}>
+          <span>함수 프리셋 → {preset === "sun" ? "X · Y 곡선" : AXIS_LABEL[axis]}</span>
+        </div>
+        <Select<CurvePresetId> label="프리셋" value={preset} options={CURVE_PRESETS.map((p) => [p.id, p.label])} onChange={pickPreset} />
+        {preset !== "sun" && preset !== "range" && (
+          <Row label="중심 (°)" hint="기본 = 지금 Transform 각도">
+            <NumberBox value={r3(center)} step={0.5} onChange={(v) => setParams((p) => ({ ...p, center: v }))} />
+            {Number.isFinite(params.center) && (
+              <button type="button" className={styles.sBtn} onClick={() => setParams((p) => ({ ...p, center: NaN }))} title="지금 Transform 각도로">
+                ↺
+              </button>
+            )}
+          </Row>
+        )}
+        {(preset === "sin" || preset === "cos" || preset === "breath" || preset === "sun") && (
+          <Row label={preset === "sun" ? "Y 폭 ± (°)" : "진폭 (°)"}>
+            <NumberBox value={params.amplitude} step={1} onChange={(v) => setParams((p) => ({ ...p, amplitude: v }))} />
+          </Row>
+        )}
+        {preset === "range" && (
+          <Row label="범위 (°)" hint="첫 값 = 곡선의 처음, 둘째 값 = 끝. 첫 값 → 둘째 값으로 갔다가 역방향으로 되돌아옵니다 (큰 값~작은 값이면 내려가는 곡선)">
+            <NumberBox value={rangeMin} step={1} onChange={(v) => setParams((p) => ({ ...p, min: v, max: rangeMax }))} />
+            <span className={styles.unit}>~</span>
+            <NumberBox value={rangeMax} step={1} onChange={(v) => setParams((p) => ({ ...p, min: rangeMin, max: v }))} />
+          </Row>
+        )}
+        {preset !== "hold" && (
+          <Row label={preset === "range" || preset === "sun" ? "편도 시간 (s)" : "주기 (s)"}>
+            <NumberBox value={params.period} step={1} onChange={(v) => setParams((p) => ({ ...p, period: Math.max(0.5, v) }))} />
+          </Row>
+        )}
+        {preset === "spin" && (
+          <Select<"1" | "-1">
+            label="방향"
+            value={String(params.direction) as "1" | "-1"}
+            options={[
+              ["1", "+ (시계 반대, yaw 증가)"],
+              ["-1", "− (yaw 감소)"],
+            ]}
+            onChange={(v) => setParams((p) => ({ ...p, direction: v === "1" ? 1 : -1 }))}
+          />
+        )}
+        <p className={styles.help}>{presetInfo.hint}</p>
+        <div className={styles.applyRow}>
+          <button type="button" className="btn btn-sm" onClick={applyPreset}>
+            {preset === "sun" ? "두 곡선에 적용" : `${AXIS_LABEL[axis]} 에 적용`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

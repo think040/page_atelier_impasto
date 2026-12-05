@@ -16,6 +16,7 @@ import {
   type ShadowType,
   type WireframeMode,
 } from "@/scene/settings";
+import { animActive } from "@/scene/lightCurve";
 import { ColorField, Section, Select, Slider, Toggle } from "./fields";
 import styles from "./inspector.module.css";
 
@@ -42,6 +43,7 @@ export function HeroInspector({
   dirty,
   onReset,
   onClose,
+  onAnimationToggle,
 }: {
   settings: SceneSettings;
   onChange: (next: SceneSettings) => void;
@@ -50,6 +52,8 @@ export function HeroInspector({
   dirty: boolean;
   onReset: () => void;
   onClose: () => void;
+  /** 방문자가 조명 애니메이션을 직접 켜고 끔 (「동작 줄이기」 설정보다 우선) */
+  onAnimationToggle?: (on: boolean) => void;
 }) {
   const [tab, setTab] = useState<Tab>("directional");
   const li = settings.lights.findIndex((l) => l.kind === "directional");
@@ -93,9 +97,24 @@ export function HeroInspector({
               <span>Directional Light</span>
             </label>
             <Section title="Transform">
-              <Slider label="Rotation X" value={light.rotation.x} min={-10} max={90} step={0.5} unit="°" onChange={(x) => patchLight({ rotation: { ...light.rotation, x } })} />
-              <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} unit="°" onChange={(y) => patchLight({ rotation: { ...light.rotation, y } })} />
-              <Slider label="Auto Rotate" value={light.autoRotate} min={-60} max={60} step={1} unit="°/s" onChange={(autoRotate) => patchLight({ autoRotate })} />
+              {light.animation && (
+                <Toggle
+                  label="조명 애니메이션"
+                  checked={light.animation.enabled}
+                  onChange={(enabled) => {
+                    onAnimationToggle?.(enabled);
+                    patchLight({ animation: { ...light.animation!, enabled } });
+                  }}
+                />
+              )}
+              {animActive(light.animation) ? (
+                <p className={styles.note}>빛이 정해진 곡선을 따라 천천히 움직이고 있어요. 끄면 아래 각도로 고정됩니다.</p>
+              ) : (
+                <>
+                  <Slider label="Rotation X" value={light.rotation.x} min={-10} max={90} step={0.5} unit="°" onChange={(x) => patchLight({ rotation: { ...light.rotation, x } })} />
+                  <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} unit="°" onChange={(y) => patchLight({ rotation: { ...light.rotation, y } })} />
+                </>
+              )}
             </Section>
             <Section title="Light">
               <div className={styles.row}>

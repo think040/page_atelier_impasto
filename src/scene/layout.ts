@@ -102,11 +102,12 @@ export const HERO = {
   floorDepth: 7,
 };
 
-export function heroPlacement(): Placement {
+/** 히어로 작품 배치. size = 캔버스 가로·세로 (m) — 작품마다 다르고, 중심 높이는 눈높이(1.45m) 고정 */
+export function heroPlacement(size: [number, number] = [HERO.paintW, HERO.paintH]): Placement {
   return {
     position: [0, HERO.centerY, -CANVAS.wallGap],
     forward: [0, 0, 1],
-    size: [HERO.paintW, HERO.paintH],
+    size,
   };
 }
 

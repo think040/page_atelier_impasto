@@ -9,6 +9,7 @@
 
 import { supabaseConfigured } from "@/lib/env/public";
 import type { SceneSettings } from "./settings";
+import { migrateLightAnimation } from "./lightCurve";
 import heroJson from "./presets/hero.json";
 import galleryJson from "./presets/gallery.json";
 
@@ -116,6 +117,8 @@ export function applyPreset(slot: PresetSlot, def: SceneSettings, keep: SceneSet
   const s = mergeDeep(def, slot.data);
   return {
     ...s,
+    // 설정 v10 이전에 저장한 프리셋: Auto Rotate → 회전 애니메이션 (기본 곡선은 코드 기본값에서 채워진다)
+    lights: s.lights.map((l) => migrateLightAnimation(l)),
     render: { ...s.render, showFps: keep.render.showFps },
     tour: { ...s.tour, debugPanel: keep.tour.debugPanel },
   };

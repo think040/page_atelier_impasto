@@ -1,0 +1,183 @@
+"use client";
+// 아틀리에(히어로)에 걸 작품을 정하고 엔진에 반영한다.
+//  - site(방문자): 재생 목록 첫 작품(대표 작품)부터. 자동 전환이 켜져 있으면 주기마다 다음 작품 (차례대로 / 무작위).
+//    시간은 히어로가 화면에 30% 이상 보이고 탭이 보일 때만 센다 → 안 보는 동안 사진을 받지 않는다.
+//  - admin(관리자 미리보기): 「지금 이 작품 보기」로 고른 작품, 없으면 대표 작품. 크기(Scale)를 바꾸면 바로 반영.
+// 작품이 바뀌면 캔버스 충돌 상자도 그 크기로 바꾼다.
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Engine } from "@/gpu/engine";
+import type { OrbitController } from "@/gpu/controllers/orbit";
+import type { CameraSettings } from "@/scene/settings";
+import { featuredArtwork, heroArtworkStore, heroCanvasSize, playlistItems, type HeroArtwork, type HeroGallery } from "@/scene/heroArtworks";
+import { heroFitScale, heroPose, setCurrentHeroFit, setHeroCanvasSize } from "@/scene/heroCamera";
+import { heroSetup } from "@/scene/setups";
+
+function useHeroGallery(): { gallery: HeroGallery; previewId: string | null } {
+  const gallery = useSyncExternalStore(
+    (l) => heroArtworkStore.subscribe(l),
+    () => heroArtworkStore.get(),
+    () => heroArtworkStore.serverSnapshot(),
+  );
+  const previewId = useSyncExternalStore(
+    (l) => heroArtworkStore.subscribe(l),
+    () => heroArtworkStore.previewId(),
+    () => null,
+  );
+  return { gallery, previewId };
+}
+
+export function useHeroArtwork(engine: Engine | null, stageRef: React.RefObject<HTMLElement | null>, mode: "site" | "admin"): HeroArtwork {
+  const { gallery, previewId } = useHeroGallery();
+  const list = playlistItems(gallery);
+  const [index, setIndex] = useState(0);
+  // 대표 작품(재생 목록 첫 작품)이 바뀌면 방문자 화면도 대표 작품부터 다시.
+  // (재생 위치는 다른 페이지에 갔다 와도 남으므로, 안 그러면 관리자에서 대표를 바꾸고 홈에 와도 보던 순번의 작품이 보였다)
+  const featId = list[0]?.id;
+  const [seenFeat, setSeenFeat] = useState(featId);
+  if (seenFeat !== featId) {
+    setSeenFeat(featId);
+    setIndex(0);
+  }
+
+  const current: HeroArtwork =
+    mode === "admin"
+      ? (previewId && gallery.items.find((a) => a.id === previewId)) || featuredArtwork(gallery)
+      : list[index % list.length] ?? featuredArtwork(gallery);
+
+  // ── 엔진에 반영: 사진·크기가 바뀔 때만 (같으면 엔진이 건너뛴다. 사진이 바뀌면 어두워졌다 밝아짐) ──
+  // 반영이 끝나면(밝아짐까지) shown 에 기록 → 자동 전환 시계는 그때부터 잰다
+  const key = `${current.color}|${current.height}|${current.aspect}|${current.longCm}`;
+  const [shown, setShown] = useState<{ engine: Engine; key: string } | null>(null);
+  useEffect(() => {
+    if (!engine) return;
+    let alive = true;
+    setHeroCanvasSize(heroCanvasSize(current));
+    void engine.setHeroArtwork(heroSetup(engine.math, current), { fade: true }).then(() => alive && setShown({ engine, key }));
+    return () => {
+      alive = false;
+    };
+    // current 는 key 로 대표된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, key]);
+  const displayed = !!engine && shown?.engine === engine && shown.key === key;
+
+  // ── 방문자: 자동 전환 ──
+  // 시계가 가는 조건: 작품이 화면에 다 나타났고(로딩·사진 받기·페이드 중이 아님) + 히어로가 30% 이상 보이고 + 탭이 보일 때.
+  // 멈추면 지금까지 잰 시간을 남겨 두고, 다시 가면 남은 시간부터 이어서 잰다 → 어느 작품이든 보이는 시간의 합이 정확히 주기.
+  // (다른 페이지에 갔다 오면 Activity 가 이 컴포넌트를 숨겼다 다시 보이는데, ref·state 는 남고 효과만 정리·재실행된다)
+  const auto = mode === "site" && gallery.autoplay && list.length > 1;
+  const [inView, setInView] = useState(true);
+  const [pageVisible, setPageVisible] = useState(true);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!auto || !stage) return;
+    const io = new IntersectionObserver(([e]) => setInView(e.intersectionRatio >= 0.3), { threshold: [0, 0.3] });
+    io.observe(stage);
+    const vis = () => setPageVisible(!document.hidden);
+    vis();
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, [auto, stageRef]);
+
+  /** 지금 작품을 본 시간 (ms, 멈춘 동안 제외) */
+  const elapsed = useRef(0);
+  const elapsedFeat = useRef(featId);
+  const running = auto && displayed && inView && pageVisible;
+  const intervalMs = gallery.intervalSec * 1000;
+  const n = list.length;
+  const shuffle = gallery.order === "shuffle";
+  useEffect(() => {
+    if (!running) return;
+    if (elapsedFeat.current !== featId) {
+      // 대표 작품이 바뀌어 처음부터 → 시계도 처음부터
+      elapsedFeat.current = featId;
+      elapsed.current = 0;
+    }
+    const t0 = performance.now();
+    let fired = false;
+    const id = window.setTimeout(() => {
+      fired = true;
+      elapsed.current = 0;
+      setIndex((i) => {
+        if (shuffle) {
+          const r = Math.floor(Math.random() * (n - 1));
+          return r >= i % n ? r + 1 : r; // 지금 작품은 빼고 무작위
+        }
+        return (i + 1) % n;
+      });
+    }, Math.max(0, intervalMs - elapsed.current));
+    return () => {
+      window.clearTimeout(id);
+      if (!fired) elapsed.current += performance.now() - t0;
+    };
+  }, [running, intervalMs, index, n, shuffle, featId]);
+
+  return current;
+}
+
+/**
+ * 작품 크기에 맞춘 기본 시점 (관리자 Main Camera › 기본 시점 › 「작품 크기에 맞춤」).
+ * 작품·기본 시점 설정·화면 크기가 바뀔 때마다 기본 시점(거리)을 다시 계산한다.
+ *  - 처음: 그 시점으로 바로
+ *  - 작품이 바뀜: 카메라가 기본 시점에 있었으면(조작 안 함) 새 시점으로 부드럽게(ScLERP), 조작했으면 목적지만 바꾼다
+ *  - 화면 크기가 바뀜: 기본 시점에 있었으면 바로 맞춘다
+ * 돌려주는 값 = 지금 배율 (관리자 화면 표시용)
+ */
+export function useHeroHomeFit(
+  controller: OrbitController | null,
+  engine: Engine | null,
+  cam: CameraSettings,
+  art: HeroArtwork,
+  stageRef: React.RefObject<HTMLElement | null>,
+): number {
+  const [fit, setFit] = useState(1);
+  const first = useRef(true);
+  const lastArt = useRef("");
+  const camRef = useRef(cam);
+  camRef.current = cam;
+  const size = heroCanvasSize(art);
+  const artKey = `${art.id}|${size[0]}|${size[1]}`;
+  const camKey = `${cam.position.join(",")}|${cam.yaw}|${cam.pitch}|${cam.distance}|${cam.fitArtwork !== false}`;
+
+  useEffect(() => {
+    if (!controller || !engine) return;
+    const apply = (reason: "art" | "resize" | "cam") => {
+      const c = camRef.current;
+      const k = heroFitScale(c, size, engine.canvasAspect(), controller.camera.shiftX ?? 0);
+      setCurrentHeroFit(k);
+      const wasHome = controller.atHome();
+      controller.setHome(heroPose(c, k));
+      if (first.current) controller.reset(false);
+      else if (wasHome) controller.reset(reason === "art");
+      first.current = false;
+      engine.requestRender();
+      setFit(Math.round(k * 1000) / 1000);
+    };
+    apply(lastArt.current && lastArt.current !== artKey ? "art" : "cam");
+    lastArt.current = artKey;
+    // 화면 크기: 렌즈 이동(소개글 칸) 계산이 끝난 다음 프레임에
+    let raf = 0;
+    let initial = true; // observe 직후 한 번 오는 알림은 크기 변화가 아니다 (작품 전환 이동을 끊지 않게)
+    const ro = new ResizeObserver(() => {
+      if (initial) {
+        initial = false;
+        return;
+      }
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => apply("resize"));
+    });
+    if (stageRef.current) ro.observe(stageRef.current);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+    // size 는 artKey 로 대표된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller, engine, artKey, camKey, stageRef]);
+
+  return fit;
+}

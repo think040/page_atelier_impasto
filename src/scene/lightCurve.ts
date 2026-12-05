@@ -1,0 +1,336 @@
+// Directional Light 스플라인 애니메이션 (Unity AnimationCurve 와 같은 방식)
+//  - 곡선은 Rotation X(pitch) · Rotation Y(yaw) 각각 하나. 값은 절대 각도(도) — 켜져 있으면 Transform 의 회전을 대신한다.
+//  - 정점(key): 시간 t(초) · 값 v(도) · 들어오는/나가는 기울기 in/out(도/초) · 기울기 모드
+//  - 구간 사이는 3차 Hermite (Unity 와 같은 식). Constant 는 다음 정점까지 값을 유지(계단)
+//  - 반복: Loop(처음부터 다시) · Ping-Pong(정방향으로 갔다가 역방향으로) · Once(끝 값 유지)
+// settings.ts 와 presets.ts 가 이 모듈을 쓰므로 여기서는 다른 장면 모듈을 import 하지 않는다.
+
+export type TangentMode = "auto" | "free" | "broken" | "linear" | "constant";
+export type WrapMode = "loop" | "pingpong" | "once";
+
+export const TANGENT_MODES: [TangentMode, string][] = [
+  ["auto", "Auto (자동으로 부드럽게)"],
+  ["free", "Free (양쪽 같이)"],
+  ["broken", "Broken (양쪽 따로)"],
+  ["linear", "Linear (직선)"],
+  ["constant", "Constant (계단)"],
+];
+export const WRAP_MODES: [WrapMode, string][] = [
+  ["loop", "Loop (처음부터 다시)"],
+  ["pingpong", "Ping-Pong (갔다가 되돌아옴)"],
+  ["once", "Once (끝 값 유지)"],
+];
+
+export interface CurveKey {
+  t: number;
+  v: number;
+  /** 들어오는 기울기 (도/초) */
+  in: number;
+  /** 나가는 기울기 (도/초) */
+  out: number;
+  mode: TangentMode;
+}
+
+export interface AnimCurve {
+  /** 이 곡선 켜기. 끄면 Transform 의 회전값을 그대로 쓴다 */
+  enabled: boolean;
+  wrap: WrapMode;
+  /** 시간 순 정렬, 최소 1개 */
+  keys: CurveKey[];
+}
+
+export interface LightAnimation {
+  enabled: boolean;
+  /** Rotation X (pitch, 아래가 +) */
+  x: AnimCurve;
+  /** Rotation Y (yaw) */
+  y: AnimCurve;
+  /**
+   * 계단 간격 (ms). 0·없음 = 매 프레임 부드럽게.
+   * 0 보다 크면 시간을 이 간격으로 끊어(계단 함수) 계단이 바뀔 때만 빛 방향·그림자를 다시 계산하고 화면을 다시 그린다 → GPU 부하 감소.
+   * X·Y 두 곡선이 같은 계단을 쓴다 (따로 끊으면 서로 다른 때 바뀌어 다시 그리는 횟수가 늘어난다)
+   */
+  stepMs?: number;
+}
+
+/** 계단 간격 범위 (ms) */
+export const ANIM_STEP_MAX_MS = 1000;
+
+/** 계단 간격 (초). 0 = 계단 없음 */
+export function animStep(a: LightAnimation | undefined): number {
+  const ms = Number(a?.stepMs);
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ANIM_STEP_MAX_MS, ms) / 1000 : 0;
+}
+
+/** 계단 함수: 시간 → 그 계단의 시작 시각 (step 0 이면 그대로) */
+export function quantizeTime(time: number, step: number): number {
+  return step > 0 ? Math.floor(time / step + 1e-9) * step : time;
+}
+
+export type CurveAxis = "x" | "y";
+
+const EPS = 1e-6;
+/** 정점 사이 최소 간격 (초) */
+export const MIN_KEY_GAP = 0.02;
+
+export function key(t: number, v: number, mode: TangentMode = "auto", slope = 0): CurveKey {
+  return { t, v, in: slope, out: slope, mode };
+}
+
+/** 곡선 시작·끝 시각과 길이 */
+export function curveSpan(c: AnimCurve): { t0: number; t1: number; len: number } {
+  const k = c.keys;
+  if (!k.length) return { t0: 0, t1: 0, len: 0 };
+  const t0 = k[0].t;
+  const t1 = k[k.length - 1].t;
+  return { t0, t1, len: Math.max(0, t1 - t0) };
+}
+
+/** 전체 시간 → 곡선 안 시간 (반복 방식 적용) */
+export function localTime(c: AnimCurve, time: number): number {
+  const { t0, t1, len } = curveSpan(c);
+  if (len < EPS) return t0;
+  const rel = time - t0;
+  if (c.wrap === "once") return Math.min(t1, Math.max(t0, time));
+  if (c.wrap === "pingpong") {
+    const m = ((rel % (2 * len)) + 2 * len) % (2 * len);
+    return t0 + (m <= len ? m : 2 * len - m);
+  }
+  return t0 + (((rel % len) + len) % len);
+}
+
+/** 곡선 값 (곡선 안 시간 t) */
+export function evalAt(c: AnimCurve, t: number): number {
+  const k = c.keys;
+  if (!k.length) return 0;
+  if (t <= k[0].t) return k[0].v;
+  const last = k[k.length - 1];
+  if (t >= last.t) return last.v;
+  // 이분 탐색
+  let lo = 0;
+  let hi = k.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (k[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  return segmentValue(k[lo], k[hi], t);
+}
+
+function segmentValue(a: CurveKey, b: CurveKey, t: number): number {
+  if (a.mode === "constant") return a.v;
+  const dt = b.t - a.t;
+  if (dt < EPS) return b.v;
+  const s = (t - a.t) / dt;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1;
+  const h10 = s3 - 2 * s2 + s;
+  const h01 = -2 * s3 + 3 * s2;
+  const h11 = s3 - s2;
+  return h00 * a.v + h10 * dt * a.out + h01 * b.v + h11 * dt * b.in;
+}
+
+/** 전체 시간의 곡선 값 */
+export function evalCurve(c: AnimCurve, time: number): number {
+  return evalAt(c, localTime(c, time));
+}
+
+/** 애니메이션이 실제로 회전을 바꾸는가 */
+export function animActive(a: LightAnimation | undefined): boolean {
+  return !!a && a.enabled && (a.x.enabled || a.y.enabled);
+}
+
+/** 시간 time 의 회전 (도). 꺼진 곡선 축은 base 값. 계단 간격이 있으면 그 계단의 시작 시각 값 */
+export function animatedRotation(a: LightAnimation, base: { x: number; y: number }, time: number): { x: number; y: number } {
+  time = quantizeTime(time, animStep(a));
+  return {
+    x: a.x.enabled && a.x.keys.length ? evalCurve(a.x, time) : base.x,
+    y: a.y.enabled && a.y.keys.length ? evalCurve(a.y, time) : base.y,
+  };
+}
+
+// ── 기울기 자동 계산 (Auto · Linear) ─────────────────────────────
+/**
+ * Auto: 양옆 정점을 잇는 기울기(Catmull-Rom). 이웃보다 높거나 낮은 정점(꼭대기·바닥)과 양 끝은 평평하게,
+ *       구간 밖으로 튀어나가지 않게 제한(Unity ClampedAuto 와 비슷) → 범위 왕복이 지정한 각도를 넘지 않는다.
+ * Linear: 들어오는 쪽 = 앞 정점까지 직선, 나가는 쪽 = 다음 정점까지 직선.
+ * Constant 의 들어오는 쪽도 직선 기울기(나가는 쪽은 계단이라 쓰지 않음).
+ */
+export function recomputeTangents(keys: CurveKey[]): CurveKey[] {
+  const n = keys.length;
+  return keys.map((k, i) => {
+    const p = keys[i - 1];
+    const q = keys[i + 1];
+    const slopePrev = p ? (k.v - p.v) / Math.max(EPS, k.t - p.t) : 0;
+    const slopeNext = q ? (q.v - k.v) / Math.max(EPS, q.t - k.t) : 0;
+    if (k.mode === "linear") return { ...k, in: p ? slopePrev : slopeNext, out: q ? slopeNext : slopePrev };
+    if (k.mode === "constant") return { ...k, in: p ? slopePrev : 0, out: 0 };
+    if (k.mode !== "auto") return k;
+    if (!p || !q || n < 3) return { ...k, in: 0, out: 0 };
+    // 꼭대기·바닥이면 평평하게
+    if ((k.v - p.v) * (q.v - k.v) <= 0) return { ...k, in: 0, out: 0 };
+    let m = (q.v - p.v) / Math.max(EPS, q.t - p.t);
+    // 넘침 방지: 양쪽 직선 기울기의 3배를 넘지 않게 (Fritsch–Carlson 단조 조건)
+    const lim = 3 * Math.min(Math.abs(slopePrev), Math.abs(slopeNext));
+    m = Math.sign(m) * Math.min(Math.abs(m), lim);
+    return { ...k, in: m, out: m };
+  });
+}
+
+/** 정렬 + 최소 간격 + 기울기 재계산 */
+export function normalizeKeys(keys: CurveKey[]): CurveKey[] {
+  const sorted = keys.slice().sort((a, b) => a.t - b.t);
+  return recomputeTangents(sorted);
+}
+
+// ── 편집 도우미 ──────────────────────────────────────────────
+/** 모든 정점 시간을 곡선 길이가 len 이 되도록 늘이거나 줄인다 (시작 시각 유지, 기울기는 시간 배율만큼 반비례) */
+export function scaleDuration(c: AnimCurve, len: number): AnimCurve {
+  const { t0, len: cur } = curveSpan(c);
+  if (cur < EPS || len < MIN_KEY_GAP) return c;
+  const s = len / cur;
+  return { ...c, keys: normalizeKeys(c.keys.map((k) => ({ ...k, t: t0 + (k.t - t0) * s, in: k.in / s, out: k.out / s }))) };
+}
+
+/** 모든 정점 값을 d 만큼 옮긴다 (곡선 모양 그대로 위아래로) */
+export function offsetValues(c: AnimCurve, d: number): AnimCurve {
+  return { ...c, keys: c.keys.map((k) => ({ ...k, v: k.v + d })) };
+}
+
+// ── 함수 프리셋 ──────────────────────────────────────────────
+export type CurvePresetId = "sin" | "cos" | "range" | "spin" | "breath" | "sun" | "hold";
+
+export interface CurvePresetParams {
+  /** 중심 각도 (기본: 지금 Transform 값) */
+  center: number;
+  /** 진폭 (도) — sin · cos · 숨쉬기 */
+  amplitude: number;
+  /** 주기 / 길이 (초) */
+  period: number;
+  /** 범위 왕복: 시작 각도(첫 키) · 끝 각도(마지막 키). 시작 > 끝이면 내려가는 곡선 */
+  min: number;
+  max: number;
+  /** 한 바퀴 회전: 방향 (+1 / -1) */
+  direction: 1 | -1;
+}
+
+export const CURVE_PRESETS: { id: CurvePresetId; label: string; hint: string }[] = [
+  { id: "sin", label: "sin", hint: "중심에서 시작해 +진폭 → 중심 → −진폭 → 중심 (한 주기 반복)" },
+  { id: "cos", label: "cos", hint: "+진폭에서 시작하는 sin (위상 90°)" },
+  { id: "range", label: "범위 왕복", hint: "시작°~끝° 사이를 정방향으로 갔다가 역방향으로 되돌아옴. 첫 값이 곡선의 처음, 둘째 값이 끝 (큰 값~작은 값이면 내려가는 곡선). 끝에서 천천히 멈췄다 돌아섭니다 (Ping-Pong)" },
+  { id: "spin", label: "한 바퀴 회전", hint: "주기마다 360° 일정한 속도로 회전 (이전 Auto Rotate)" },
+  { id: "breath", label: "숨쉬기", hint: "±진폭(기본 3°)의 느린 흔들림 — 그림자가 살짝 살아 움직이는 정도" },
+  { id: "sun", label: "해돋이 → 해질녘", hint: "Y 는 작품 정면(0°) 기준 −폭 → +폭으로 하늘을 가로지르고(최대 ±84°), X 는 15° → 60° → 15°(낮게 → 높게 → 낮게). 끝나면 되돌아옴 (두 곡선 모두 만듦)" },
+  { id: "hold", label: "정지", hint: "중심 각도에 고정된 정점 하나" },
+];
+
+/** 4분의 1 주기마다 정점 + 정확한 미분 기울기 → sin 과 거의 같은 곡선 (오차 0.2% 이하) */
+function sineKeys(center: number, amp: number, period: number, phase: number): CurveKey[] {
+  const keys: CurveKey[] = [];
+  const w = (2 * Math.PI) / period;
+  for (let i = 0; i <= 8; i++) {
+    const t = (period * i) / 8;
+    const a = w * t + phase;
+    const slope = amp * w * Math.cos(a);
+    keys.push({ t, v: center + amp * Math.sin(a), in: slope, out: slope, mode: "free" });
+  }
+  return keys;
+}
+
+const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
+const tidy = (keys: CurveKey[]) => keys.map((k) => ({ ...k, t: round(k.t), v: round(k.v), in: round(k.in, 4), out: round(k.out, 4) }));
+
+/** 프리셋 → 곡선 (축 하나). 해돋이는 makeSunPreset 로 두 축을 함께 만든다 */
+export function makePreset(id: CurvePresetId, p: CurvePresetParams): AnimCurve {
+  const period = Math.max(0.5, p.period);
+  switch (id) {
+    case "sin":
+      return { enabled: true, wrap: "loop", keys: tidy(sineKeys(p.center, p.amplitude, period, 0)) };
+    case "cos":
+      return { enabled: true, wrap: "loop", keys: tidy(sineKeys(p.center, p.amplitude, period, Math.PI / 2)) };
+    case "breath":
+      return { enabled: true, wrap: "loop", keys: tidy(sineKeys(p.center, p.amplitude, period, 0)) };
+    case "range":
+      // 첫 값 → 곡선 첫 키, 둘째 값 → 마지막 키 (큰 값 ~ 작은 값이면 내려가는 곡선)
+      return { enabled: true, wrap: "pingpong", keys: tidy([key(0, p.min, "auto"), key(period, p.max, "auto")]) };
+    case "spin":
+      return {
+        enabled: true,
+        wrap: "loop",
+        keys: tidy(normalizeKeys([key(0, p.center, "linear"), key(period, p.center + 360 * p.direction, "linear")])),
+      };
+    case "sun":
+      return makeSunPreset(p).y;
+    case "hold":
+    default:
+      return { enabled: true, wrap: "loop", keys: [key(0, round(p.center))] };
+  }
+}
+
+/**
+ * 해돋이 → 해질녘: Y 는 center−amp → center+amp, X(고도) 는 낮게 → 높게 → 낮게.
+ * 빛이 수평에 가까워지는 낮은 쪽은 x 15°(그림자 길게), 한낮은 x 60°. 끝에서 역방향으로 되돌아온다.
+ */
+export function makeSunPreset(p: CurvePresetParams): { x: AnimCurve; y: AnimCurve } {
+  const period = Math.max(1, p.period);
+  return {
+    y: { enabled: true, wrap: "pingpong", keys: tidy(normalizeKeys([key(0, p.center - p.amplitude, "auto"), key(period, p.center + p.amplitude, "auto")])) },
+    x: {
+      enabled: true,
+      wrap: "pingpong",
+      keys: tidy(normalizeKeys([key(0, 15, "auto"), key(period / 2, 60, "auto"), key(period, 15, "auto")])),
+    },
+  };
+}
+
+// ── 기본값 · 변환 ────────────────────────────────────────────
+/**
+ * 조명 기본 애니메이션 (꺼짐). 켜면 Y 가 지금 각도 −32° ~ +8° 를 24초에 걸쳐 천천히 왕복.
+ * Y 가 ±90° 를 넘으면 빛이 벽 뒤에서 들어와 작품 앞면이 어두워지므로 기본 범위는 그 안쪽 (72° → 40°~80°)
+ */
+export function defaultAnimation(rot: { x: number; y: number }): LightAnimation {
+  const lo = Math.max(-84, rot.y - 32);
+  const hi = Math.min(84, rot.y + 8);
+  return {
+    enabled: false,
+    x: { enabled: false, wrap: "loop", keys: [key(0, rot.x)] },
+    y: makePreset("range", { center: rot.y, amplitude: 20, period: 24, min: Math.min(lo, hi), max: Math.max(lo, hi), direction: 1 }),
+  };
+}
+
+/** Y 곡선이 작품 뒤쪽(±88° 밖)으로 넘어가는 구간이 있는가 — 편집기 경고용 */
+export function yawBehindWall(c: AnimCurve): boolean {
+  if (!c.enabled || !c.keys.length) return false;
+  const { t0, len } = curveSpan(c);
+  for (let i = 0; i <= 200; i++) {
+    const v = evalAt(c, t0 + (len * i) / 200);
+    const w = ((((v + 180) % 360) + 360) % 360) - 180;
+    if (Math.abs(w) > 88) return true;
+  }
+  return false;
+}
+
+/**
+ * 예전 저장값(Auto Rotate 도/초) → 애니메이션. 0 이 아니면 같은 속도의 한 바퀴 회전 곡선(켜짐)으로,
+ * 0 이면 기본 애니메이션(꺼짐). autoRotate 항목은 지운다.
+ */
+export function migrateLightAnimation<L extends { kind: string; rotation: { x: number; y: number }; animation?: LightAnimation }>(l: L): L {
+  const { autoRotate, ...rest } = l as L & { autoRotate?: number };
+  if (l.kind !== "directional") return rest as L;
+  const spinning = !!autoRotate && Math.abs(autoRotate) > 0.01;
+  if (rest.animation && !spinning) return rest as L;
+  const anim = rest.animation ? { ...rest.animation } : defaultAnimation(l.rotation);
+  if (spinning) {
+    anim.enabled = true;
+    anim.y = makePreset("spin", {
+      center: l.rotation.y,
+      amplitude: 0,
+      period: 360 / Math.abs(autoRotate),
+      min: 0,
+      max: 0,
+      direction: autoRotate > 0 ? 1 : -1,
+    });
+  }
+  return { ...rest, animation: anim } as L;
+}

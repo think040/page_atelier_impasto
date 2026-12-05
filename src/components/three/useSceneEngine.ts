@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Engine, type Controller, type EngineStats } from "@/gpu/engine";
+import { ENGINE_CODE_VERSION, Engine, type Controller, type EngineStats } from "@/gpu/engine";
 import { loadMath, type WasmMath } from "@/math/wasm";
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { gallerySetup, heroSetup } from "@/scene/setups";
 import { artworkStore } from "@/scene/artworkStore";
+import { heroArtworkStore, type HeroArtwork } from "@/scene/heroArtworks";
 
 export type EngineStatus = "loading" | "ready" | "error";
 
@@ -41,6 +42,12 @@ export function useSceneEngine<C extends Controller>(
     followStore?: boolean;
     /** 바뀌면 엔진을 다시 만든다 (품질 프리셋 변경 등) */
     restartKey?: string;
+    /**
+     * 히어로: 엔진을 만들 때 걸 작품 (없으면 대표 작품).
+     * 다른 페이지에 갔다 오면(Activity 로 숨겨졌다 다시 보임) 엔진은 새로 만들지만 재생 위치는 남아 있다 —
+     * 그 작품으로 바로 만들어야 대표 작품이 잠깐 보였다 바뀌지 않는다.
+     */
+    heroArtwork?: () => HeroArtwork;
   } = {},
 ): SceneEngineHandle<C> {
   const [status, setStatus] = useState<EngineStatus>("loading");
@@ -55,6 +62,8 @@ export function useSceneEngine<C extends Controller>(
   const followStore = opts.followStore ?? true;
   const initialRef = useRef(opts.initialSettings);
   initialRef.current = opts.initialSettings;
+  const heroArtRef = useRef(opts.heroArtwork);
+  heroArtRef.current = opts.heroArtwork;
   const restartKey = opts.restartKey ?? "";
 
   useEffect(() => {
@@ -72,7 +81,7 @@ export function useSceneEngine<C extends Controller>(
         const math = await loadMath();
         // 전시실: 관리자가 바꾼 작품 정보·사진(IndexedDB)을 먼저 불러온다
         if (kind === "gallery") await artworkStore.load();
-        const setup = kind === "hero" ? heroSetup(math) : gallerySetup(math);
+        const setup = kind === "hero" ? heroSetup(math, heroArtRef.current?.()) : gallerySetup(math);
         const settings = initialRef.current?.() ?? settingsStore.get()[kind];
         const quality = resolveQuality(settings.render.quality);
         eng = await Engine.create({
@@ -133,6 +142,10 @@ export function useSceneEngine<C extends Controller>(
             engine: eng,
             controller: made.controller,
             settingsStore,
+            // 아틀리에 작품 목록 · 작품 교체 확인용
+            heroArtworkStore,
+            heroSetup: (art: Parameters<typeof heroSetup>[1]) => heroSetup(math, art),
+            upload: () => import("@/lib/upload"),
             // WGSL 듀얼 쿼터니언 검증 (await __atelier.dqCheck())
             dqCheck: (n?: number, kind?: number) => import("@/math/dqGpuCheck").then((m) => m.runDqGpuCheck(math, n, kind)),
           };
@@ -156,7 +169,8 @@ export function useSceneEngine<C extends Controller>(
       setEngine(null);
       setController(null);
     };
-  }, [kind, canvasRef, enabled, followStore, restartKey]);
+    // ENGINE_CODE_VERSION: 개발 중 엔진 코드가 바뀌면 새 코드로 엔진을 다시 만든다 (배포에서는 늘 0)
+  }, [kind, canvasRef, enabled, followStore, restartKey, ENGINE_CODE_VERSION]);
 
   return { status, progress, error, stats, engine, controller };
 }

@@ -22,6 +22,7 @@ export function Sortable({
   handle,
   controlsClassName,
   itemLabel,
+  reserve,
 }: {
   ids: string[];
   /** from 항목을 to 위치(그 앞, 0..n)로 */
@@ -31,6 +32,8 @@ export function Sortable({
   handle?: string;
   controlsClassName?: string;
   itemLabel?: (id: string) => string;
+  /** ▲▼ 가 나타날 때 항목 첫 요소 오른쪽에 이만큼(px) 자리를 비운다 → 오른쪽 글자·버튼이 가려지지 않고 비켜난다 */
+  reserve?: number;
 }) {
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const st = useRef<DragState | null>(null);
@@ -113,6 +116,7 @@ export function Sortable({
           drag?.from === i ? styles.dragging : "",
           drag && drag.to === i && drag.to !== drag.from && drag.to !== drag.from + 1 ? styles.dropBefore : "",
           drag && i === ids.length - 1 && drag.to === ids.length && drag.from !== i ? styles.dropAfter : "",
+          reserve ? styles.reserve : "",
         ].join(" ");
         const label = itemLabel?.(id) ?? "항목";
         return (
@@ -123,6 +127,7 @@ export function Sortable({
               refs.current[i] = el;
             }}
             className={cls}
+            style={reserve ? ({ "--sort-reserve": `${reserve}px` } as React.CSSProperties) : undefined}
             onPointerDown={start(i)}
             onKeyDown={key(i)}
           >
