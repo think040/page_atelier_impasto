@@ -1,0 +1,299 @@
+/* 곡선 편집기 — 인스펙터(Unity 다크)와 같은 색 토큰(--u-*)을 쓴다 */
+.editor {
+  display: grid;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.axisTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.axisTab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 1px solid #222;
+  border-radius: 4px;
+  background: var(--u-bg2, #2f2f2f);
+  min-width: 0;
+}
+
+.axisTab input {
+  accent-color: var(--u-accent, #3a79bb);
+  margin: 0;
+}
+
+.axisTab button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.axisTab small {
+  color: var(--u-dim, #9a9a9a);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.axisOn {
+  border-color: #5a5a5a;
+  background: #454545;
+}
+
+.graphBox {
+  width: 100%;
+  min-width: 0;
+}
+
+.graph {
+  display: block;
+  background: #232323;
+  border: 1px solid #1a1a1a;
+  border-radius: 4px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  outline: none;
+}
+
+.graph:focus-visible {
+  outline: 2px solid var(--u-accent, #3a79bb);
+  outline-offset: 1px;
+}
+
+.plotBg {
+  fill: #262626;
+}
+
+.ruler {
+  fill: #2d2d2d;
+  cursor: ew-resize;
+}
+
+.spanBg {
+  fill: rgba(255, 255, 255, 0.035);
+  pointer-events: none;
+}
+
+.gridLine {
+  stroke: #333;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.zero {
+  stroke: #4a4a4a;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.vLabel,
+.tLabel {
+  fill: #8a8a8a;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.vLabel {
+  text-anchor: end;
+}
+
+.tLabel {
+  text-anchor: middle;
+}
+
+.key {
+  fill: #2a2a2a;
+  stroke-width: 1.6;
+  cursor: move;
+}
+
+.keyOn {
+  fill: #f2f2f2;
+}
+
+.handleLine {
+  stroke: #bdbdbd;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.handle {
+  fill: #bdbdbd;
+  stroke: #1d1d1d;
+  stroke-width: 1;
+  cursor: grab;
+}
+
+.playhead {
+  stroke: #e8c26a;
+  stroke-width: 1.4;
+  pointer-events: none;
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tBtn,
+.sBtn {
+  min-width: 26px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #1d1d1d;
+  border-radius: 3px;
+  background: #4a4a4a;
+  color: var(--u-text, #d2d2d2);
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tBtn:hover,
+.sBtn:hover:not(:disabled) {
+  background: #565656;
+}
+
+.sBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.readout {
+  flex: 1;
+  min-width: 0;
+  color: var(--u-dim, #9a9a9a);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid #2c2c2c;
+}
+
+.secHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--u-text, #d2d2d2);
+  font-weight: 600;
+}
+
+.secBtns {
+  display: flex;
+  gap: 4px;
+}
+
+.unit {
+  color: var(--u-dim, #9a9a9a);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.help {
+  color: var(--u-dim, #9a9a9a);
+  font-size: 10.5px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.applyRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.applyRow :global(.btn) {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+/* 크게 보기 */
+.big {
+  font-size: 12px;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.overlayBox {
+  width: min(1100px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--u-bg, #383838);
+  color: var(--u-text, #d2d2d2);
+  border: 1px solid #1b1b1b;
+  border-radius: 8px;
+  padding: 10px 14px 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.overlayHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+/* 넓은 창에서는 그래프 아래 설정을 3열로 */
+.big .section {
+  align-content: start;
+}
+
+@media (min-width: 900px) {
+  .big {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 18px;
+  }
+  .big .axisTabs,
+  .big .graphBox,
+  .big .transport {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tBtn,
+  .sBtn {
+    transition: background-color 0.12s;
+  }
+}
+
+.warn {
+  margin: 0;
+  color: #f0b429;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* 계단 간격: 실제로 쓰이는 계단 값 */
+.stepPath {
+  pointer-events: none;
+  shape-rendering: crispEdges;
+}

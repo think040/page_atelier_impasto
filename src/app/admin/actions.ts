@@ -277,6 +277,38 @@ export async function saveSceneSettings(input: unknown): Promise<AdminResult> {
   return { ok: true };
 }
 
+// ── 아틀리에(히어로) 작품 목록 · 재생 목록 ──
+const heroArtworkSchema = z.object({
+  id,
+  title: z.string().max(100),
+  year: z.number().int().min(1900).max(2100),
+  medium: z.string().max(120),
+  color: img.refine((v) => v !== "", "Color 이미지가 없어요"),
+  height: img.refine((v) => v !== "", "Height 이미지가 없어요"),
+  aspect: z.number().min(0.05).max(20),
+  longCm: z.number().min(30).max(180),
+  builtIn: z.boolean().optional(),
+});
+const heroGallerySchema = z.object({
+  version: z.literal(1),
+  items: z.array(heroArtworkSchema).min(1).max(24),
+  playlist: z.array(id).max(24),
+  autoplay: z.boolean(),
+  intervalSec: z.number().int().min(10).max(86_400),
+  order: z.enum(["sequence", "shuffle"]),
+});
+
+export async function saveHeroArtworks(input: unknown): Promise<AdminResult> {
+  const p = parse(heroGallerySchema, input);
+  if ("error" in p) return { ok: false, error: p.error };
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  const { error } = await ctx.supabase.from("site_settings").upsert({ key: "hero.artworks", value: p.value, updated_by: ctx.user.id });
+  if (error) return dbError("아틀리에 작품 저장", error);
+  updateTag(TAG.settings);
+  return { ok: true };
+}
+
 export async function savePresetFile(scene: "hero" | "gallery", input: unknown): Promise<AdminResult> {
   if (scene !== "hero" && scene !== "gallery") return { ok: false, error: "장면 이름이 올바르지 않아요." };
   const p = parse(settingsBlob, input);

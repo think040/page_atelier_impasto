@@ -2,6 +2,7 @@
 // Unity 인스펙터 풍 입력 필드 (라벨 | 슬라이더 + 숫자)
 
 import { useId } from "react";
+import { NumInput } from "@/components/ui/NumInput";
 import styles from "./inspector.module.css";
 
 export function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -40,18 +41,7 @@ export function Slider({
 
 export function NumberBox({ value, step = 0.01, onChange }: { value: number; step?: number; onChange: (v: number) => void }) {
   const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
-  return (
-    <input
-      className={styles.num}
-      type="number"
-      step={step}
-      value={Number(value.toFixed(digits))}
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v)) onChange(v);
-      }}
-    />
-  );
+  return <NumInput className={styles.num} step={step} digits={digits} value={value} onChange={onChange} />;
 }
 
 export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {

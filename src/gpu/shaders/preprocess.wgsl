@@ -28,8 +28,9 @@ fn smoothHeight(@builtin(global_invocation_id) gid: vec3u) {
   var h = sum / 256.0;
 
   // 캔버스 모서리(베벨)와 자연스럽게 이어지도록 가장자리에서 0 으로 페이드
-  let uv = (vec2f(p) + 0.5) / vec2f(size);
-  let e = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  // 페이드 폭은 긴 변 기준 0.8% — 텍셀이 정사각형이라 직사각형 작품도 네 변이 같은 실제 폭 (정사각형이면 이전과 같음)
+  let px = vec2f(p) + 0.5;
+  let e = min(min(px.x, f32(size.x) - px.x), min(px.y, f32(size.y) - px.y)) / f32(max(size.x, size.y));
   h *= smoothstep(0.0, 0.008, e);
 
   textureStore(outHeight, p, vec4f(h, 0.0, 0.0, 1.0));

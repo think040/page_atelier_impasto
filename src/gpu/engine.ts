@@ -35,6 +35,7 @@ import {
 } from "./packing";
 import { MipGenerator, fetchBitmap, textureArrayFromBitmaps, textureFromBitmap } from "./textures";
 import { dirFromRotation } from "@/scene/settings";
+import { animActive, animStep, animatedRotation } from "@/scene/lightCurve";
 
 import mathWGSL from "./shaders/math.wgsl";
 import commonWGSL from "./shaders/common.wgsl";
@@ -139,6 +140,13 @@ interface DrawRange extends CanvasRange {
   instance: number;
 }
 
+/**
+ * 개발 서버 전용: 이 모듈(또는 이 모듈이 가져오는 lightCurve · 셰이더 · 기하 등)이 바뀌어 다시 실행될 때마다 새 값.
+ * 이미 만들어진 엔진은 예전 코드로 계속 돌기 때문에(HMR 은 인스턴스를 바꾸지 않는다) useSceneEngine 이 이 값을 보고 엔진을 다시 만든다.
+ * 배포(production)에서는 늘 0.
+ */
+export const ENGINE_CODE_VERSION = process.env.NODE_ENV === "production" ? 0 : Math.random();
+
 export class Engine {
   readonly math: WasmMath;
   controller: Controller | null = null;
@@ -173,7 +181,14 @@ export class Engine {
 
   // 상태
   private reveal = 0;
-  private dirYawOffset = 0;
+  // 조명 회전 애니메이션 (스플라인 곡선)
+  /** 애니메이션 시계 (초) */
+  private animTime = 0;
+  private animPaused = false;
+  /** 방문자가 「동작 줄이기」를 켰거나 체험 패널에서 끄면 false */
+  private animAllowed = true;
+  /** 설정 인덱스 → 이번 프레임 조명 회전 (쿼터니언에서 되돌린 오일러, 도). 애니메이션 중인 조명만 */
+  private animEuler = new Map<number, { x: number; y: number }>();
   private instances: InstanceData[];
   private gpuLights: GpuLight[] = [];
   private shadowLayerCount = 0;
@@ -219,7 +234,7 @@ export class Engine {
   private dummyTex!: GPUTexture;
   /** 흰색 1x1 (AO 없음) */
   private whiteTex!: GPUTexture;
-  private heroNormal?: { pipeline: GPUComputePipeline; bindGroup: GPUBindGroup; params: GPUBuffer; size: number };
+  private heroNormal?: { pipeline: GPUComputePipeline; bindGroup: GPUBindGroup; params: GPUBuffer; width: number; height: number };
   private linearSampler!: GPUSampler;
   private clampSampler!: GPUSampler;
   private shadowSampler!: GPUSampler;
@@ -541,24 +556,28 @@ export class Engine {
   }
 
   private geometryRequest(): GeometryRequest {
+    return this.geometryRequestFor(this.setup);
+  }
+
+  private geometryRequestFor(setup: SceneSetup): GeometryRequest {
     const s = this.settings;
     const fixtures: FixtureSpec[] =
-      this.setup.kind === "gallery"
+      setup.kind === "gallery"
         ? s.lights.filter((l) => l.kind === "spot").map((l) => ({ position: l.position, direction: dirFromRotation(l.rotation) }))
         : [];
     // 표시용 캔버스 + (히어로) 그림자용 앞면 포함 캔버스
     const canvases: [number, number][] = [];
     const withFront: boolean[] = [];
-    for (const c of this.setup.canvases) {
+    for (const c of setup.canvases) {
       canvases.push(c.instance.size);
       withFront.push(c.withFront);
     }
-    if (this.setup.kind === "hero") {
-      canvases.push(this.setup.canvases[0].instance.size);
+    if (setup.kind === "hero") {
+      canvases.push(setup.canvases[0].instance.size);
       withFront.push(true);
     }
     return {
-      kind: this.setup.kind,
+      kind: setup.kind,
       canvases,
       withFront,
       fixtures,
@@ -597,7 +616,12 @@ export class Engine {
     this.shadowRanges =
       this.setup.kind === "hero" ? [{ ...geo.canvas.ranges[n], instance: 0 }] : this.drawRanges.slice();
     this.writeCullDraws();
-    if (geo.heroGrid && !this.gridVB) {
+    if (geo.heroGrid) {
+      // 작품 비율이 바뀌면 그림 면 격자(가로·세로 칸 수)도 바뀐다
+      this.gridVB?.destroy();
+      this.gridIB?.destroy();
+      this.wireGridVB?.destroy();
+      this.wireGridIB?.destroy();
       this.gridVB = make("grid vb", geo.heroGrid.uvs, V);
       this.gridIB = make("grid ib", geo.heroGrid.indices, I);
       this.gridCount = geo.heroGrid.indices.length;
@@ -647,6 +671,92 @@ export class Engine {
     return this.artworkUpdate;
   }
 
+  /**
+   * 히어로 작품 교체 (관리자 작품 목록 · 재생 목록 자동 전환) — 캔버스 크기(비율)·메시·그림 면 격자·텍스처·하이트맵 전처리.
+   * fade: 사진을 먼저 받아 둔 뒤 0.3초 어두워졌다가 바꾸고 0.3초 밝아진다(받는 동안은 이전 작품이 그대로 보임).
+   * 사진은 같고 크기만 바뀌면(Scale 슬라이더) 텍스처는 그대로 두고 메시와 노멀·AO 만 다시 만든다.
+   * 연속 호출은 순서대로 처리한다.
+   */
+  setHeroArtwork(setup: SceneSetup, opts: { fade?: boolean } = {}): Promise<void> {
+    this.artworkUpdate = this.artworkUpdate.then(async () => {
+      if (this.disposed || this.setup.kind !== "hero" || setup.kind !== "hero") return;
+      const prev = this.setup;
+      const sameImages = prev.images[0] === setup.images[0] && prev.heroHeight === setup.heroHeight;
+      const sameSize = prev.canvases[0].instance.size.every((v, i) => v === setup.canvases[0].instance.size[i]);
+      if (sameImages && sameSize) return;
+      try {
+        let bitmaps: [ImageBitmap, ImageBitmap] | null = null;
+        if (!sameImages) {
+          const S = this.quality.heroTextureSize;
+          const [w, h] = setup.canvases[0].instance.size;
+          const dims: [number, number] = w >= h ? [S, Math.max(8, Math.round((S * h) / w))] : [Math.max(8, Math.round((S * w) / h)), S];
+          bitmaps = await Promise.all([
+            fetchBitmap(setup.images[0], { resize: dims }),
+            fetchBitmap(setup.heroHeight!, { resize: dims, raw: true }),
+          ]);
+        }
+        const geoPromise = requestGeometry(this.geometryRequestFor(setup));
+        const geo = await geoPromise;
+        if (this.disposed) {
+          bitmaps?.forEach((b) => b.close());
+          return;
+        }
+        const fade = !!opts.fade && !sameImages;
+        if (fade) await this.fadeTo(0, 0.3);
+        this.setup = setup;
+        this.instances = setup.canvases.map((c) => ({ ...c.instance }));
+        this.instancesDirty = true;
+        this.lightsDirty = true; // 그림자 범위(작품 크기)
+        this.uploadGeometry(geo);
+        if (bitmaps) await this.applyHeroTextures(bitmaps[0], bitmaps[1]);
+        else this.rebuildHeroNormals();
+        this.loadedImages = setup.images.slice();
+        this.shadowDirty = true;
+        this.requestRender();
+        if (fade) await this.fadeTo(1, 0.3);
+      } catch (err) {
+        console.error("[hero] 작품 교체 실패", err);
+        this.fadeMul = 1;
+        this.requestRender();
+      }
+    });
+    return this.artworkUpdate;
+  }
+
+  // ── 화면 페이드 (작품 전환) ──
+  private fadeMul = 1;
+  private fade: { from: number; to: number; t: number; dur: number; done: () => void } | null = null;
+
+  private fadeTo(to: number, dur: number): Promise<void> {
+    this.fade?.done();
+    // 화면에 보이지 않으면 기다리지 않는다 (렌더 루프가 쉬는 중)
+    if (!this.visible || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.fade = null;
+      this.fadeMul = to;
+      this.requestRender();
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.fade = { from: this.fadeMul, to, t: 0, dur, done: resolve };
+      this.requestRender();
+    });
+  }
+
+  /** true = 페이드 진행 중 */
+  private stepFade(dt: number): boolean {
+    const f = this.fade;
+    if (!f) return false;
+    f.t += dt;
+    const k = Math.min(1, f.t / f.dur);
+    const e = k * k * (3 - 2 * k);
+    this.fadeMul = f.from + (f.to - f.from) * e;
+    if (k >= 1) {
+      this.fade = null;
+      f.done();
+    }
+    return true; // 마지막 값으로도 한 번 그린다
+  }
+
   private async loadTextures(report: (r: number, label: string) => void) {
     const d = this.device;
     const mips = (this.mips = new MipGenerator(d));
@@ -672,32 +782,63 @@ export class Engine {
       return;
     }
 
-    // 히어로: 컬러 + 하이트맵 → compute 전처리 (스무딩, 노멀, AO)
-    const size = this.quality.heroTextureSize;
+    // 히어로: 컬러 + 하이트맵 → compute 전처리 (스무딩, 노멀, AO). 텍스처는 작품 비율대로 (긴 변 = 품질 설정 크기)
+    const dims = this.heroTexDims();
     const progress = [0, 0];
     const upd = () => report(0.1 + 0.7 * ((progress[0] + progress[1]) / 2), "작품 불러오는 중");
     const [colorBm, heightBm] = await Promise.all([
-      fetchBitmap(this.setup.images[0], { resize: [size, size], onProgress: (l, t) => ((progress[0] = l / t), upd()) }),
-      fetchBitmap(this.setup.heroHeight!, { resize: [size, size], raw: true, onProgress: (l, t) => ((progress[1] = l / t), upd()) }),
+      fetchBitmap(this.setup.images[0], { resize: dims, onProgress: (l, t) => ((progress[0] = l / t), upd()) }),
+      fetchBitmap(this.setup.heroHeight!, { resize: dims, raw: true, onProgress: (l, t) => ((progress[1] = l / t), upd()) }),
     ]);
+    await this.applyHeroTextures(colorBm, heightBm);
+  }
+
+  /** 히어로 텍스처 크기 [가로, 세로] — 긴 변 = 품질 설정 크기, 짧은 변은 캔버스 비율대로 (텍셀이 정사각형) */
+  private heroTexDims(): [number, number] {
+    const S = this.quality.heroTextureSize;
+    const [w, h] = this.setup.canvases[0].instance.size;
+    const a = w / h;
+    return a >= 1 ? [S, Math.max(8, Math.round(S / a))] : [Math.max(8, Math.round(S * a)), S];
+  }
+
+  /** 히어로 그림 면 영역 (지금 작품 크기) */
+  private heroRect() {
+    return heroPaintRect(this.setup.kind === "hero" ? this.setup.canvases[0].instance.size : undefined);
+  }
+
+  private prePipes?: { smooth: GPUComputePipeline; normal: GPUComputePipeline };
+
+  /** 컬러·하이트맵 비트맵 → 텍스처 + 하이트맵 전처리. 작품을 바꿀 때도 쓴다 (이전 텍스처는 정리) */
+  private async applyHeroTextures(colorBm: ImageBitmap, heightBm: ImageBitmap) {
+    const d = this.device;
+    const mips = (this.mips ??= new MipGenerator(d));
+    if (!this.prePipes) {
+      const pre = await compile(d, "preprocess", preprocessWGSL);
+      this.prePipes = {
+        smooth: d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "smoothHeight" } }),
+        normal: d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "buildNormal" } }),
+      };
+    }
+    if (this.disposed) {
+      colorBm.close();
+      heightBm.close();
+      return;
+    }
+    const { smooth, normal } = this.prePipes;
+    const old = [this.artTex, this.heightTex, this.normalTex].filter((t): t is GPUTexture => !!t && t !== this.dummyTex);
     this.artTex = textureArrayFromBitmaps(d, [colorBm], "rgba8unorm-srgb", "hero color");
     const srcHeight = textureFromBitmap(d, heightBm, "rgba8unorm", "hero height src");
+    const tw = heightBm.width;
+    const th = heightBm.height;
     colorBm.close();
     heightBm.close();
 
-    const pre = await compile(d, "preprocess", preprocessWGSL);
     const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING;
-    this.heightTex = d.createTexture({ label: "height", size: [size, size], format: "rgba16float", usage });
-    this.normalTex = d.createTexture({ label: "normal", size: [size, size], format: "rgba16float", usage });
-    const smooth = d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "smoothHeight" } });
-    const normal = d.createComputePipeline({ layout: "auto", compute: { module: pre, entryPoint: "buildNormal" } });
-    const params = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const rect = heroPaintRect();
-    d.queue.writeBuffer(
-      params,
-      0,
-      new Float32Array([rect.size[0] / size, rect.size[1] / size, this.settings.render.heightScale / 1000, 16]),
-    );
+    this.heightTex = d.createTexture({ label: "height", size: [tw, th], format: "rgba16float", usage });
+    this.normalTex = d.createTexture({ label: "normal", size: [tw, th], format: "rgba16float", usage });
+    const params = this.heroNormal?.params ?? d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const rect = this.heroRect();
+    d.queue.writeBuffer(params, 0, new Float32Array([rect.size[0] / tw, rect.size[1] / th, this.settings.render.heightScale / 1000, 16]));
     const enc = d.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(smooth);
@@ -711,37 +852,28 @@ export class Engine {
         ],
       }),
     );
-    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    pass.dispatchWorkgroups(Math.ceil(tw / 8), Math.ceil(th / 8));
+    const normalBG = d.createBindGroup({
+      layout: normal.getBindGroupLayout(0),
+      entries: [
+        { binding: 2, resource: this.heightTex.createView() },
+        { binding: 3, resource: this.normalTex.createView() },
+        { binding: 4, resource: { buffer: params } },
+      ],
+    });
     pass.setPipeline(normal);
-    pass.setBindGroup(
-      0,
-      d.createBindGroup({
-        layout: normal.getBindGroupLayout(0),
-        entries: [
-          { binding: 2, resource: this.heightTex.createView() },
-          { binding: 3, resource: this.normalTex.createView() },
-          { binding: 4, resource: { buffer: params } },
-        ],
-      }),
-    );
-    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    pass.setBindGroup(0, normalBG);
+    pass.dispatchWorkgroups(Math.ceil(tw / 8), Math.ceil(th / 8));
     pass.end();
-    this.heroNormal = {
-      pipeline: normal,
-      params,
-      size,
-      bindGroup: d.createBindGroup({
-        layout: normal.getBindGroupLayout(0),
-        entries: [
-          { binding: 2, resource: this.heightTex.createView() },
-          { binding: 3, resource: this.normalTex.createView() },
-          { binding: 4, resource: { buffer: params } },
-        ],
-      }),
-    };
+    this.heroNormal = { pipeline: normal, params, width: tw, height: th, bindGroup: normalBG };
     mips.generate(enc, this.artTex);
     d.queue.submit([enc.finish()]);
     srcHeight.destroy();
+    // 이전 작품 텍스처: 이미 제출된 프레임이 끝난 뒤 정리
+    if (old.length) void d.queue.onSubmittedWorkDone().then(() => old.forEach((t) => t.destroy()));
+    this.bgMain = undefined;
+    this.shadowDirty = true;
+    this.requestRender();
   }
 
   private buildScenePipelines() {
@@ -832,16 +964,33 @@ export class Engine {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.1, (now - this.lastTime) / 1000);
     this.lastTime = now;
-    if (!this.visible || document.hidden) return;
-    let animating = this.controller ? this.controller.update(dt) : false;
-    // Directional 'Auto Rotate' (도/초)
-    const auto = this.settings.lights.find((l) => l.kind === "directional" && l.enabled && l.autoRotate);
-    if (auto) {
-      this.dirYawOffset = (this.dirYawOffset + auto.autoRotate * dt) % 360;
-      this.lightsDirty = true;
-      this.shadowDirty = true;
-      animating = true;
+    if (!this.visible || document.hidden) {
+      // 보이지 않는 동안 페이드는 기다리지 않고 끝낸다 (작품 전환이 멈추지 않게)
+      if (this.fade) {
+        const f = this.fade;
+        this.fade = null;
+        this.fadeMul = f.to;
+        this.dirty = true;
+        f.done();
+      }
+      return;
     }
+    let animating = this.controller ? this.controller.update(dt) : false;
+    // Directional 회전 애니메이션 (스플라인 곡선). 빛이 바뀌면 그림자도 다시 그린다.
+    // 계단 간격(stepMs)이 있으면 계단이 바뀔 때만 다시 그린다 — 그 사이 프레임은 (카메라 조작 등이 없으면) 아예 건너뜀
+    if (this.lightAnimating()) {
+      if (!this.animPaused) {
+        this.animTime += dt;
+        const k = this.animStepKey();
+        if (k !== this.lastAnimStep) {
+          this.lastAnimStep = k;
+          this.lightsDirty = true;
+          this.shadowDirty = true;
+          animating = true;
+        }
+      }
+    }
+    if (this.fade) animating = this.stepFade(dt) || animating;
     if (!animating && !this.dirty) return;
     this.dirty = false;
     try {
@@ -914,13 +1063,13 @@ export class Engine {
   private rebuildHeroNormals() {
     const h = this.heroNormal;
     if (!h) return;
-    const rect = heroPaintRect();
-    this.device.queue.writeBuffer(h.params, 0, new Float32Array([rect.size[0] / h.size, rect.size[1] / h.size, this.settings.render.heightScale / 1000, 16]));
+    const rect = this.heroRect();
+    this.device.queue.writeBuffer(h.params, 0, new Float32Array([rect.size[0] / h.width, rect.size[1] / h.height, this.settings.render.heightScale / 1000, 16]));
     const enc = this.device.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(h.pipeline);
     pass.setBindGroup(0, h.bindGroup);
-    pass.dispatchWorkgroups(Math.ceil(h.size / 8), Math.ceil(h.size / 8));
+    pass.dispatchWorkgroups(Math.ceil(h.width / 8), Math.ceil(h.height / 8));
     pass.end();
     this.device.queue.submit([enc.finish()]);
   }
@@ -951,12 +1100,78 @@ export class Engine {
     return this.reveal;
   }
 
-  setDirYawOffset(deg: number) {
-    this.dirYawOffset = deg;
+  // ── 조명 회전 애니메이션 ──
+  /** 애니메이션이 켜진 Directional 조명이 있는가 (재생 허용 시) */
+  lightAnimating(): boolean {
+    return this.animAllowed && this.settings.lights.some((l) => l.kind === "directional" && l.enabled && animActive(l.animation));
+  }
+
+  private lastAnimStep = "";
+  /**
+   * 지금 애니메이션 계단 — 켜진 조명마다 floor(시간 / 계단 간격). 이 값이 바뀔 때만 빛이 달라진다.
+   * 계단 간격 0 인 조명이 하나라도 있으면 매 프레임 바뀐다 (지금 시간 그대로)
+   */
+  private animStepKey(): string {
+    let key = "";
+    this.settings.lights.forEach((l, i) => {
+      if (l.kind !== "directional" || !l.enabled || !animActive(l.animation)) return;
+      const step = animStep(l.animation);
+      key += `${i}:${step > 0 ? Math.floor(this.animTime / step + 1e-9) : this.animTime};`;
+    });
+    return key;
+  }
+
+  getAnimTime(): number {
+    return this.animTime;
+  }
+
+  /** 재생 위치 이동 (관리자 곡선 편집기의 시간 끌기) */
+  setAnimTime(t: number) {
+    this.animTime = Math.max(0, t);
     this.lightsDirty = true;
     this.shadowDirty = true;
     this.requestRender();
   }
+
+  isAnimPaused(): boolean {
+    return this.animPaused;
+  }
+
+  setAnimPaused(paused: boolean) {
+    this.animPaused = paused;
+    this.requestRender();
+  }
+
+  /** false 면 곡선을 무시하고 Transform 회전으로 그린다 (동작 줄이기 · 체험 패널 끄기) */
+  setAnimAllowed(allowed: boolean) {
+    if (this.animAllowed === allowed) return;
+    this.animAllowed = allowed;
+    this.lightsDirty = true;
+    this.shadowDirty = true;
+    this.requestRender();
+  }
+
+  /**
+   * 지금 그리는 조명 회전 (도) — 곡선 값 → 쿼터니언(EulerZXY) → 다시 오일러(quat_to_euler_zxy).
+   * 애니메이션 중이 아니면 null (설정 값 그대로).
+   */
+  getLightRotation(settingsIndex: number): { x: number; y: number } | null {
+    return this.animEuler.get(settingsIndex) ?? null;
+  }
+
+  /** 곡선 값 → 쿼터니언 → 빛 방향. 표시용 오일러도 쿼터니언에서 되돌려 둔다 */
+  private animatedDirection = (i: number): float3 | null => {
+    const l = this.settings.lights[i];
+    if (!l || l.kind !== "directional" || !this.animAllowed || !animActive(l.animation)) {
+      this.animEuler.delete(i);
+      return null;
+    }
+    const r = animatedRotation(l.animation!, l.rotation, this.animTime);
+    const q = this.math.eulerZXY(r.x * DEG, r.y * DEG, 0);
+    const e = this.math.toEulerZXY(q);
+    this.animEuler.set(i, { x: e[0] / DEG, y: e[1] / DEG });
+    return this.math.forward(q);
+  };
 
   setHighlight(index: number) {
     let changed = false;
@@ -1185,12 +1400,13 @@ export class Engine {
     if (!this.lightsDirty) return;
     this.lightsDirty = false;
     const res = Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
+    this.animEuler.clear();
     this.gpuLights = resolveLights(this.math, this.settings, {
       reveal: this.reveal,
       shadowResolution: res,
       dirShadowCenter: this.setup.dirShadowCenter,
       dirShadowHalf: this.setup.dirShadowHalf,
-      dirYawOffset: this.dirYawOffset,
+      dirOverride: this.animatedDirection,
     });
     this.shadowLayerCount = this.gpuLights.reduce((n, l) => n + (l.shadowLayer >= 0 ? 1 : 0), 0);
     packLights(this.gpuLights, this.lightData);
@@ -1238,7 +1454,7 @@ export class Engine {
     f[F.reveal] = this.reveal;
     f[F.hover] = -1;
     f[F.sceneKind] = this.setup.kind === "hero" ? 0 : 1;
-    const rect = heroPaintRect();
+    const rect = this.heroRect();
     f[F.paintMin] = rect.min[0];
     f[F.paintMin + 1] = rect.min[1];
     f[F.paintSize] = rect.size[0];
@@ -1324,7 +1540,7 @@ export class Engine {
       this.writeFrame(this.frameRefl, rv, rvp, rp, true, time);
     }
     const rawOut = !!s.ssao?.enabled && s.ssao.debugView && wire !== "only";
-    d.queue.writeBuffer(this.postBuffer, 0, new Float32Array([s.render.exposure, s.render.vignette, rawOut ? 1 : 0, 0]));
+    d.queue.writeBuffer(this.postBuffer, 0, new Float32Array([s.render.exposure * this.fadeMul, s.render.vignette, rawOut ? 1 : 0, 0]));
 
     const enc = d.createCommandEncoder();
     this.profiler.begin();

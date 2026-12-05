@@ -8,6 +8,7 @@ import { cart } from "@/data/db";
 import type { Course, Kit } from "@/data/types";
 import { won } from "@/lib/format";
 import styles from "./class.module.css";
+import { NumInput } from "@/components/ui/NumInput";
 
 /** 키트 상세. 내용은 서버가 넘겨준다 — 수량·장바구니만 브라우저에서 */
 export default function KitDetail({ kit, courses }: { kit: Kit; courses: Course[] }) {
@@ -69,7 +70,7 @@ export default function KitDetail({ kit, courses }: { kit: Kit; courses: Course[
         </div>
         <label className="field">
           <span>수량</span>
-          <input className="input" type="number" min={1} max={kit.stock} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} />
+          <NumInput className="input" min={1} max={kit.stock} value={qty} onChange={(v) => setQty(Math.max(1, Math.round(v)))} />
         </label>
         <button
           className="btn btn-key"

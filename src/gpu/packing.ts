@@ -90,8 +90,8 @@ export interface LightResolveOptions {
   /** 방향광 그림자 영역 중심 / 반폭 */
   dirShadowCenter: float3;
   dirShadowHalf: number;
-  /** 방향광 yaw 추가 회전 (히어로 '빛 움직이기') */
-  dirYawOffset: number;
+  /** 방향광 진행 방향 덮어쓰기 (회전 애니메이션 — 엔진이 쿼터니언으로 계산). null = 설정 회전 그대로 */
+  dirOverride?: (settingsIndex: number) => float3 | null;
 }
 
 /** Directional 을 앞쪽에, Spot 을 뒤쪽에 둔다 (Forward+ 컬링은 Spot 만 대상) */
@@ -109,7 +109,7 @@ export function resolveLights(math: WasmMath, s: SceneSettings, o: LightResolveO
     const wantsShadow = l.shadowType !== "none" && layer < MAX_SHADOW_LAYERS;
     const shadowLayer = wantsShadow ? layer++ : -1;
     if (l.kind === "directional") {
-      const dir = dirFromRotation({ x: l.rotation.x, y: l.rotation.y + o.dirYawOffset });
+      const dir = o.dirOverride?.(i) ?? dirFromRotation(l.rotation);
       const c = o.dirShadowCenter;
       const eye: float3 = [c[0] - dir[0] * 6, c[1] - dir[1] * 6, c[2] - dir[2] * 6];
       const view = math.lookAt(eye, c, upFor(dir));

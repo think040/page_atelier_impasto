@@ -8,6 +8,7 @@ import { ARTWORK_COUNT } from "./artworks";
 import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
 import { supabaseConfigured } from "@/lib/env/public";
 import { publishedScene, stable } from "./presets";
+import { defaultAnimation, migrateLightAnimation, type LightAnimation } from "./lightCurve";
 
 export type ShadowType = "none" | "hard" | "soft";
 export type ShadowResolution = 512 | 1024 | 2048 | 4096;
@@ -47,8 +48,8 @@ export interface LightSettings {
   softness: number; // 0..1 (광원 크기 → 반그림자 폭)
   /** 그리드(마지막 공개) 조명: reveal 에 따라 밝아진다 */
   revealOnly?: boolean;
-  /** Directional: yaw 자동 회전 (도/초) */
-  autoRotate: number;
+  /** Directional: 회전 스플라인 애니메이션 (Rotation X · Y 곡선, 절대 각도). 켜져 있으면 rotation 대신 곡선 값 */
+  animation?: LightAnimation;
 }
 
 export interface ShadowQuality {
@@ -156,8 +157,10 @@ export interface CameraSettings {
   position: float3;
   yaw: number; // 도 (0 = +z)
   pitch: number; // 도 (아래가 +)
-  /** 아틀리에 전용: 회전 중심 → 카메라 거리 (m) */
+  /** 아틀리에 전용: 회전 중심 → 카메라 거리 (m). 작품 크기 맞춤이 켜져 있으면 기준 작품(90 × 90cm) 거리 */
   distance: number;
+  /** 아틀리에 전용: 기본 시점 거리를 걸린 작품 크기·화면 비율에 맞춘다 (없으면 켬) */
+  fitArtwork?: boolean;
 }
 
 export interface SceneSettings {
@@ -206,7 +209,7 @@ export interface SiteSettings {
   gallery: SceneSettings;
 }
 
-export const SETTINGS_VERSION = 9;
+export const SETTINGS_VERSION = 10;
 
 const DEG = Math.PI / 180;
 
@@ -244,7 +247,6 @@ function baseLight(partial: Partial<LightSettings> & Pick<LightSettings, "id" | 
     normalBias: 1.5,
     nearPlane: 0.1,
     softness: 0.3,
-    autoRotate: 0,
     ...partial,
   };
 }
@@ -366,6 +368,7 @@ export function defaultHeroSettings(): SceneSettings {
         shadowType: "soft",
         shadowStrength: 1,
         softness: 0.2,
+        animation: defaultAnimation({ x: 48, y: 72 }),
       }),
     ],
     shadows: { resolution: 2048, pcfSamples: 16 },
@@ -485,6 +488,15 @@ function migrateV6(s: SiteSettings): SiteSettings {
 /** v7 → v8 → v9: 관람 설정(모아보기 기억 기간 · 디버그 패널 · 패널 불투명도) 추가. 없는 항목만 기본값으로 채운다 */
 function migrateV7(s: SiteSettings): SiteSettings {
   const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, tour: { ...defaultTour(), ...cur.tour } });
+  return { version: 9, hero: fill(s.hero), gallery: fill(s.gallery) };
+}
+
+/**
+ * v9 → v10: Directional 「Auto Rotate」(도/초) → 회전 스플라인 애니메이션.
+ * 0 이 아니던 값은 같은 속도의 「한 바퀴 회전」 곡선(켜짐)으로, 0 이면 기본 곡선(꺼짐). 다른 값은 그대로.
+ */
+function migrateV9(s: SiteSettings): SiteSettings {
+  const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, lights: cur.lights.map((l) => migrateLightAnimation(l)) });
   return { version: SETTINGS_VERSION, hero: fill(s.hero), gallery: fill(s.gallery) };
 }
 
@@ -498,10 +510,11 @@ export type SaveResult = { ok: true } | { ok: false; error: string };
 function parseStored(raw: unknown): SiteSettings | null {
   if (!raw || typeof raw !== "object") return null;
   const parsed = raw as SiteSettings;
-  if (parsed.version === 4) return migrateV7(migrateV6(migrateV5(migrateV4(parsed))));
-  if (parsed.version === 5) return migrateV7(migrateV6(migrateV5(parsed)));
-  if (parsed.version === 6) return migrateV7(migrateV6(parsed));
-  if (parsed.version === 7 || parsed.version === 8) return migrateV7(parsed);
+  if (parsed.version === 4) return migrateV9(migrateV7(migrateV6(migrateV5(migrateV4(parsed)))));
+  if (parsed.version === 5) return migrateV9(migrateV7(migrateV6(migrateV5(parsed))));
+  if (parsed.version === 6) return migrateV9(migrateV7(migrateV6(parsed)));
+  if (parsed.version === 7 || parsed.version === 8) return migrateV9(migrateV7(parsed));
+  if (parsed.version === 9) return migrateV9(parsed);
   return parsed.version === SETTINGS_VERSION ? parsed : null;
 }
 

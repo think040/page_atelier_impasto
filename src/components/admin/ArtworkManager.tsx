@@ -8,6 +8,7 @@ import { authMode } from "@/data/session";
 import { artworkStore, MAX_IMAGE_PX } from "@/scene/artworkStore";
 import { useArtworks } from "@/scene/useArtworks";
 import styles from "./admin.module.css";
+import { NumInput } from "@/components/ui/NumInput";
 
 export default function ArtworkManager() {
   const arts = useArtworks();
@@ -109,7 +110,7 @@ export default function ArtworkManager() {
                 </label>
                 <label className="field">
                   <span>연도</span>
-                  <input className="input" type="number" value={a.year} onChange={(e) => artworkStore.update(i, { year: Number(e.target.value) || a.year })} />
+                  <NumInput className="input" value={a.year} onChange={(v) => artworkStore.update(i, { year: Math.round(v) || a.year })} />
                 </label>
                 <p className={styles.artSize}>
                   크기 {a.widthCm} × {a.heightCm} cm · 비율 {aspect >= 1 ? `${aspect.toFixed(2)} : 1` : `1 : ${(1 / aspect).toFixed(2)}`}

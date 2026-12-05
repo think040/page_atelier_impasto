@@ -622,8 +622,43 @@
   background: #444;
 }
 
-/* Inspector 패널 ▲▼ 위치 (제목줄 오른쪽) */
-.panelCtl {
+/* Inspector 패널 ▲▼ 위치 (제목줄 오른쪽). 제목줄 오른쪽 컨트롤(켜기/끄기 체크박스)이 있으면 그 왼쪽으로 */
+[data-sort-ctl].panelCtl {
   top: 6px;
   right: 8px;
+}
+
+[data-sort-item]:has(> .panelWrap > .panelRight) > .panelCtl {
+  right: 34px;
+}
+
+/* 제목 글자가 ▲▼·체크박스 밑으로 들어가지 않게 */
+.panelWrap .panelHead {
+  padding-right: 80px;
+}
+
+/* Hierarchy 그룹 제목(위 여백 8px)의 가운데 높이에 */
+[data-sort-ctl].groupCtl {
+  top: 11px;
+}
+
+/* 한 줄짜리 항목(Hierarchy 조명·작품, 재생 목록): 세로 가운데 */
+[data-sort-ctl].rowCtl {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* 애니메이션이 정하는 값 (읽기 전용 · Unity 의 애니메이션 속성처럼 색으로 구분) */
+.rangeLive {
+  accent-color: #e05c5c;
+  opacity: 0.9;
+}
+
+.numLive {
+  display: inline-block;
+  background: #5a2f2f;
+  border-color: #7a3b36;
+  color: #ffd6d2;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }

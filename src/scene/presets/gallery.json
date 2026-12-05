@@ -31,7 +31,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-1",
             "name": "작품 조명 1",
             "kind": "spot"
@@ -60,7 +59,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-2",
             "name": "작품 조명 2",
             "kind": "spot"
@@ -89,7 +87,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-3",
             "name": "작품 조명 3",
             "kind": "spot"
@@ -118,7 +115,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-4",
             "name": "작품 조명 4",
             "kind": "spot"
@@ -147,7 +143,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-5",
             "name": "작품 조명 5",
             "kind": "spot"
@@ -176,7 +171,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-6",
             "name": "작품 조명 6",
             "kind": "spot"
@@ -205,7 +199,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-7",
             "name": "작품 조명 7",
             "kind": "spot"
@@ -234,7 +227,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-8",
             "name": "작품 조명 8",
             "kind": "spot"
@@ -263,7 +255,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-9",
             "name": "작품 조명 9",
             "kind": "spot"
@@ -292,7 +283,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-1",
             "name": "그리드 조명 1",
             "kind": "spot",
@@ -322,7 +312,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-2",
             "name": "그리드 조명 2",
             "kind": "spot",
@@ -352,7 +341,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-3",
             "name": "그리드 조명 3",
             "kind": "spot",
@@ -382,7 +370,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "fill",
             "name": "복도 채움광",
             "kind": "directional"
@@ -448,7 +435,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-1",
             "name": "작품 조명 1",
             "kind": "spot"
@@ -477,7 +463,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-2",
             "name": "작품 조명 2",
             "kind": "spot"
@@ -506,7 +491,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-3",
             "name": "작품 조명 3",
             "kind": "spot"
@@ -535,7 +519,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-4",
             "name": "작품 조명 4",
             "kind": "spot"
@@ -564,7 +547,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-5",
             "name": "작품 조명 5",
             "kind": "spot"
@@ -593,7 +575,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-6",
             "name": "작품 조명 6",
             "kind": "spot"
@@ -622,7 +603,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-7",
             "name": "작품 조명 7",
             "kind": "spot"
@@ -651,7 +631,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-8",
             "name": "작품 조명 8",
             "kind": "spot"
@@ -680,7 +659,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "spot-9",
             "name": "작품 조명 9",
             "kind": "spot"
@@ -709,7 +687,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-1",
             "name": "그리드 조명 1",
             "kind": "spot",
@@ -739,7 +716,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-2",
             "name": "그리드 조명 2",
             "kind": "spot",
@@ -769,7 +745,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "grid-3",
             "name": "그리드 조명 3",
             "kind": "spot",
@@ -799,7 +774,6 @@
             "normalBias": 1.5,
             "nearPlane": 0.1,
             "softness": 0.3,
-            "autoRotate": 0,
             "id": "fill",
             "name": "복도 채움광",
             "kind": "directional"

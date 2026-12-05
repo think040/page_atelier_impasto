@@ -12,6 +12,7 @@ import { won } from "@/lib/format";
 import { FREE_SHIPPING_FROM, shippingFee } from "@/lib/pricing";
 import AddressFields, { type Shipping } from "./AddressFields";
 import styles from "./payment.module.css";
+import { NumInput } from "@/components/ui/NumInput";
 
 const EMPTY_SHIPPING: Shipping = { name: "", phone: "", postcode: "", address: "", detail: "", memo: "" };
 
@@ -100,7 +101,7 @@ export default function CartView() {
                     {kit && (
                       <label className={styles.qty}>
                         수량
-                        <input type="number" min={1} max={Math.max(1, kit.stock)} value={item.qty} onChange={(e) => cart.setQty(i, Number(e.target.value) || 1)} />
+                        <NumInput min={1} max={Math.max(1, kit.stock)} value={item.qty} onChange={(v) => cart.setQty(i, Math.max(1, Math.round(v)))} />
                         {kit.stock < item.qty && <small style={{ color: "#b3261e" }}> 재고 {kit.stock}개</small>}
                       </label>
                     )}

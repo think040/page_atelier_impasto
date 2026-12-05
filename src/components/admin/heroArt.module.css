@@ -1,0 +1,170 @@
+/* 아틀리에 작품 목록 · 재생 목록 패널 (인스펙터 다크 토큰 --u-*) */
+.plItem {
+  display: grid;
+  grid-template-columns: 30px 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.plNo {
+  color: var(--u-dim);
+  font-size: 10.5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #1b1815;
+}
+
+.plTitle {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--u-text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.plTitle:hover {
+  text-decoration: underline;
+}
+
+.iconBtn {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #1d1d1d;
+  border-radius: 3px;
+  background: #4a4a4a;
+  color: var(--u-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.iconBtn:hover {
+  background: #565656;
+}
+
+.subHead {
+  margin: 8px 0 0;
+  color: var(--u-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.text {
+  width: 100%;
+  min-width: 0;
+  background: var(--u-bg3);
+  border: 1px solid #1d1d1d;
+  color: var(--u-text);
+  border-radius: 3px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.file {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px dashed #555;
+  border-radius: 3px;
+  color: var(--u-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.file:hover,
+.file:focus-within {
+  border-color: #8ab4f8;
+  color: var(--u-text);
+}
+
+.file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pair figure {
+  margin: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.pair img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: #1b1815;
+  border-radius: 3px;
+}
+
+.pair figcaption {
+  color: var(--u-dim);
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.ok,
+.err,
+.warn,
+.saveState {
+  margin: 2px 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ok {
+  color: #8fd18f;
+}
+
+.err {
+  color: #ff8a80;
+}
+
+.warn {
+  color: #f0b429;
+}
+
+.saveState {
+  padding: 6px 10px;
+  color: var(--u-dim);
+}
+
+.danger {
+  color: #ff8a80 !important;
+  border-color: #7a3b36 !important;
+}
+
+/* Hierarchy 항목 오른쪽 작은 썸네일 */
+.hThumb {
+  width: 14px;
+  height: 14px;
+  object-fit: cover;
+  border-radius: 2px;
+  flex: none;
+}
