@@ -1,0 +1,60 @@
+/* 작품 상세 카드 — 「작품 문의하기」 (작가 서명 아래) */
+.wrap {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.lead {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.btn {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  isolation: isolate;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  flex: none;
+}
+
+/* 카드가 열릴 때 빛이 한 번 스친다 (0.6s 뒤, 0.9s) */
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 55%) 48%, transparent 66%);
+  transform: translateX(-110%);
+  animation: sheen 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.6s 1 both;
+  pointer-events: none;
+}
+
+@keyframes sheen {
+  to {
+    transform: translateX(110%);
+  }
+}
+
+.hint {
+  min-height: 1.5em;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn::after {
+    animation: none;
+    display: none;
+  }
+}

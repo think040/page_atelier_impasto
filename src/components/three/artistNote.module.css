@@ -26,6 +26,8 @@
 .card {
   width: min(1040px, 100%);
   max-height: 100%;
+  /* 가로 작품이라 사진이 낮아도 글 칸에 여유를 줘서, 아래쪽 「작품 문의하기」가 작가의 한마디와 떨어져 바닥에 붙게 */
+  min-height: min(600px, calc(100dvh - 100px));
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
   background: #f4f0e8;
@@ -154,8 +156,13 @@
   font-weight: 500;
 }
 
-.foot {
+/* 카드 아래쪽 묶음 (문의하기 + 이전/다음) — 남는 높이만큼 위를 띄워 바닥에 붙인다 */
+.bottom {
   margin-top: auto;
+  padding-top: 28px;
+}
+
+.foot {
   padding-top: 18px;
   display: flex;
   justify-content: space-between;
@@ -183,6 +190,7 @@
 @media (max-width: 760px) {
   .card {
     grid-template-columns: 1fr;
+    min-height: 0;
     overflow-y: auto;
   }
 
