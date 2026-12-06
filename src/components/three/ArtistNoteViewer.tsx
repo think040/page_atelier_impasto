@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ARTIST, type Artwork } from "@/scene/artworks";
+import ArtworkInquiry from "./ArtworkInquiry";
 import PhotoZoom from "./PhotoZoom";
 import styles from "./artistNote.module.css";
 
@@ -40,7 +41,13 @@ export default function ArtistNoteViewer({
   const paragraphs = a.note.split(/\n+/).filter((p) => p.trim());
 
   return (
-    <div className={styles.backdrop} onClick={onClose} role="dialog" aria-modal="true" aria-label={`${a.title} — 작가의 한마디`}>
+    <div
+      className={styles.backdrop}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${a.title} — 작가의 한마디`}
+    >
       <article className={styles.card} onClick={(e) => e.stopPropagation()}>
         <div className={styles.media}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -51,14 +58,25 @@ export default function ArtistNoteViewer({
             onDoubleClick={() => setZoom(true)}
             title="더블클릭하면 크게 보기"
           />
-          <button className={styles.zoomBtn} onClick={() => setZoom(true)} aria-label="사진 크게 보기" title="사진 크게 보기">
+          <button
+            className={styles.zoomBtn}
+            onClick={() => setZoom(true)}
+            aria-label="사진 크게 보기"
+            title="사진 크게 보기"
+          >
             ⤢
           </button>
         </div>
         <div className={styles.text}>
           <header className={styles.head}>
-            <span className={styles.no}>{String(index + 1).padStart(2, "0")}</span>
-            <button className={styles.close} onClick={onClose} aria-label="닫기">
+            <span className={styles.no}>
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <button
+              className={styles.close}
+              onClick={onClose}
+              aria-label="닫기"
+            >
               ✕
             </button>
           </header>
@@ -70,25 +88,46 @@ export default function ArtistNoteViewer({
           </p>
           <div className={styles.note}>
             <p className={styles.noteLabel}>작가의 한마디</p>
-            {paragraphs.length ? paragraphs.map((p, i) => <p key={i}>{p}</p>) : <p className={styles.empty}>아직 작성된 글이 없어요.</p>}
+            {paragraphs.length ? (
+              paragraphs.map((p, i) => <p key={i}>{p}</p>)
+            ) : (
+              <p className={styles.empty}>아직 작성된 글이 없어요.</p>
+            )}
             <p className={styles.sign}>— {ARTIST.name}</p>
           </div>
-          <footer className={styles.foot}>
-            <button onClick={() => onIndex(index - 1)} disabled={index === 0} aria-label="이전 작품">
-              ‹ 이전
-            </button>
-            <span>
-              {index + 1} / {n}
-            </span>
-            <button onClick={() => onIndex(index + 1)} disabled={index === n - 1} aria-label="다음 작품">
-              다음 ›
-            </button>
-          </footer>
+          {/* 문의 버튼 + 이전/다음은 카드 아래쪽에 붙인다 (글이 짧아도 작가의 한마디와 떨어져 보이게) */}
+          <div className={styles.bottom}>
+            <ArtworkInquiry artwork={a} no={index + 1} />
+            <footer className={styles.foot}>
+              <button
+                onClick={() => onIndex(index - 1)}
+                disabled={index === 0}
+                aria-label="이전 작품"
+              >
+                ‹ 이전
+              </button>
+              <span>
+                {index + 1} / {n}
+              </span>
+              <button
+                onClick={() => onIndex(index + 1)}
+                disabled={index === n - 1}
+                aria-label="다음 작품"
+              >
+                다음 ›
+              </button>
+            </footer>
+          </div>
         </div>
       </article>
       {zoom && (
         <div onClick={(e) => e.stopPropagation()}>
-          <PhotoZoom src={a.image} alt={a.title} ratio={a.widthCm / a.heightCm} onClose={() => setZoom(false)} />
+          <PhotoZoom
+            src={a.image}
+            alt={a.title}
+            ratio={a.widthCm / a.heightCm}
+            onClose={() => setZoom(false)}
+          />
         </div>
       )}
     </div>
