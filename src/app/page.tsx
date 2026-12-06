@@ -2,6 +2,8 @@ import Link from "next/link";
 import HeroView from "@/components/three/HeroView";
 import ClassPreview from "@/components/home/ClassPreview";
 import LightShift from "@/components/home/LightShift";
+import VisitMap from "@/components/home/VisitMap";
+import { ScrollHint, ScrollProgress } from "@/components/home/ScrollCues";
 import Reveal from "@/components/site/Reveal";
 import RevealTitle from "@/components/site/RevealTitle";
 import SiteData from "@/components/site/SiteData";
@@ -17,7 +19,7 @@ export default async function Home() {
   return (
     <>
       {/* ── 히어로: 3D 작품 감상실 위에 소개글 ── */}
-      <section className={styles.hero}>
+      <section id="hero" className={styles.hero}>
         <SiteData value={{ settings }}>
           <HeroView>
             <div className={styles.heroText}>
@@ -46,7 +48,9 @@ export default async function Home() {
             </div>
           </HeroView>
         </SiteData>
+        <ScrollHint />
       </section>
+      <ScrollProgress startId="hero" />
 
 
       {/* ── 1. 공감 · 빛 공해 ── */}
@@ -64,7 +68,9 @@ export default async function Home() {
             퇴근길 지하철에서는 아무 생각 없이 화면만 넘깁니다.
           </p>
           <p>아침엔 휴대폰, 낮엔 모니터, 밤엔 다시 휴대폰. 눈은 하루 내내 스스로 빛나는 납작한 화면을 봅니다.</p>
-          <p className={styles.ask}>그렇게 하루가 끝나면, 삼킨 말들은 어디로 갈까요?</p>
+          <p className={styles.ask}>
+            <span className={styles.askLine}>그렇게 하루가 끝나면, 삼킨 말들은 어디로 갈까요?</span>
+          </p>
         </Reveal>
       </section>
 
@@ -231,7 +237,10 @@ export default async function Home() {
       {/* ── 오시는 길 ── */}
       <section className={styles.visit}>
         <Reveal as="h2">오시는 길</Reveal>
-        <Reveal as="dl" index={1}>
+        <Reveal index={1}>
+          <VisitMap />
+        </Reveal>
+        <Reveal as="dl" index={2}>
           <div>
             <dt>주소</dt>
             <dd>서울 성동구 성수이로 00, 2층 (샘플 주소)</dd>

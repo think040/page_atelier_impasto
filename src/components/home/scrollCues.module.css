@@ -1,0 +1,95 @@
+.progress {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 49;
+  background: var(--key-line);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.progress[data-on="1"] {
+  opacity: 1;
+}
+
+.hint {
+  position: absolute;
+  left: 50%;
+  bottom: 64px; /* 아래쪽 작품 정보·버튼 줄 위 */
+  z-index: 2;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: rgb(239 232 220 / 70%);
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+  animation: hint-in 0.8s ease 1.4s both;
+}
+
+.hint[data-off="1"] {
+  opacity: 0;
+}
+
+.hint span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+}
+
+/* 가는 선 + 위에서 아래로 내려가는 짧은 선 (세 번만) */
+.hint i {
+  position: relative;
+  width: 1px;
+  height: 40px;
+  overflow: hidden;
+  background: rgb(239 232 220 / 22%);
+}
+
+.hint i::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 14px;
+  background: rgb(239 232 220 / 85%);
+  transform: translateY(-14px);
+  animation: hint-drop 1.6s cubic-bezier(0.6, 0, 0.3, 1) 2s 3;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes hint-drop {
+  to {
+    transform: translateY(40px);
+  }
+}
+
+/* 좁은 화면은 히어로 아래쪽이 소개글·버튼 자리 → 안내를 두지 않음 */
+@media (max-width: 900px) {
+  .hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint,
+  .hint i::after {
+    animation: none;
+  }
+
+  .progress {
+    transition: none;
+  }
+}

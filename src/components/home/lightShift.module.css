@@ -1,12 +1,15 @@
 .figure {
   margin: 0;
   display: grid;
-  gap: 16px;
+  gap: 18px;
+  justify-items: center;
 }
 
+/* 틀 = 작품 비율 (--a = 가로/세로). 세로로 긴 작품은 화면 높이의 72% 까지 */
 .frame {
   position: relative;
-  aspect-ratio: 4 / 3;
+  width: min(100%, 760px, calc(72vh * var(--a, 1.333)));
+  aspect-ratio: var(--a, 4 / 3);
   border-radius: 6px;
   overflow: hidden;
   background: #2a2622;
@@ -18,6 +21,23 @@
   transition: filter 0.6s ease;
 }
 
+/* WebGPU 로 다시 비춘 화면 — 첫 프레임이 그려지면 사진 위로 서서히 */
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
+
+.frame[data-gpu="on"] .canvas {
+  opacity: 1;
+}
+
+/* ── WebGPU 가 없을 때: 사진 + 필터 (이전 방식) ── */
 .glow {
   position: absolute;
   inset: 0;
@@ -58,52 +78,155 @@
   opacity: 1;
 }
 
+/* ── 시각 슬라이더 ── */
 .caption {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   justify-items: center;
+  width: min(520px, 100%);
+}
+
+.clock {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider {
+  position: relative;
+  width: 100%;
+  padding-bottom: 30px;
+}
+
+.slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* 트랙: 지나온 쪽은 진한 선, 남은 쪽은 옅은 선 (키 컬러는 손잡이에만) */
+.slider input::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink-2) var(--p), var(--line) var(--p));
+}
+
+.slider input::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink-2) var(--p), var(--line) var(--p));
+}
+
+.slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--key);
+  border: 1.5px solid var(--key-line);
+  box-shadow: 0 1px 4px rgb(29 26 22 / 22%);
+  transition: transform 0.15s ease;
+}
+
+.slider input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--key);
+  border: 1.5px solid var(--key-line);
+  box-shadow: 0 1px 4px rgb(29 26 22 / 22%);
+}
+
+.slider input:hover::-webkit-slider-thumb,
+.slider input:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.slider input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* 시간대 표시 (누르면 그 시각으로) — 손잡이 중심과 맞추기 위해 손잡이 반지름만큼 안쪽 */
+.ticks {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 0;
+  height: 26px;
+}
+
+.ticks button {
+  position: absolute;
+  left: var(--x);
+  transform: translateX(-50%);
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+
+.ticks button:first-child {
+  transform: translateX(-20%);
+}
+
+.ticks button:last-child {
+  transform: translateX(-80%);
+}
+
+.ticks button::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 1px;
+  height: 5px;
+  background: var(--line);
+}
+
+.ticks button:first-child::before {
+  left: 20%;
+}
+
+.ticks button:last-child::before {
+  left: 80%;
+}
+
+.ticks button:hover,
+.ticks button[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+.ticks button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
 }
 
 .caption p {
   font-size: 13.5px;
   color: var(--muted);
-}
-
-.seg {
-  display: inline-flex;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #fbf9f5;
-}
-
-.seg button {
-  border: 0;
-  background: none;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  color: var(--ink-2);
-  transition: background 0.2s, color 0.2s;
-}
-
-.seg button:hover {
-  color: var(--ink);
-}
-
-.seg button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.seg button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  min-height: 1.6em;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .frame img,
-  .glow {
+  .glow,
+  .canvas,
+  .slider input::-webkit-slider-thumb {
     transition: none;
   }
 }

@@ -169,6 +169,28 @@
   font-size: clamp(18px, 1.5vw, 21px);
 }
 
+/* 마지막 질문에만 녹차색 밑줄이 그어진다 (글 묶음이 화면에 들어오고 조금 뒤, 한 번) */
+.askLine {
+  background-image: linear-gradient(var(--key), var(--key));
+  background-repeat: no-repeat;
+  background-position: 0 88%;
+  background-size: 0% 0.32em;
+  transition: background-size 0.9s cubic-bezier(0.6, 0, 0.25, 1) 0.9s;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:global(.is-in) .askLine {
+  background-size: 100% 0.32em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .askLine {
+    transition: none;
+    background-size: 100% 0.32em;
+  }
+}
+
 /* ── 2. 손 ── */
 .handWrap {
   background: var(--paper-2);

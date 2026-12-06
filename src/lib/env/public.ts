@@ -23,3 +23,6 @@ export function supabasePublicEnv(): { url: string; anonKey: string } {
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }
+
+/** 카카오맵 JavaScript 키 (홈 「오시는 길」 지도). 없으면 지도 대신 「카카오맵에서 보기·길찾기」 링크만 */
+export const kakaoMapKey = process.env.NEXT_PUBLIC_KAKAO_MAP_KEY ?? "";
