@@ -46,6 +46,7 @@ import blurWGSL from "./shaders/blur.wgsl";
 import fullscreenWGSL from "./shaders/fullscreen.wgsl";
 import tonemapWGSL from "./shaders/tonemap.wgsl";
 import preprocessWGSL from "./shaders/preprocess.wgsl";
+import { acquireDevice } from "./device";
 import ssaoWGSL from "./shaders/ssao.wgsl";
 import objcullWGSL from "./shaders/objcull.wgsl";
 import { GpuProfiler, type GpuTimings } from "./profiler";
@@ -321,6 +322,8 @@ export class Engine {
   proj = new Float32Array(16);
   viewProj = new Float32Array(16);
   private aspect = 1;
+  /** 공유 장치 반납 (src/gpu/device.ts) */
+  private releaseDevice?: () => void;
 
   private constructor(opts: EngineOptions, device: GPUDevice, context: GPUCanvasContext, format: GPUTextureFormat, math: WasmMath) {
     this.opts = opts;
@@ -336,28 +339,33 @@ export class Engine {
   }
 
   static async create(opts: EngineOptions): Promise<Engine> {
-    if (!("gpu" in navigator) || !navigator.gpu) throw new Error("이 브라우저는 WebGPU 를 지원하지 않습니다.");
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) throw new Error("WebGPU 어댑터를 찾을 수 없습니다.");
-    // 작품 컬링(간접 그리기의 firstInstance)·GPU 시간 측정에 필요한 기능은 지원할 때만 켠다
-    const want: GPUFeatureName[] = ["indirect-first-instance", "timestamp-query"];
-    const device = await adapter.requestDevice({ requiredFeatures: want.filter((x) => adapter.features.has(x)) });
-    const context = opts.canvas.getContext("webgpu");
-    if (!context) throw new Error("WebGPU 캔버스 컨텍스트를 만들 수 없습니다.");
-    const format = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({
-      device,
-      format,
-      alphaMode: "opaque",
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-    });
-    const math = await loadMath();
-    const engine = new Engine(opts, device, context, format, math);
-    device.lost.then((info) => {
-      if (!engine.disposed) opts.onError?.(`GPU 장치가 해제되었습니다: ${info.message}`);
-    });
-    await engine.init();
-    return engine;
+    // 페이지 공유 장치 (홈의 「빛」 섹션과 같이 씀 — src/gpu/device.ts). dispose 에서 release
+    const lease = await acquireDevice();
+    const device = lease.device;
+    let engine: Engine | undefined;
+    try {
+      const context = opts.canvas.getContext("webgpu");
+      if (!context) throw new Error("WebGPU 캔버스 컨텍스트를 만들 수 없습니다.");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({
+        device,
+        format,
+        alphaMode: "opaque",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      const math = await loadMath();
+      const e = (engine = new Engine(opts, device, context, format, math));
+      e.releaseDevice = lease.release;
+      device.lost.then((info) => {
+        if (!e.disposed) opts.onError?.(`GPU 장치가 해제되었습니다: ${info.message}`);
+      });
+      await e.init();
+      return e;
+    } catch (err) {
+      if (engine) engine.dispose();
+      else lease.release();
+      throw err;
+    }
   }
 
   // ── 초기화 ────────────────────────────────────────────────
@@ -1248,7 +1256,17 @@ export class Engine {
     clearTimeout(this.rebuildTimer);
     this.resizeObserver?.disconnect();
     this.intersection?.disconnect();
-    this.device.destroy();
+    // 공유 장치: 마지막 사용자면 device.destroy() (예전과 같음). 장치가 남는 경우를 위해 큰 텍스처는 여기서 바로 정리
+    const texs = [
+      this.artTex, this.heightTex, this.normalTex, this.dummyTex, this.whiteTex, this.shadowTex,
+      this.hdrMsaa, this.hdrResolve, this.depthTex, this.reflTex, this.reflTmp, this.reflBlur, this.reflDepth,
+      this.prepassTex, this.prepassDepth, this.aoRaw, this.aoTmp, this.aoBlur,
+    ];
+    for (const t of new Set(texs)) t?.destroy();
+    // context.unconfigure() 는 하지 않는다: 개발 모드(StrictMode)에서 같은 캔버스에 두 번째 엔진이 먼저 configure 한 뒤
+    // 첫 엔진의 dispose 가 늦게 돌면 그 연결까지 풀어 「context is not configured」로 3D 가 실패한다
+    this.releaseDevice?.();
+    this.releaseDevice = undefined;
   }
 
   // ── 렌더 타깃 ─────────────────────────────────────────────
