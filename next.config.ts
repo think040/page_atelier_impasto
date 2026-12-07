@@ -9,6 +9,16 @@ const supabaseHost = (() => {
   }
 })();
 
+// 키가 없으면 앱은 목업 모드(코드 초기값·브라우저 저장값)로 돈다. 새로 clone 한 PC 에서 .env.local 을
+// 빠뜨리면 DB 내용 대신 예전 기본값이 보이므로 터미널에서도 바로 알 수 있게 알린다.
+if (!supabaseHost && process.env.NODE_ENV !== "production") {
+  console.warn(
+    "\n⚠  Supabase 키(NEXT_PUBLIC_SUPABASE_URL · NEXT_PUBLIC_SUPABASE_ANON_KEY)가 없습니다 → 목업 모드로 실행합니다.\n" +
+      "   DB 내용(전시 작품·렌더링 설정·관리자 저장값)이 아니라 코드 초기값이 보입니다.\n" +
+      "   프로젝트 루트에 .env.local 을 만들고(.env.example 참고) 개발 서버를 다시 시작하세요.\n",
+  );
+}
+
 const nextConfig: NextConfig = {
   // 공개 페이지: 서버에서 그리고 `use cache` + 태그로 캐시 (관리자 저장·댓글 시 해당 태그만 갱신)
   cacheComponents: true,

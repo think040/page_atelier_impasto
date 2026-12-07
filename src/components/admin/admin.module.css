@@ -45,6 +45,12 @@
   color: var(--muted);
 }
 
+/* 목업 모드 경고 (DB 가 아닌 브라우저 저장값) */
+.mockNote {
+  color: #8a5a12;
+  font-weight: 700;
+}
+
 .manager {
   padding: 8px 0 40px;
 }

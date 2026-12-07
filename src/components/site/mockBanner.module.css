@@ -1,0 +1,46 @@
+/* 개발 서버 목업 모드 경고 (MockModeBanner) — 화면 아래 가운데에 떠 있는 작은 띠 */
+.banner {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(720px, calc(100vw - 24px));
+  padding: 8px 10px 8px 14px;
+  border-radius: 8px;
+  background: #8a5a12;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+.banner strong {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.18);
+  font-weight: 700;
+}
+
+.banner code {
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.banner button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.banner button:hover {
+  background: rgb(255 255 255 / 0.18);
+}

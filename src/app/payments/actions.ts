@@ -1,6 +1,6 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { expireTags } from "@/lib/cacheSync";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/server";
 import { generateOrderNo, orderNameOf, priceCart, processOrderPayment, type PaymentOutcome } from "@/lib/payments";
@@ -62,6 +62,6 @@ export async function recheckOrder(orderNo: string): Promise<{ outcome: PaymentO
   if (!o || o.user_id !== user.id) return { outcome: "not_found" };
   if (o.status !== "ready" || !o.payment_key) return { outcome: o.status === "paid" ? "paid" : o.status === "ready" ? "pending" : "failed" };
   const outcome = await processOrderPayment({ orderNo, paymentKey: o.payment_key as string, amount: Number(o.amount), userId: user.id });
-  if (outcome === "paid") updateTag(TAG.kits);
+  if (outcome === "paid") expireTags(TAG.kits);
   return { outcome };
 }

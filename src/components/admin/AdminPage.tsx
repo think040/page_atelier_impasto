@@ -55,7 +55,13 @@ export default function AdminPage() {
           </button>
         ))}
         <span className={styles.tabsNote}>
-          {authMode === "supabase" ? "Supabase 에 저장 · 저장하면 공개 페이지에 바로 반영" : "목업 모드: 이 브라우저(localStorage)에만 저장"}
+          {authMode === "supabase" ? (
+            "Supabase 에 저장 · 저장하면 공개 페이지에 바로 반영"
+          ) : (
+            <strong className={styles.mockNote}>
+              목업 모드: DB 내용이 아님 · 이 브라우저(localStorage)에만 저장 (.env.local 의 Supabase 키 확인)
+            </strong>
+          )}
         </span>
       </nav>
       {tab === "scene" && <SceneInspector />}

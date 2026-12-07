@@ -3,7 +3,7 @@
 // 관리자: 레슨 영상(Mux). 업로드 주소 발급 · 상태 확인 · 영상 빼기
 // 강사 확인 → Mux 식별자는 service role 로만 쓴다(브라우저에는 열 권한이 없음).
 
-import { updateTag } from "next/cache";
+import { expireTags } from "@/lib/cacheSync";
 import { getCurrentUser } from "@/lib/auth/server";
 import { muxConfigured } from "@/lib/env/server";
 import { createLessonDirectUpload, deleteMuxAssetQuietly, syncLessonFromMux, updateLessonVideo, type VideoStatus } from "@/lib/mux";
@@ -42,7 +42,7 @@ export async function syncLessonVideo(lessonId: string): Promise<R<{ status: Vid
   if ("error" in g) return { ok: false, error: g.error };
   try {
     const status = await syncLessonFromMux(lessonId);
-    if (status === "ready" || status === "errored") updateTag(TAG.courses);
+    if (status === "ready" || status === "errored") expireTags(TAG.courses);
     return { ok: true, data: { status } };
   } catch (e) {
     console.error("[mux] 상태 확인 실패", e);
@@ -57,6 +57,6 @@ export async function removeLessonVideo(lessonId: string): Promise<R<null>> {
   const { data } = await createAdminClient().from("lessons").select("mux_asset_id").eq("id", lessonId).maybeSingle();
   await updateLessonVideo({ lessonId }, { mux_upload_id: null, mux_asset_id: null, mux_playback_id: null, video_status: "none" });
   await deleteMuxAssetQuietly(data?.mux_asset_id as string | null);
-  updateTag(TAG.courses);
+  expireTags(TAG.courses);
   return { ok: true, data: null };
 }

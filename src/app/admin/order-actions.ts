@@ -1,6 +1,6 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { expireTags } from "@/lib/cacheSync";
 import { getCurrentUser } from "@/lib/auth/server";
 import { TAG } from "@/lib/queries/public";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,6 +29,6 @@ export async function refundOrder(orderNo: string, reason: string): Promise<{ ok
     console.error("[refund] DB 반영 실패 — 토스는 취소됨, 다시 눌러 주세요", dbErr);
     return { ok: false, error: "결제는 취소됐지만 주문 정리에 실패했어요. 한 번 더 눌러 주세요." };
   }
-  updateTag(TAG.kits);
+  expireTags(TAG.kits);
   return { ok: true };
 }

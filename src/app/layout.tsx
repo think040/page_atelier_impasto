@@ -5,6 +5,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import { Suspense } from "react";
 import Header, { HeaderShell } from "@/components/site/Header";
 import Footer from "@/components/site/Footer";
+import MockModeBanner from "@/components/site/MockModeBanner";
 import { siteUrl } from "@/lib/env/public";
 import { allowIndexing, SITE } from "@/lib/seo";
 import "./globals.css";
@@ -52,6 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense>
           <Footer />
         </Suspense>
+        <MockModeBanner />
       </body>
     </html>
   );

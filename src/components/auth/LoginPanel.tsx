@@ -61,7 +61,7 @@ export default function LoginPanel() {
               </form>
             ) : (
               <button className={`btn btn-kakao ${styles.full}`} onClick={() => goMock("student")}>
-                <KakaoIcon /> 카카오로 시작하기
+                <KakaoIcon /> 카카오로 시작하기 (체험 · 목업)
               </button>
             )}
             <button className={`btn btn-ghost ${styles.full}`} disabled title="준비 중">

@@ -1,6 +1,6 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { expireTags } from "@/lib/cacheSync";
 import { TAG } from "@/lib/queries/public";
 import { createClient } from "@/lib/supabase/server";
 
@@ -26,7 +26,7 @@ export async function toggleLike(workId: string, like: boolean): Promise<ActionR
     console.error("[community] 좋아요 실패", error);
     return { ok: false, error: "좋아요를 저장하지 못했어요." };
   }
-  updateTag(TAG.community);
+  expireTags(TAG.community);
   return { ok: true };
 }
 
@@ -43,7 +43,7 @@ export async function addComment(workId: string, body: string): Promise<ActionRe
     console.error("[community] 댓글 실패", error);
     return { ok: false, error: "댓글을 저장하지 못했어요." };
   }
-  updateTag(TAG.community);
+  expireTags(TAG.community);
   return { ok: true };
 }
 
@@ -57,6 +57,6 @@ export async function deleteComment(commentId: string): Promise<ActionResult> {
     if (error) console.error("[community] 댓글 삭제 실패", error);
     return { ok: false, error: "댓글을 지우지 못했어요." };
   }
-  updateTag(TAG.community);
+  expireTags(TAG.community);
   return { ok: true };
 }
