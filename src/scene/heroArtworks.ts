@@ -10,6 +10,7 @@ import { supabaseConfigured } from "@/lib/env/public";
 import { HERO_ARTWORK } from "./artworks";
 import { CANVAS, HERO } from "./layout";
 import { stable } from "./presets";
+import { reportRemote } from "@/data/remoteSync";
 
 export interface HeroArtwork {
   id: string;
@@ -270,6 +271,7 @@ class HeroArtworkStore {
     if (supabaseConfigured) {
       const { saveHeroArtworks } = await import("@/app/admin/actions");
       const r = await saveHeroArtworks(snapshot);
+      if (r.ok) reportRemote(r.remote);
       if (!r.ok) error = r.error;
     } else {
       try {

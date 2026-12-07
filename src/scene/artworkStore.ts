@@ -7,6 +7,7 @@
 
 import { supabaseConfigured } from "@/lib/env/public";
 import { DEFAULT_ARTWORKS, type Artwork } from "./artworks";
+import { reportRemote } from "@/data/remoteSync";
 
 const META_KEY = "atelier.artworks";
 const DB_NAME = "atelier";
@@ -132,6 +133,7 @@ class ArtworkStore {
       const { saveArtwork } = await import("@/app/admin/actions");
       const { imageKey: _k, ...m } = this.meta[i];
       const r = await saveArtwork({ ...m, position: i + 1, image: this.images[i] });
+      if (r.ok) reportRemote(r.remote);
       // 저장 중에 또 고쳤으면 그 저장이 상태를 정한다
       if (this.timers.has(i)) return;
       this.setStatus(i, r.ok ? { state: "saved" } : { state: "error", message: r.error });

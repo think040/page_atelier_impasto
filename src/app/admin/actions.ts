@@ -1,18 +1,18 @@
 "use server";
 
 // 관리자 저장 (Server Action). 순서: 입력 검사(zod) → 강사 확인 → 로그인 사용자 권한으로 쓰기(RLS 가 최종 판단)
-// → 바뀐 데이터의 캐시 태그만 만료(expireTags = updateTag + 설정 시 배포 사이트 캐시도) → 공개 페이지가 다음 요청부터 새 내용으로 다시 만들어진다.
+// → 바뀐 데이터의 캐시 태그만 만료(expireAndSync = updateTag + 설정 시 배포 사이트 캐시도, 결과를 화면에 돌려줌) → 공개 페이지가 다음 요청부터 새 내용으로 다시 만들어진다.
 
-import { expireTags } from "@/lib/cacheSync";
+import { expireAndSync, syncRemote, type RemoteSync } from "@/lib/cacheSync";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/server";
-import { TAG } from "@/lib/queries/public";
+import { TAG, type CacheTag } from "@/lib/queries/public";
 import { muxConfigured } from "@/lib/env/server";
 import { deleteMuxAssetQuietly } from "@/lib/mux";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-export type AdminResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
+export type AdminResult<T = undefined> = { ok: true; data?: T; remote?: RemoteSync } | { ok: false; error: string };
 
 // ── 입력 검사 ──
 /** 사이트 안 경로(/…) 또는 https 주소만 (javascript: 같은 주소 차단) */
@@ -122,8 +122,7 @@ export async function saveCourse(input: unknown): Promise<AdminResult> {
   // 화면에서 지운 레슨의 영상 정리
   const kept = new Set(p.value.sections.flatMap((s) => s.lessons.map((l) => l.id)));
   await Promise.all([...before].filter(([id]) => !kept.has(id)).map(([, asset]) => deleteMuxAssetQuietly(asset)));
-  expireTags(TAG.courses);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.courses) };
 }
 
 export async function setCoursePublished(courseId: string, published: boolean): Promise<AdminResult> {
@@ -131,8 +130,7 @@ export async function setCoursePublished(courseId: string, published: boolean): 
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("courses").update({ published }).eq("id", courseId);
   if (error) return dbError("공개 설정", error);
-  expireTags(TAG.courses);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.courses) };
 }
 
 export async function deleteCourse(courseId: string): Promise<AdminResult> {
@@ -142,8 +140,7 @@ export async function deleteCourse(courseId: string): Promise<AdminResult> {
   const { error } = await ctx.supabase.from("courses").delete().eq("id", courseId);
   if (error) return dbError("클래스 삭제", error);
   await Promise.all([...assets.values()].map((a) => deleteMuxAssetQuietly(a)));
-  expireTags(TAG.courses);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.courses) };
 }
 
 // ── DIY 키트 ──
@@ -174,8 +171,7 @@ export async function saveKit(input: unknown): Promise<AdminResult> {
     ({ error } = await ctx.supabase.from("kits").insert({ ...row, sort_order: (Number(last?.sort_order) || 0) + 1 }));
   }
   if (error) return dbError("키트 저장", error);
-  expireTags(TAG.kits);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.kits) };
 }
 
 export async function setKitPublished(kitId: string, published: boolean): Promise<AdminResult> {
@@ -183,8 +179,7 @@ export async function setKitPublished(kitId: string, published: boolean): Promis
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("kits").update({ published }).eq("id", kitId);
   if (error) return dbError("공개 설정", error);
-  expireTags(TAG.kits);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.kits) };
 }
 
 export async function deleteKit(kitId: string): Promise<AdminResult> {
@@ -192,8 +187,7 @@ export async function deleteKit(kitId: string): Promise<AdminResult> {
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("kits").delete().eq("id", kitId);
   if (error) return dbError("키트 삭제", error);
-  expireTags(TAG.kits, TAG.courses); // 클래스의 「함께 쓰는 키트」 연결도 함께 사라짐
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.kits, TAG.courses) }; // 클래스의 「함께 쓰는 키트」 연결도 함께 사라짐
 }
 
 // ── 수강생 작품 ──
@@ -213,8 +207,7 @@ export async function saveWork(input: unknown): Promise<AdminResult> {
     published: w.published,
   });
   if (error) return dbError("작품 저장", error);
-  expireTags(TAG.community);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.community) };
 }
 
 export async function setWorkPublished(workId: string, published: boolean): Promise<AdminResult> {
@@ -222,8 +215,7 @@ export async function setWorkPublished(workId: string, published: boolean): Prom
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("student_works").update({ published }).eq("id", workId);
   if (error) return dbError("공개 설정", error);
-  expireTags(TAG.community);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.community) };
 }
 
 export async function deleteWork(workId: string): Promise<AdminResult> {
@@ -231,8 +223,7 @@ export async function deleteWork(workId: string): Promise<AdminResult> {
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("student_works").delete().eq("id", workId);
   if (error) return dbError("작품 삭제", error);
-  expireTags(TAG.community);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.community) };
 }
 
 // ── 전시 작품 ──
@@ -254,8 +245,7 @@ export async function saveArtwork(input: unknown): Promise<AdminResult> {
     note: a.note,
   });
   if (error) return dbError("전시 작품 저장", error);
-  expireTags(TAG.artworks);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.artworks) };
 }
 
 // ── 렌더링 설정 · 프리셋 ──
@@ -272,8 +262,7 @@ export async function saveSceneSettings(input: unknown): Promise<AdminResult> {
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("site_settings").upsert({ key: "scene", value: p.value, updated_by: ctx.user.id });
   if (error) return dbError("렌더링 설정 저장", error);
-  expireTags(TAG.settings);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.settings) };
 }
 
 // ── 아틀리에(히어로) 작품 목록 · 재생 목록 ──
@@ -304,8 +293,7 @@ export async function saveHeroArtworks(input: unknown): Promise<AdminResult> {
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("site_settings").upsert({ key: "hero.artworks", value: p.value, updated_by: ctx.user.id });
   if (error) return dbError("아틀리에 작품 저장", error);
-  expireTags(TAG.settings);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.settings) };
 }
 
 export async function savePresetFile(scene: "hero" | "gallery", input: unknown): Promise<AdminResult> {
@@ -316,6 +304,17 @@ export async function savePresetFile(scene: "hero" | "gallery", input: unknown):
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("site_settings").upsert({ key: `presets.${scene}`, value: p.value, updated_by: ctx.user.id });
   if (error) return dbError("프리셋 저장", error);
-  expireTags(TAG.settings);
-  return { ok: true };
+  return { ok: true, remote: await expireAndSync(TAG.settings) };
+}
+
+// ── 배포 사이트 캐시 다시 갱신 (관리자 「다시 시도」) — 데이터는 바꾸지 않고 캐시만 ──
+const tagsSchema = z.array(z.enum(Object.values(TAG) as [CacheTag, ...CacheTag[]])).min(1).max(Object.values(TAG).length);
+
+export async function retryRemoteSync(input: unknown): Promise<AdminResult> {
+  const p = tagsSchema.safeParse(input);
+  if (!p.success) return { ok: false, error: "태그가 올바르지 않아요." };
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  const remote = await syncRemote([...new Set(p.data)]);
+  return { ok: true, remote };
 }

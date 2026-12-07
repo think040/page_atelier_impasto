@@ -10,6 +10,7 @@
 import { supabaseConfigured } from "@/lib/env/public";
 import type { SceneSettings } from "./settings";
 import { migrateLightAnimation } from "./lightCurve";
+import { reportRemote } from "@/data/remoteSync";
 import heroJson from "./presets/hero.json";
 import galleryJson from "./presets/gallery.json";
 
@@ -168,6 +169,7 @@ export async function writePresets(scene: PresetScene, next: PresetFile, version
     const { savePresetFile } = await import("@/app/admin/actions");
     const r = await savePresetFile(scene, body);
     if (!r.ok) throw new Error(r.error);
+    reportRemote(r.remote);
     rt.files = { ...rt.files, [scene]: normalize(body) };
     listeners.forEach((l) => l());
     return;
