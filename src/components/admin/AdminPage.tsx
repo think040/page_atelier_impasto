@@ -9,6 +9,7 @@ import CourseManager from "./CourseManager";
 import KitManager from "./KitManager";
 import OrderManager from "./OrderManager";
 import WorksManager from "./WorksManager";
+import RemoteSyncStatus from "./RemoteSyncStatus";
 import styles from "./admin.module.css";
 
 type Tab = "scene" | "artworks" | "courses" | "kits" | "works" | "orders";
@@ -62,6 +63,7 @@ export default function AdminPage() {
               목업 모드: DB 내용이 아님 · 이 브라우저(localStorage)에만 저장 (.env.local 의 Supabase 키 확인)
             </strong>
           )}
+          <RemoteSyncStatus />
         </span>
       </nav>
       {tab === "scene" && <SceneInspector />}

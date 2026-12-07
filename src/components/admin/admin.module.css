@@ -41,8 +41,27 @@
 
 .tabsNote {
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* 배포 사이트 캐시 반영 결과 (RemoteSyncStatus) */
+.syncOk {
+  font-size: 12px;
+  color: var(--accent-ink);
+}
+
+.syncFail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b3261e;
 }
 
 /* 목업 모드 경고 (DB 가 아닌 브라우저 저장값) */

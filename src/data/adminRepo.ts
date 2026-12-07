@@ -8,6 +8,8 @@ import { courses as mockCourses, kits as mockKits, useDb, works as mockWorks } f
 import { COURSE_SELECT, KIT_SELECT, WORK_SELECT, toCourse, toKit, toWork, type Row } from "./mappers";
 import { authMode } from "./session";
 import type { Course, Kit, Order, StudentWork } from "./types";
+import { reportRemote } from "./remoteSync";
+import type { RemoteSync } from "@/lib/cacheSync";
 
 export type Result = { ok: true } | { ok: false; error: string };
 const OK: Result = { ok: true };
@@ -109,7 +111,7 @@ export function useAdminOrders() {
 }
 
 // ── 쓰기 ──
-const res = (r: { ok: boolean; error?: string }): Result => (r.ok ? OK : { ok: false, error: r.error ?? "저장하지 못했어요." });
+const res = (r: { ok: boolean; error?: string; remote?: RemoteSync }): Result => (r.ok ? (reportRemote(r.remote), OK) : { ok: false, error: r.error ?? "저장하지 못했어요." });
 const mock = (fn: () => void): Result => (fn(), OK);
 
 export const adminApi = {

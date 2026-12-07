@@ -9,6 +9,7 @@ import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
 import { supabaseConfigured } from "@/lib/env/public";
 import { publishedScene, stable } from "./presets";
 import { defaultAnimation, migrateLightAnimation, type LightAnimation } from "./lightCurve";
+import { reportRemote } from "@/data/remoteSync";
 
 export type ShadowType = "none" | "hard" | "soft";
 export type ShadowResolution = 512 | 1024 | 2048 | 4096;
@@ -572,6 +573,7 @@ class SettingsStore {
       const { saveSceneSettings } = await import("@/app/admin/actions");
       const r = await saveSceneSettings(snapshot);
       if (!r.ok) return { ok: false, error: r.error };
+      reportRemote(r.remote);
     } else {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
     }
