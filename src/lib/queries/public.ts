@@ -20,6 +20,8 @@ export const TAG = {
   settings: "settings",
 } as const;
 
+export type CacheTag = (typeof TAG)[keyof typeof TAG];
+
 function fail(what: string, error: unknown): never {
   console.error(`[queries] ${what} 조회 실패`, error);
   throw new Error(`${what}을(를) 불러오지 못했어요.`);

@@ -1,6 +1,6 @@
 # 로그아웃 아틀리에 — 진행 상황 (이어서 작업하기용)
 
-> 마지막 정리: 2026-12-06
+> 마지막 정리: 2026-12-08
 > 원본 요청서: `D:\WebProgramming\AI_hompage_data\Prompt\page_atelier_impasto.txt`
 > 참고 프로젝트: <참고1> `../page_wgpu_hmap` · <참고2> `../page_lecture_site` · <참고4> GitHub `think040/page_atelier_impasto` (카피 문서만) · <참고_dq> `docs/UtilityCS.hlsl` (사용자가 만든 쿼터니언·듀얼 쿼터니언 HLSL)
 
@@ -14,9 +14,11 @@
 - **2026-12-06**: `feature/hero-artworks-light-curve` → **`main` 병합·push 완료, 작업 브랜치 삭제** (2026-12-05~06 작업, 커밋 1개 + `--no-ff` 병합) — 아틀리에 작품 교체·재생 목록 + Directional Light 스플라인 애니메이션 — 6장 22번 + 후속(무손실 WebP 인코더 `@jsquash/webp` · 작품 크기에 맞춘 기본 시점 · 관리자 ▲▼ 겹침 · 자동 전환 주기 · 대표 작품 반영 · 범위 왕복 방향 · 숫자 칸 지우기 · 애니메이션 계단 간격, 7장)
 - **2026-12-07**: `feature/home-interactions` → **`main` 병합·push 완료, 작업 브랜치 삭제** (2026-12-06~07, 커밋 1개 + `--no-ff` 병합) — 홈 섹션 인터랙션(빛 섹션 WebGPU 다시 비추기 · 진행 표시줄·스크롤 안내 · 공감 밑줄 · 오시는 길 카카오맵, 나이프 획·층 단면·전시실 9점 띠는 사용자 요청으로 되돌림) + 전시실 3D `context is not configured` 수정 + 로컬 로그인이 운영으로 돌아가던 문제 수정 — 6장 23번. 카카오맵은 `NEXT_PUBLIC_KAKAO_MAP_KEY` 를 넣어야 지도가 뜸(없으면 링크만)
 - **2026-12-07**: `feature/artwork-inquiry` → **`main` 병합·push 완료, 작업 브랜치 삭제** (커밋 1개 + `--no-ff` 병합) — 전시실 작품 카드 「작품 문의하기」(카카오톡 채널 1:1 채팅, 카드 아래쪽) — 6장 24번. **운영에 보이려면 Vercel 환경 변수 `NEXT_PUBLIC_KAKAO_CHANNEL_ID=_DalxmX` + 재배포 필요**, 채널 1:1 채팅 사용 설정·휴대폰 확인은 사용자
+- **2026-12-07 (노트북)**: 새로 `git clone` 한 노트북에서 "이전 버전 내용이 뜸"(특히 전시실) → 원인은 **`.env.local` 없음 = 목업 모드**(코드 문제 아님). `feature/local-dev-env` → **`main` 병합·push 완료, 작업 브랜치 삭제** (커밋 2개 + `--no-ff` 병합) — 목업 모드 경고 6장 25번. 이어서 **개발 서버에서 저장 → 배포 사이트 캐시도 즉시 갱신**(같은 브랜치) — 6장 26번, **Vercel 에 `REVALIDATE_SECRET` 추가 + Redeploy 필요(사용자)**. **다른 PC 에서 clone 하면 `.env.local` 을 반드시 따로 옮길 것**(git 에 안 올라감)
 - 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
 - (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
+- **PC 를 옮길 때**: `git clone` → `npm install` → 다른 PC 의 `.env.local` 복사(없으면 목업 모드 — 화면 아래 호박색 「목업 모드」 띠·터미널 경고) → `npm run dev`
 - 개발 서버: 사용자가 **포트 3000** 에서 직접 띄워 둔 경우가 많음. 그 서버가 켜져 있으면 `npm run dev -- --port 3210` 은 "Another next dev server" 로 실패 → 3000 을 그대로 사용 (사용자 브라우저 저장소이므로 **저장하지 말고, 테스트 후 되돌리기**)
 - 작업 규칙: 새 요청은 **가능 여부 + 추천안(A, 추천) 제시 → "승인" 후 진행** (9장)
 - **2026-11-30 작업 요약** (6장 14~19, `main` 에 병합 완료)
@@ -29,7 +31,7 @@
 - **현재 환경 (2026-12-03)** — 자세한 설정·검증은 `docs/STAGE3-SETUP.md`
   - 배포: https://page-atelier-impasto.vercel.app (Vercel, GitHub `main` push → 자동 배포, 함수 지역 icn1, **검색 노출 꺼짐**)
   - 외부 서비스(모두 사용자 계정): Supabase(서울, 새 프로젝트) · 카카오 디벨로퍼스 앱 · Mux · 토스페이먼츠(**테스트 키**)
-  - `.env.local`·Vercel 환경 변수: Supabase 3 · `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_ALLOW_INDEXING` · Mux 5(웹훅 시크릿은 Vercel 만) · 토스 2. 값은 문서·대화에 남기지 않음
+  - `.env.local`·Vercel 환경 변수: Supabase 3 · `NEXT_PUBLIC_SITE_URL` · `NEXT_PUBLIC_ALLOW_INDEXING` · Mux 5(웹훅 시크릿은 Vercel 만) · 토스 2 · 카카오맵·채널 2 · `REVALIDATE_SECRET`(모든 PC 와 Vercel 에 같은 값) · `REVALIDATE_TARGET_URL`(**개발 PC `.env.local` 에만** = 배포 주소). 값은 문서·대화에 남기지 않음
   - Supabase SQL: `supabase/migrations/` 5개 + `seed.sql` 모두 사용자가 SQL Editor 에서 실행함. **새 마이그레이션을 만들면 사용자에게 실행을 요청**해야 함(에이전트는 DB 스키마를 바꿀 수 없음)
   - 강사 계정: 사용자 카카오 계정 1개(`profiles.role = 'instructor'`, SQL 로 지정)
   - Supabase 키가 없으면 앱은 1단계 목업 모드로 동작(체험 계정·localStorage) — 키 없는 환경의 빌드 확인용
@@ -267,6 +269,10 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 
 24. **(2026-12-07, `feature/artwork-inquiry` → `main` 병합 완료)** 전시실 작품 상세 카드(「이미지로 보기」 · 3D 안 되는 브라우저의 이미지 목록도 같은 카드)의 **아래쪽(이전/다음 바로 위)에 붙인 「작품 문의하기」** (작가의 한마디와 떨어지게 — 넓은 화면은 카드 최소 높이 min(600px, 화면−100px), 문의+이전/다음 묶음 margin-top:auto; 좁은 화면은 최소 높이 없음) — `src/components/three/ArtworkInquiry.tsx`. 녹차색 `btn-key` + 말풍선 아이콘, 카드가 열릴 때 빛이 한 번 스침(동작 줄이기면 생략), 누르면 작품 번호·제목·연도·재료·크기 + 「구매(소장)를 문의드립니다」를 클립보드에 복사하고 안내(2.4초, 복사 실패 시 작품 번호를 적어 달라는 안내) + 새 창으로 `https://pf.kakao.com/{채널ID}/chat`. 채널 ID `NEXT_PUBLIC_KAKAO_CHANNEL_ID`(`_DalxmX`, 공개 값 — `.env.local` 에 넣음, Vercel 에도 넣어야 운영에 버튼이 보임), 없거나 형식(`_영숫자`)이 틀리면 버튼 숨김 — `kakaoChannelChatUrl()`(`src/lib/env/public.ts`). 카카오 채팅 링크는 첫 메시지를 미리 채울 수 없어 클립보드 방식. 위치는 사용자 선택 A(상세 카드만; 3D 캡션 바·모아보기 패널은 넣지 않음). 검증: 개발 서버 — 카드에 버튼·링크(`_blank`) 표시, 실제 클릭으로 복사 안내 표시, 채널 홈(`pf.kakao.com/_DalxmX`) 「로그아웃 아틀리에」 열림, `tsc`·`npm run build` 통과
 
+25. **(2026-12-07, `feature/local-dev-env` → `main` 병합 완료)** **새 PC 에서 clone 하면 예전 내용이 보이는 문제**. 증상: 집 PC 에서는 정상, 노트북에서 GitHub 최신 버전을 clone → `npm run dev` → 「카카오로 시작하기」로 관리자 로그인 → 전시실 등이 예전 작업 내용. **원인**: `.gitignore` 의 `.env*` 때문에 `.env.local` 은 clone 에 따라오지 않음 → Supabase 키 없음 → **1단계 목업 모드**: 로그인은 실제 카카오가 아닌 체험 계정(「카카오로 시작하기」 = 목업 수강생, 「강사(관리자)로 체험하기」), 전시 작품은 코드 초기값(`artworks.ts`)+이 브라우저 저장값, 렌더링 설정은 프리셋 JSON(★)+코드 초기값 → DB 에 저장한 최신 작품·설정이 안 보여 "이전 버전"처럼 보임. 확인: 노트북 폴더에 `.env.example` 만 있었고 개발 서버 시작 로그에 `Environments: .env.local` 없음. **해결(A)**: 사용자가 집 PC 의 `.env.local` 을 노트북 프로젝트 루트로 옮김(키 14개 — 값은 문서·대화에 남기지 않음, 로컬은 `NEXT_PUBLIC_SITE_URL=http://localhost:3000`) → **개발 서버 재시작**(`next.config.ts` 의 Supabase 이미지 호스트는 시작 때 한 번만 계산) → 목업 체험 계정 로그아웃 후 카카오로 다시 로그인. **재발 방지(B)**: ① `src/components/site/MockModeBanner.tsx`(+`mockBanner.module.css`) — 개발 서버 + Supabase 키 없음일 때만 화면 아래 가운데 호박색 띠 「목업 모드 — .env.local 에 Supabase 키가 없어 DB 가 아닌 코드 초기값…」(✕ 로 닫기, 새로고침하면 다시), 프로덕션 빌드에서는 그리지 않음, `layout.tsx` 에 배치 ② `next.config.ts` — 키 없으면 개발 서버 터미널에 경고 3줄 ③ 로그인 목업 버튼 「카카오로 시작하기 (체험 · 목업)」 ④ 관리자 탭 줄 목업 안내를 굵은 호박색 「목업 모드: DB 내용이 아님 …」으로. 검증: `tsc`·`npm run build` 통과, 임시 개발 서버(3210) — `.env.local` 있음 = 띠 없음(로그 `Environments: .env.local`), 키를 빈 값으로 덮어 실행 = 터미널 경고 + 홈·로그인 HTML 에 띠 표시. 사용자 노트북에서 실제 카카오 로그인 후 DB 내용 표시는 사용자 확인
+
+26. **(2026-12-08, `feature/local-dev-env` → `main` 병합 완료)** **개발 서버 관리자에서 저장하면 배포 사이트에 늦게 반영되는 문제**. 증상(사용자 질문): 개발 서버 관리자 › 아틀리에에서 새 작품을 올리면 배포 사이트에 안 보임. **원인**: 데이터(DB `site_settings`·Storage)는 개발 서버와 배포 사이트가 같은 Supabase 라 즉시 공유되지만, 공개 페이지는 `"use cache"` + `cacheLife("hours")`(다시 만드는 주기 1시간) 캐시를 보여 주고, 저장 후 `updateTag` 는 **그 요청을 처리한 서버의 캐시만** 지움 → localhost 에서 저장하면 Vercel 캐시는 최대 약 1시간 예전 내용(렌더링 설정·프리셋·전시 작품·클래스·키트도 같음). 임시 방법: 배포 사이트 관리자에서 한 번 저장하면 즉시 반영. **수정(B 승인)**: ① `src/lib/cacheSync.ts` `expireTags(...tags)` = `updateTag` + `REVALIDATE_TARGET_URL`·`REVALIDATE_SECRET` 이 있으면 응답 뒤(`after`) 그 서버 `/api/revalidate` 에 같은 태그 POST(8초 제한, 실패해도 저장 결과에 영향 없음 — 터미널에 `[cacheSync]` 로그, 대상이 자기 주소면 보내지 않음). 관리자·주문·영상·갤러리·결제 Server Action 의 `updateTag` 를 모두 교체(키트 삭제는 kits+courses 한 번에) ② `src/app/api/revalidate/route.ts` — POST 만, `Authorization: Bearer <REVALIDATE_SECRET>`(sha256 후 timingSafeEqual), 태그는 `TAG` 값만(zod), `revalidateTag(tag, { expire: 0 })`(다음 방문이 예전 내용 없이 새로 만듦), 비밀 값이 없으면 404. `proxy.ts` matcher 에서 제외 ③ `.env.example` 에 두 변수 설명(값 만드는 명령·배포 주소 예시 포함) + 머리말에 「목업 모드 = 코드 초기값」·「다른 PC 에서 clone 하면 .env.local 복사」·「값을 바꾸면 개발 서버 재시작」 안내(변수 이름이 노트북 `.env.local` 과 모두 같음 확인) ④ 노트북 `.env.local` 에 `REVALIDATE_SECRET`(무작위 32바이트, 값은 문서·대화에 남기지 않음) + `REVALIDATE_TARGET_URL=https://page-atelier-impasto.vercel.app` 추가(에이전트). **사용자가 할 일**: Vercel 환경 변수에 **같은** `REVALIDATE_SECRET`(노트북 `.env.local` 에서 복사, `REVALIDATE_TARGET_URL` 은 넣지 않음) → (병합·push 완료 — Vercel 자동 배포) 배포 전에는 Vercel 에 경로가 없어 개발 서버 터미널에 경고만 뜸 · 집 PC `.env.local` 에도 두 줄 복사 · 개발 서버 재시작. 검증(프로덕션 빌드 `next start`): 인증 없음·틀린 값 401, 없는 태그 400, GET 405, 비밀 값 미설정 404, 올바른 요청 200 → `/class` 캐시 HIT → **MISS**(다시 만듦) → HIT. `tsc`·`npm run build` 통과. 개발 서버 저장 → 배포 사이트 반영의 실제 연결은 Vercel 설정·배포 후 확인 필요(사용자). 참고: 배포 사이트에서 이미 열려 있던 탭은 새로고침해야 새 값(스토어 hydrate 는 처음 한 번)
+
 ---
 
 ## 7. 알려진 사항 / 남은 일
@@ -308,7 +314,7 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 - 확인 못 한 것(15): 로그아웃(방문자) 상태에서 디버그 패널 숨김(코드 조건 `role === "instructor"` 로만 확인). 모바일 폭 배치는 16에서 390px iframe 으로 확인
 - **21번(아틀리에 리뉴얼) 이후 남은 일**: ① 사용자 휴대폰 확인 — 3D 첫 화면·하단 글 배치·커진 본문·단어 등장·「3D 조작」, 모바일 헤더 메뉴(햄버거) 버튼 표시(헤드리스 390px 캡처에서 안 보였음 — CSS 는 그대로라 실기기 확인 필요) ② 제목 애니메이션 대안(사용자 선택 대기): (B) 글자 단위 흐림→또렷 (C) 핵심 단어 아래 녹차색 밑줄 그어짐 ③ PC 「3D 조작」 켜진 동안 3D 위 휠은 줌만 됨 → 끄거나 스크롤바로 내려감(히어로가 30% 미만 보이면 자동 꺼짐) ④ 히어로 인스펙터 패널은 <참고1> 금색 계열 그대로(갈색 제거 대상에서 제외) ⑤ 개발 서버는 `localhost` 로 열 것(`127.0.0.1` 은 Next 개발 리소스 차단으로 3D 가 「준비 중」에서 멈춤) ⑥ 로고·색·카피 기준은 `docs/05-atelier-renewal.md`, 견본 `docs/design/05-preview.html`
 - 보류된 선택지: 관리자 Artworks 순서 = **실제 전시 순서** 변경(B안), 히어로 방문자 버튼 「조명 · 렌더 설정」 명칭 변경
-- GitHub: `think040/page_atelier_impasto` — 22번(2026-12-06 아틀리에 작품 교체·조명 애니메이션)까지 **`main`** 에 병합됨 (`feature/orders-gallery-touch-video`·`feature/atelier-renewal`·`feature/hero-artworks-light-curve` 삭제). 이전: 3단계까지 **`main`** 에 병합됨 (`feature/stage3-supabase` 는 병합 후 삭제). 이전: 19번까지 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
+- GitHub: `think040/page_atelier_impasto` — 26번(2026-12-08 목업 모드 경고·배포 사이트 캐시 갱신, `feature/local-dev-env` 삭제)까지 **`main`** 에 병합됨. 이전: 22번(2026-12-06 아틀리에 작품 교체·조명 애니메이션)까지 **`main`** 에 병합됨 (`feature/orders-gallery-touch-video`·`feature/atelier-renewal`·`feature/hero-artworks-light-curve` 삭제). 이전: 3단계까지 **`main`** 에 병합됨 (`feature/stage3-supabase` 는 병합 후 삭제). 이전: 19번까지 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
 
 ---
 

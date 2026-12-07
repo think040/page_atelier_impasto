@@ -27,7 +27,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // 정적 파일·이미지 최적화·wasm·개발용 API·외부 웹훅은 제외
-    "/((?!_next/static|_next/image|favicon.ico|wasm/|api/dev-|api/webhooks|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|txt|xml|wasm|woff2?)$).*)",
+    // 정적 파일·이미지 최적화·wasm·개발용 API·외부 웹훅·캐시 갱신(서버 간 호출)은 제외
+    "/((?!_next/static|_next/image|favicon.ico|wasm/|api/dev-|api/webhooks|api/revalidate|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|txt|xml|wasm|woff2?)$).*)",
   ],
 };
