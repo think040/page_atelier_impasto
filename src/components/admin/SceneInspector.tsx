@@ -9,9 +9,11 @@ import { TourController } from "@/gpu/controllers/tour";
 import type { Controller, Engine } from "@/gpu/engine";
 import { animActive, defaultAnimation, type LightAnimation } from "@/scene/lightCurve";
 import { CurveEditor } from "./CurveEditor";
+import { PanelSplitter, usePanelWidths } from "./PanelSplitter";
 import { HeroArtworkInspector, HeroPlaylistInspector, playlistBadge, useHeroGallery, useHeroPreviewId } from "./HeroArtworkPanels";
 import { useHeroArtwork, useHeroHomeFit } from "@/components/three/useHeroArtwork";
 import { featuredArtwork, heroArtworkStore } from "@/scene/heroArtworks";
+import { PAINT_KEYS, PAINT_LABELS } from "@/scene/paintSurface";
 import curveStyles from "./curve.module.css";
 import heroStyles from "./heroArt.module.css";
 import { ARTWORK_COUNT } from "@/scene/artworks";
@@ -210,9 +212,12 @@ export default function SceneInspector() {
   const [lightOrder, moveLight] = useOrder(`hier.lights.${scene}`, s.lights.map((l) => l.id));
   const [artOrder, moveArt] = useOrder("hier.artworks", arts.map((a) => a.id));
   const [heroArtOrder, moveHeroArt] = useOrder("hier.heroArtworks", heroGallery.items.map((a) => a.id));
+  // Hierarchy · Inspector 너비 (경계선 끌기)
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const panelW = usePanelWidths(layoutRef);
 
   return (
-    <div className={styles.layout}>
+    <div className={styles.layout} ref={layoutRef} style={panelW.style}>
       <div className={styles.toolbar}>
         <div className={styles.seg}>
           <button className={scene === "hero" ? styles.segOn : ""} onClick={() => setScene("hero")}>
@@ -411,9 +416,11 @@ export default function SceneInspector() {
           }}
         />
       </aside>
+      <PanelSplitter side="hier" width={panelW.widths.hier} onChange={panelW.set} />
 
       {/* Preview */}
       <Preview scene={scene} key={scene} controllerRef={preview} engineRef={engineRef} />
+      <PanelSplitter side="insp" width={panelW.widths.insp} onChange={panelW.set} />
 
       {/* Inspector */}
       <aside className={styles.inspector}>
@@ -421,7 +428,15 @@ export default function SceneInspector() {
           <LightInspector scene={scene} light={light} index={sel.index} set={(p) => setLight(sel.index, p)} engineRef={engineRef} />
         )}
         {sel.kind === "heroPlaylist" && scene === "hero" && <HeroPlaylistInspector onSelect={(id) => setSel({ kind: "heroArt", id })} />}
-        {sel.kind === "heroArt" && scene === "hero" && <HeroArtworkInspector id={sel.id} onDeleted={() => setSel({ kind: "heroPlaylist" })} />}
+        {sel.kind === "heroArt" && scene === "hero" && <HeroArtworkInspector
+            id={sel.id}
+            onDeleted={() => setSel({ kind: "heroPlaylist" })}
+            onOpenSettings={() => {
+              // Settings 를 고르고 Paint Surface 패널(「모든 작품에 적용」)이 보이게 스크롤
+              setSel({ kind: "quality" });
+              setTimeout(() => document.querySelector("[data-paint-settings]")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+            }}
+          />}
         {sel.kind === "quality" && <QualityInspector scene={scene} s={s} update={update} />}
         {sel.kind === "camera" && (
           <CameraInspector
@@ -701,6 +716,12 @@ function Row2({ label, value }: { label: string; value: string }) {
 function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSettings; update: (fn: (s: SceneSettings) => SceneSettings) => void }) {
   const set = <K extends keyof SceneSettings>(key: K, patch: Partial<SceneSettings[K]>) =>
     update((cur) => ({ ...cur, [key]: { ...cur[key], ...patch } }));
+  // Paint Surface: 작품별 값을 가진 작품 수 · 지금 미리보기 작품이 작품 값을 쓰는 항목 (scene/paintSurface.ts)
+  const heroGallery = useHeroGallery();
+  const heroPreviewId = useHeroPreviewId();
+  const paintOwners = heroGallery.items.filter((a) => a.paint && Object.keys(a.paint).length).length;
+  const previewArt = heroGallery.items.find((a) => a.id === (heroPreviewId ?? featuredArtwork(heroGallery).id));
+  const previewOwn = s.render.paintUnified ? [] : PAINT_KEYS.filter((k) => previewArt?.paint?.[k] !== undefined);
   const shadows = (
       <Panel title="Shadows (Quality)" icon="◐">
         <Select
@@ -832,7 +853,18 @@ function QualityInspector({ scene, s, update }: { scene: SceneKey; s: SceneSetti
           <Slider label="Height Scale (mm)" value={s.render.heightScale} min={0} max={12} step={0.1} onChange={(v) => set("render", { heightScale: v })} hint="물감 높낮이" />
           <Slider label="AO Strength" value={s.render.aoStrength} min={0} max={1} onChange={(v) => set("render", { aoStrength: v })} />
           <Toggle label="Heightfield Self-Shadow" value={s.render.microShadow} onChange={(v) => set("render", { microShadow: v })} />
-          <p className={styles.note}>히어로 인스펙터 Render › Paint Surface 와 같은 항목입니다. 저장하면 방문자가 처음 보는 값이 됩니다. 물감 광택(이전 Gloss)은 Materials › 캔버스 › Roughness 로 옮겼어요.</p>
+          <span data-paint-settings aria-hidden style={{ display: "block", height: 0 }} />
+          <Toggle label="모든 작품에 적용" value={!!s.render.paintUnified} onChange={(v) => set("render", { paintUnified: v })} />
+          <p className={styles.note}>
+            작품별 값이 없는 항목의 <b>기본값</b>입니다(Artworks › 작품 › Paint Surface 에서 「이 작품 값」으로 따로 정할 수 있음 — 지금 {paintOwners}점).
+            「모든 작품에 적용」을 켜면 작품별 값을 무시하고 이 값으로 통일하고, 끄면 작품별 값으로 돌아갑니다(작품별 값은 지워지지 않음).
+            방문자 히어로 인스펙터에서 바꾼 값이 가장 우선입니다(저장 안 됨). 물감 광택은 Materials › 캔버스 › Roughness.
+          </p>
+          {previewOwn.length > 0 && (
+            <p className={styles.warnNote}>
+              미리보기 작품 「{previewArt?.title}」은(는) {previewOwn.map((k) => PAINT_LABELS[k]).join(" · ")} 에 작품 값을 쓰고 있어 이 항목을 바꿔도 미리보기는 그대로예요.
+            </p>
+          )}
         </Panel>
   );
   const panels: [string, string, ReactNode][] = [

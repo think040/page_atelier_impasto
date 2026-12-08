@@ -37,6 +37,13 @@ export interface AnimCurve {
   wrap: WrapMode;
   /** 시간 순 정렬, 최소 1개 */
   keys: CurveKey[];
+  /**
+   * 계단 (부하 줄이기): 켜면 이 곡선은 1초에 stepRate 번만 값이 바뀐다(계단 함수) → 그때만 빛·그림자·화면을 다시 그림.
+   * 끄면 매 프레임 부드럽게. 둘 다 없으면 예전 공통 값(LightAnimation.stepMs)을 따른다 — curveStep()
+   */
+  stepOn?: boolean;
+  /** 초당 횟수 (1 ~ 30, 정수). 계단 간격 = 1000 / stepRate ms */
+  stepRate?: number;
 }
 
 export interface LightAnimation {
@@ -46,20 +53,52 @@ export interface LightAnimation {
   /** Rotation Y (yaw) */
   y: AnimCurve;
   /**
-   * 계단 간격 (ms). 0·없음 = 매 프레임 부드럽게.
-   * 0 보다 크면 시간을 이 간격으로 끊어(계단 함수) 계단이 바뀔 때만 빛 방향·그림자를 다시 계산하고 화면을 다시 그린다 → GPU 부하 감소.
-   * X·Y 두 곡선이 같은 계단을 쓴다 (따로 끊으면 서로 다른 때 바뀌어 다시 그리는 횟수가 늘어난다)
+   * (예전) X·Y 공통 계단 간격 (ms). 0·없음 = 계단 없음.
+   * 지금은 곡선마다 stepOn·stepRate 로 정한다 — 곡선에 값이 없을 때만 이 값을 읽는다(편집하면 지움)
    */
   stepMs?: number;
 }
 
-/** 계단 간격 범위 (ms) */
-export const ANIM_STEP_MAX_MS = 1000;
+/** 계단 초당 횟수 범위 */
+export const ANIM_STEP_RATE: [number, number] = [1, 30];
+const DEFAULT_STEP_RATE = 10;
 
-/** 계단 간격 (초). 0 = 계단 없음 */
-export function animStep(a: LightAnimation | undefined): number {
-  const ms = Number(a?.stepMs);
-  return Number.isFinite(ms) && ms > 0 ? Math.min(ANIM_STEP_MAX_MS, ms) / 1000 : 0;
+const clampRate = (r: number) => Math.min(ANIM_STEP_RATE[1], Math.max(ANIM_STEP_RATE[0], Math.round(r)));
+
+/** 곡선 하나의 계단: 사용 여부 · 초당 횟수 · 간격(초, 사용 안 하면 0) */
+export function curveStep(a: LightAnimation, axis: CurveAxis): { on: boolean; rate: number; sec: number } {
+  const c = a[axis];
+  let on: boolean;
+  let rate: number;
+  if (c.stepOn !== undefined || c.stepRate !== undefined) {
+    on = !!c.stepOn;
+    rate = clampRate(Number(c.stepRate) || DEFAULT_STEP_RATE);
+  } else {
+    // 예전 공통 간격(ms) → 초당 횟수 (100ms = 10번)
+    const ms = Number(a.stepMs);
+    on = Number.isFinite(ms) && ms > 0;
+    rate = on ? clampRate(1000 / ms) : DEFAULT_STEP_RATE;
+  }
+  return { on, rate, sec: on ? 1 / rate : 0 };
+}
+
+/**
+ * 켜진 곡선들을 합친 「초당 다시 그리는 횟수」 — 계단을 안 쓰는 곡선이 하나라도 있으면 null(매 프레임).
+ * X 와 Y 가 같은 순간에 바뀌는 때는 한 번으로 센다: rx + ry − gcd(rx, ry)
+ */
+export function animRedrawRate(a: LightAnimation): number | null {
+  const rates: number[] = [];
+  for (const axis of ["x", "y"] as const) {
+    const c = a[axis];
+    if (!c.enabled || !c.keys.length) continue;
+    const s = curveStep(a, axis);
+    if (!s.on) return null;
+    rates.push(s.rate);
+  }
+  if (rates.length === 0) return 0;
+  if (rates.length === 1) return rates[0];
+  const gcd = (p: number, q: number): number => (q ? gcd(q, p % q) : p);
+  return rates[0] + rates[1] - gcd(rates[0], rates[1]);
 }
 
 /** 계단 함수: 시간 → 그 계단의 시작 시각 (step 0 이면 그대로) */
@@ -141,12 +180,11 @@ export function animActive(a: LightAnimation | undefined): boolean {
   return !!a && a.enabled && (a.x.enabled || a.y.enabled);
 }
 
-/** 시간 time 의 회전 (도). 꺼진 곡선 축은 base 값. 계단 간격이 있으면 그 계단의 시작 시각 값 */
+/** 시간 time 의 회전 (도). 꺼진 곡선 축은 base 값. 계단을 쓰는 곡선은 그 곡선 계단의 시작 시각 값 */
 export function animatedRotation(a: LightAnimation, base: { x: number; y: number }, time: number): { x: number; y: number } {
-  time = quantizeTime(time, animStep(a));
   return {
-    x: a.x.enabled && a.x.keys.length ? evalCurve(a.x, time) : base.x,
-    y: a.y.enabled && a.y.keys.length ? evalCurve(a.y, time) : base.y,
+    x: a.x.enabled && a.x.keys.length ? evalCurve(a.x, quantizeTime(time, curveStep(a, "x").sec)) : base.x,
+    y: a.y.enabled && a.y.keys.length ? evalCurve(a.y, quantizeTime(time, curveStep(a, "y").sec)) : base.y,
   };
 }
 
@@ -185,12 +223,15 @@ export function normalizeKeys(keys: CurveKey[]): CurveKey[] {
 }
 
 // ── 편집 도우미 ──────────────────────────────────────────────
-/** 모든 정점 시간을 곡선 길이가 len 이 되도록 늘이거나 줄인다 (시작 시각 유지, 기울기는 시간 배율만큼 반비례) */
-export function scaleDuration(c: AnimCurve, len: number): AnimCurve {
-  const { t0, len: cur } = curveSpan(c);
-  if (cur < EPS || len < MIN_KEY_GAP) return c;
-  const s = len / cur;
-  return { ...c, keys: normalizeKeys(c.keys.map((k) => ({ ...k, t: t0 + (k.t - t0) * s, in: k.in / s, out: k.out / s }))) };
+/**
+ * 시간 n 배 (0초 기준): 정점 시간 t → t × n, 값은 그대로, 기울기(도/초)는 ÷ n → 곡선 모양 그대로 가로로만 늘이거나 줄임.
+ * n 이 양수가 아니거나 정점 사이가 최소 간격(MIN_KEY_GAP)보다 좁아지면 null
+ */
+export function scaleTime(c: AnimCurve, n: number): AnimCurve | null {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const ks = c.keys.slice().sort((a, b) => a.t - b.t);
+  for (let i = 1; i < ks.length; i++) if ((ks[i].t - ks[i - 1].t) * n < MIN_KEY_GAP - EPS) return null;
+  return { ...c, keys: normalizeKeys(ks.map((k) => ({ ...k, t: k.t * n, in: k.in / n, out: k.out / n }))) };
 }
 
 /** 모든 정점 값을 d 만큼 옮긴다 (곡선 모양 그대로 위아래로) */

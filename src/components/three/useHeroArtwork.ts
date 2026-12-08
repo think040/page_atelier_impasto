@@ -12,6 +12,8 @@ import type { CameraSettings } from "@/scene/settings";
 import { featuredArtwork, heroArtworkStore, heroCanvasSize, playlistItems, type HeroArtwork, type HeroGallery } from "@/scene/heroArtworks";
 import { heroFitScale, heroPose, setCurrentHeroFit, setHeroCanvasSize } from "@/scene/heroCamera";
 import { heroSetup } from "@/scene/setups";
+import { artworkPaint, omitPaint, paintSig, type PaintKey } from "@/scene/paintSurface";
+import { useSiteSettings } from "@/scene/useSiteSettings";
 
 function useHeroGallery(): { gallery: HeroGallery; previewId: string | null } {
   const gallery = useSyncExternalStore(
@@ -27,7 +29,12 @@ function useHeroGallery(): { gallery: HeroGallery; previewId: string | null } {
   return { gallery, previewId };
 }
 
-export function useHeroArtwork(engine: Engine | null, stageRef: React.RefObject<HTMLElement | null>, mode: "site" | "admin"): HeroArtwork {
+export function useHeroArtwork(
+  engine: Engine | null,
+  stageRef: React.RefObject<HTMLElement | null>,
+  mode: "site" | "admin",
+  opts: { /** 작품 값보다 우선할 Paint 항목 (히어로 인스펙터에서 방문자가 건드린 것) */ paintOmit?: readonly PaintKey[] } = {},
+): HeroArtwork {
   const { gallery, previewId } = useHeroGallery();
   const list = playlistItems(gallery);
   const [index, setIndex] = useState(0);
@@ -48,18 +55,34 @@ export function useHeroArtwork(engine: Engine | null, stageRef: React.RefObject<
   // ── 엔진에 반영: 사진·크기가 바뀔 때만 (같으면 엔진이 건너뛴다. 사진이 바뀌면 어두워졌다 밝아짐) ──
   // 반영이 끝나면(밝아짐까지) shown 에 기록 → 자동 전환 시계는 그때부터 잰다
   const key = `${current.color}|${current.height}|${current.aspect}|${current.longCm}`;
+  // Paint Surface 작품별 값 (「모든 작품에 적용」이면 없음, 인스펙터에서 건드린 항목은 뺌) — scene/paintSurface.ts
+  const unified = useSiteSettings().hero.render.paintUnified;
+  const paint = omitPaint(artworkPaint(current.paint, unified), opts.paintOmit ?? []);
+  const sig = paintSig(paint);
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
   const [shown, setShown] = useState<{ engine: Engine; key: string } | null>(null);
   useEffect(() => {
     if (!engine) return;
     let alive = true;
     setHeroCanvasSize(heroCanvasSize(current));
-    void engine.setHeroArtwork(heroSetup(engine.math, current), { fade: true }).then(() => alive && setShown({ engine, key }));
+    void engine.setHeroArtwork(heroSetup(engine.math, current), { fade: true, paint: paintRef.current }).then(() => alive && setShown({ engine, key }));
     return () => {
       alive = false;
     };
     // current 는 key 로 대표된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, key]);
+  // 같은 작품에서 Paint 값만 바뀌면 바로 반영. 작품이 바뀐 때는 위 setHeroArtwork 가 새 작품과 함께 바꾼다
+  // (여기서 먼저 바꾸면 이전 작품의 노멀·AO 를 새 두께로 한 번 더 계산하게 된다)
+  const paintSeen = useRef<{ engine: Engine; key: string } | null>(null);
+  useEffect(() => {
+    if (!engine) return;
+    const seen = paintSeen.current;
+    paintSeen.current = { engine, key };
+    if (!seen || seen.engine !== engine || seen.key !== key) return;
+    engine.setPaint(paintRef.current);
+  }, [engine, key, sig]);
   const displayed = !!engine && shown?.engine === engine && shown.key === key;
 
   // ── 방문자: 자동 전환 ──

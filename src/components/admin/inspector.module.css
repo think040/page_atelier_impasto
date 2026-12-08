@@ -8,7 +8,9 @@
   --u-dim: #9a9a9a;
   --u-accent: #3a79bb;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 340px;
+  position: relative;
+  /* Hierarchy | 경계선(0px) | 미리보기 | 경계선(0px) | Inspector — 너비는 PanelSplitter 가 --hier-w · --insp-w 로 */
+  grid-template-columns: var(--hier-w, 220px) 0 minmax(0, 1fr) 0 var(--insp-w, 340px);
   grid-template-rows: auto auto minmax(0, 1fr);
   height: calc(100dvh - var(--header-h) - 56px);
   min-height: 560px;
@@ -487,6 +489,14 @@
   padding: 4px 0;
 }
 
+/* 지금 값이 적용되지 않는 이유 등 주의 안내 (노란색) */
+.warnNote {
+  color: #f0b429;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 4px 0;
+}
+
 .foot {
   padding: 8px 10px;
   color: #777;
@@ -498,6 +508,10 @@
     grid-template-columns: 180px minmax(0, 1fr);
     grid-template-rows: auto auto 50vh auto;
     height: auto;
+  }
+
+  .splitter {
+    display: none;
   }
 
   .inspector {
@@ -661,4 +675,34 @@
   color: #ffd6d2;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* 패널 경계선 — 0px 칸에 놓이고 잡는 영역만 양옆 4px 씩 */
+.splitter {
+  position: relative;
+  z-index: 3;
+  width: 0;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.splitter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.splitterOn::after {
+  background: var(--u-accent);
 }

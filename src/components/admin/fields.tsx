@@ -22,6 +22,7 @@ export function Slider({
   step = 0.01,
   onChange,
   hint,
+  disabled,
 }: {
   label: string;
   value: number;
@@ -30,18 +31,19 @@ export function Slider({
   step?: number;
   onChange: (v: number) => void;
   hint?: string;
+  disabled?: boolean;
 }) {
   return (
     <Row label={label} hint={hint}>
-      <input className={styles.range} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-      <NumberBox value={value} step={step} onChange={onChange} />
+      <input className={styles.range} type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+      <NumberBox value={value} step={step} onChange={onChange} disabled={disabled} />
     </Row>
   );
 }
 
-export function NumberBox({ value, step = 0.01, onChange }: { value: number; step?: number; onChange: (v: number) => void }) {
+export function NumberBox({ value, step = 0.01, onChange, disabled }: { value: number; step?: number; onChange: (v: number) => void; disabled?: boolean }) {
   const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
-  return <NumInput className={styles.num} step={step} digits={digits} value={value} onChange={onChange} />;
+  return <NumInput className={styles.num} step={step} digits={digits} value={value} onChange={onChange} disabled={disabled} />;
 }
 
 export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
