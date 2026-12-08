@@ -7,6 +7,7 @@ import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera"
 import { resolveQuality } from "@/scene/quality";
 import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { useSiteSettings } from "@/scene/useSiteSettings";
+import { artworkPaint, changedPaintKeys, omitPaint, PAINT_KEYS, withPaint, type PaintKey } from "@/scene/paintSurface";
 import { useSession } from "@/data/session";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import { useHeroArtwork, useHeroHomeFit } from "./useHeroArtwork";
@@ -30,6 +31,8 @@ export default function HeroView({ children }: { children?: ReactNode }) {
   // 체험용 로컬 설정 (저장된 사이트 설정에서 시작)
   const [local, setLocal] = useState<SceneSettings>(() => settingsStore.get().hero);
   const [dirty, setDirty] = useState(false);
+  // 체험 패널에서 방문자가 건드린 Paint Surface 항목 — 작품별 값보다 우선 (작품이 바뀌어도 그 값 유지) — scene/paintSurface.ts
+  const [paintTouched, setPaintTouched] = useState<PaintKey[]>([]);
   const localRef = useRef(local);
   localRef.current = local;
 
@@ -59,7 +62,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
 
   // 걸린 작품 (재생 목록 · 자동 전환)
   const stageRef = useRef<HTMLDivElement>(null);
-  const art = useHeroArtwork(h.engine, stageRef, "site");
+  const art = useHeroArtwork(h.engine, stageRef, "site", { paintOmit: paintTouched });
   // 엔진을 (다시) 만들 때 지금 재생 중인 작품으로 (위 useSceneEngine 이 비동기로 읽는다)
   const artRef = useRef(art);
   artRef.current = art;
@@ -138,8 +141,16 @@ export default function HeroView({ children }: { children?: ReactNode }) {
     return () => io.disconnect();
   }, [touch3d]);
 
+  // 체험 패널에는 지금 작품에 실제로 쓰이는 값을 보여 준다 (작품별 Paint Surface 값 포함)
+  const shown = withPaint(local, omitPaint(artworkPaint(art.paint, site.render.paintUnified), paintTouched));
   const change = (next: SceneSettings) => {
-    setLocal(next);
+    const touched = changedPaintKeys(shown.render, next.render);
+    const all = [...new Set([...paintTouched, ...touched])];
+    // 건드리지 않은 Paint 항목은 local(사이트 값) 그대로 둔다 — 화면에 보인 작품 값이 섞여 들어가면 다른 작품으로 바뀐 뒤에도 남는다
+    const keep: Partial<SceneSettings["render"]> = {};
+    for (const k of PAINT_KEYS) if (!all.includes(k)) Object.assign(keep, { [k]: local.render[k] });
+    setLocal({ ...next, render: { ...next.render, ...keep } });
+    if (touched.length) setPaintTouched(all);
     setDirty(true);
   };
 
@@ -201,13 +212,14 @@ export default function HeroView({ children }: { children?: ReactNode }) {
       )}
       {h.status === "ready" && panelOpen && (
         <HeroInspector
-          settings={local}
+          settings={shown}
           onChange={change}
           stats={h.stats}
           profile={resolveQuality(local.render.quality)}
           dirty={dirty}
           onReset={() => {
             setLocal(settingsStore.get().hero);
+            setPaintTouched([]);
             setDirty(false);
           }}
           onClose={() => setPanelOpen(false)}

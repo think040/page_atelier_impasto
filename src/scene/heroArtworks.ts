@@ -10,6 +10,7 @@ import { supabaseConfigured } from "@/lib/env/public";
 import { HERO_ARTWORK } from "./artworks";
 import { CANVAS, HERO } from "./layout";
 import { stable } from "./presets";
+import { parsePaintOverride, type PaintOverride } from "./paintSurface";
 import { reportRemote } from "@/data/remoteSync";
 
 export interface HeroArtwork {
@@ -25,6 +26,8 @@ export interface HeroArtwork {
   aspect: number;
   /** 긴 변 실제 길이 (cm). 짧은 변은 비율대로 */
   longCm: number;
+  /** Paint Surface 작품별 값 (들어 있는 항목만 Settings 값을 덮음, 「기본값 따름」 항목은 없음) — paintSurface.ts */
+  paint?: PaintOverride;
   /** 코드에 들어 있는 기본 작품 (사진 파일을 지우지 않는다) */
   builtIn?: boolean;
 }
@@ -96,6 +99,7 @@ export function parseHeroGallery(raw: unknown): HeroGallery | null {
       medium: String(a.medium ?? ""),
       aspect: Number(a.aspect) > 0 ? Number(a.aspect) : 1,
       longCm: clamp(Number(a.longCm) || 90, HERO_LONG_CM[0], HERO_LONG_CM[1]),
+      paint: parsePaintOverride(a.paint),
     }));
   if (!items.length) return null;
   const ids = new Set(items.map((a) => a.id));

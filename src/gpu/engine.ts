@@ -16,6 +16,7 @@ import { DEG, f3 } from "@/math/types";
 import { loadMath, type WasmMath } from "@/math/wasm";
 import type { QualityProfile } from "@/scene/quality";
 import type { SceneSettings } from "@/scene/settings";
+import { paintSig, withPaint, type PaintOverride } from "@/scene/paintSurface";
 import { requestGeometry } from "./geometryClient";
 import { VERTEX_STRIDE, heroPaintRect, type CanvasRange, type FixtureSpec, type GeometryRequest } from "./geometry";
 import {
@@ -35,7 +36,7 @@ import {
 } from "./packing";
 import { MipGenerator, fetchBitmap, textureArrayFromBitmaps, textureFromBitmap } from "./textures";
 import { dirFromRotation } from "@/scene/settings";
-import { animActive, animStep, animatedRotation } from "@/scene/lightCurve";
+import { animActive, animatedRotation, curveStep } from "@/scene/lightCurve";
 
 import mathWGSL from "./shaders/math.wgsl";
 import commonWGSL from "./shaders/common.wgsl";
@@ -158,6 +159,10 @@ export class Engine {
   private canvas: HTMLCanvasElement;
   private setup: SceneSetup;
   private settings: SceneSettings;
+  /** 받은 설정 그대로 (settings = 여기에 작품별 Paint Surface 값을 덮은 것) */
+  private baseSettings: SceneSettings;
+  /** 히어로 작품별 Paint Surface 값 (null = Settings 값 그대로) — scene/paintSurface.ts */
+  private paint: PaintOverride | null = null;
   private quality: QualityProfile;
   private opts: EngineOptions;
   private disposed = false;
@@ -330,6 +335,7 @@ export class Engine {
     this.canvas = opts.canvas;
     this.setup = opts.setup;
     this.settings = opts.settings;
+    this.baseSettings = opts.settings;
     this.quality = opts.quality;
     this.device = device;
     this.context = context;
@@ -685,13 +691,16 @@ export class Engine {
    * 사진은 같고 크기만 바뀌면(Scale 슬라이더) 텍스처는 그대로 두고 메시와 노멀·AO 만 다시 만든다.
    * 연속 호출은 순서대로 처리한다.
    */
-  setHeroArtwork(setup: SceneSetup, opts: { fade?: boolean } = {}): Promise<void> {
+  setHeroArtwork(setup: SceneSetup, opts: { fade?: boolean; paint?: PaintOverride | null } = {}): Promise<void> {
     this.artworkUpdate = this.artworkUpdate.then(async () => {
       if (this.disposed || this.setup.kind !== "hero" || setup.kind !== "hero") return;
       const prev = this.setup;
       const sameImages = prev.images[0] === setup.images[0] && prev.heroHeight === setup.heroHeight;
       const sameSize = prev.canvases[0].instance.size.every((v, i) => v === setup.canvases[0].instance.size[i]);
-      if (sameImages && sameSize) return;
+      if (sameImages && sameSize) {
+        if ("paint" in opts) this.setPaint(opts.paint ?? null);
+        return;
+      }
       try {
         let bitmaps: [ImageBitmap, ImageBitmap] | null = null;
         if (!sameImages) {
@@ -716,6 +725,11 @@ export class Engine {
         this.instancesDirty = true;
         this.lightsDirty = true; // 그림자 범위(작품 크기)
         this.uploadGeometry(geo);
+        // 새 작품의 Paint Surface 값 — 전처리(노멀·AO)가 새 두께로 한 번만 돌도록 텍스처 반영 전에 바꾼다
+        if ("paint" in opts) {
+          this.paint = opts.paint ?? null;
+          this.settings = withPaint(this.baseSettings, this.paint);
+        }
         if (bitmaps) await this.applyHeroTextures(bitmaps[0], bitmaps[1]);
         else this.rebuildHeroNormals();
         this.loadedImages = setup.images.slice();
@@ -1038,6 +1052,18 @@ export class Engine {
 
   // ── 외부 API ──────────────────────────────────────────────
   setSettings(next: SceneSettings) {
+    this.baseSettings = next;
+    this.applySettings(withPaint(next, this.paint));
+  }
+
+  /** 히어로 작품별 Paint Surface 값 (지금 걸린 작품). 같으면 아무것도 안 함 */
+  setPaint(p: PaintOverride | null) {
+    if (paintSig(p) === paintSig(this.paint)) return;
+    this.paint = p;
+    this.applySettings(withPaint(this.baseSettings, p));
+  }
+
+  private applySettings(next: SceneSettings) {
     const prev = this.settings;
     this.settings = next;
     const lightsChanged = prev.lights !== next.lights;
@@ -1116,15 +1142,19 @@ export class Engine {
 
   private lastAnimStep = "";
   /**
-   * 지금 애니메이션 계단 — 켜진 조명마다 floor(시간 / 계단 간격). 이 값이 바뀔 때만 빛이 달라진다.
-   * 계단 간격 0 인 조명이 하나라도 있으면 매 프레임 바뀐다 (지금 시간 그대로)
+   * 지금 애니메이션 계단 — 켜진 조명의 켜진 곡선(X·Y)마다 floor(시간 × 초당 횟수). 이 값이 바뀔 때만 빛이 달라진다.
+   * 계단을 안 쓰는 곡선이 하나라도 있으면 매 프레임 바뀐다 (지금 시간 그대로). X·Y 가 같은 순간에 바뀌면 한 번만 그림
    */
   private animStepKey(): string {
     let key = "";
     this.settings.lights.forEach((l, i) => {
       if (l.kind !== "directional" || !l.enabled || !animActive(l.animation)) return;
-      const step = animStep(l.animation);
-      key += `${i}:${step > 0 ? Math.floor(this.animTime / step + 1e-9) : this.animTime};`;
+      const a = l.animation!;
+      for (const axis of ["x", "y"] as const) {
+        if (!a[axis].enabled || !a[axis].keys.length) continue;
+        const step = curveStep(a, axis).sec;
+        key += `${i}${axis}:${step > 0 ? Math.floor(this.animTime / step + 1e-9) : this.animTime};`;
+      }
     });
     return key;
   }

@@ -276,6 +276,14 @@ const heroArtworkSchema = z.object({
   aspect: z.number().min(0.05).max(20),
   longCm: z.number().min(30).max(180),
   builtIn: z.boolean().optional(),
+  // Paint Surface 작품별 값 (들어 있는 항목만 Settings 값을 덮음)
+  paint: z
+    .object({
+      heightScale: z.number().min(0).max(12).optional(),
+      aoStrength: z.number().min(0).max(1).optional(),
+      microShadow: z.boolean().optional(),
+    })
+    .optional(),
 });
 const heroGallerySchema = z.object({
   version: z.literal(1),

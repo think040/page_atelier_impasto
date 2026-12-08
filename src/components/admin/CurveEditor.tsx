@@ -17,13 +17,14 @@ import {
   evalCurve,
   localTime,
   makePreset,
-  ANIM_STEP_MAX_MS,
-  animStep,
+  ANIM_STEP_RATE,
+  animRedrawRate,
+  curveStep,
   makeSunPreset,
   normalizeKeys,
   offsetValues,
   quantizeTime,
-  scaleDuration,
+  scaleTime,
   yawBehindWall,
   type AnimCurve,
   type CurveAxis,
@@ -112,7 +113,9 @@ export function CurveEditor({
   const curve = anim[axis];
   const other = anim[axis === "x" ? "y" : "x"];
   /** 계단 간격 (초, 0 = 없음) */
-  const stepSec = animStep(anim);
+  // 계단: 편집 중인 곡선의 간격(그래프 계단선) · X·Y 합친 초당 다시 그리는 횟수
+  const stepSec = curveStep(anim, axis).sec;
+  const redraw = animRedrawRate(anim);
   const keys = curve.keys;
   const selected = sel[axis] !== null && sel[axis]! < keys.length ? sel[axis] : null;
   const setSelected = (i: number | null) => setSel((s) => ({ ...s, [axis]: i }));
@@ -215,8 +218,8 @@ export function CurveEditor({
   const headRef = useRef<SVGLineElement>(null);
   const readRef = useRef<HTMLSpanElement>(null);
   const [paused, setPaused] = useState(false);
-  const geo = useRef({ X, curve, anim });
-  geo.current = { X, curve, anim };
+  const geo = useRef({ X, curve, anim, axis });
+  geo.current = { X, curve, anim, axis };
   /** 실제로 그린 횟수 (초당) 표시 — 엔진이 그린 프레임 수를 0.5초마다 세어 */
   const rateRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -227,7 +230,7 @@ export function CurveEditor({
       raf = requestAnimationFrame(tick);
       const eng = engineRef.current;
       if (!eng) return;
-      const { X: toX, curve: c, anim: a } = geo.current;
+      const { X: toX, curve: c, anim: a, axis: ax } = geo.current;
       const now = performance.now();
       if (rateF0 < 0) rateF0 = eng.renderedFrames;
       if (now - rateT0 >= 500) {
@@ -236,8 +239,11 @@ export function CurveEditor({
         rateT0 = now;
         rateF0 = eng.renderedFrames;
       }
-      // 재생 위치·값 표시도 엔진과 같은 계단 시각으로 (계단 간격이 있으면 계단마다 한 번씩 움직임)
-      const time = quantizeTime(eng.getAnimTime(), animStep(a));
+      // 재생 위치·값 표시도 엔진과 같은 계단 시각으로 (곡선마다 자기 계단 — 재생선은 편집 중인 곡선 기준)
+      const raw = eng.getAnimTime();
+      const tX = quantizeTime(raw, curveStep(a, "x").sec);
+      const tY = quantizeTime(raw, curveStep(a, "y").sec);
+      const time = ax === "x" ? tX : tY;
       const lt = localTime(c, time);
       const x = toX(lt);
       const line = headRef.current;
@@ -247,8 +253,8 @@ export function CurveEditor({
       }
       const read = readRef.current;
       if (read) {
-        const vx = a.x.keys.length ? evalCurve(a.x, time) : 0;
-        const vy = a.y.keys.length ? evalCurve(a.y, time) : 0;
+        const vx = a.x.keys.length ? evalCurve(a.x, tX) : 0;
+        const vy = a.y.keys.length ? evalCurve(a.y, tY) : 0;
         read.textContent = `${time.toFixed(2)}s · 곡선 X ${a.x.enabled ? vx.toFixed(1) + "°" : "끔"} · Y ${a.y.enabled ? vy.toFixed(1) + "°" : "끔"}`;
       }
       if (eng.isAnimPaused() !== pausedRef.current) setPaused(eng.isAnimPaused());
@@ -455,6 +461,28 @@ export function CurveEditor({
   // 길이 · 전체 이동
   const span = curveSpan(curve);
   const [shift, setShift] = useState(5);
+  // 시간 n 배: 편집 중인 곡선 또는 X·Y 같이
+  const [timeMul, setTimeMul] = useState(2);
+  const [mulBoth, setMulBoth] = useState(false);
+  const [mulMsg, setMulMsg] = useState("");
+  useEffect(() => setMulMsg(""), [axis]);
+  const applyTimeMul = (n: number) => {
+    const a = animRef.current;
+    const axes: CurveAxis[] = mulBoth ? ["x", "y"] : [axis];
+    const next = { ...a };
+    for (const ax of axes) {
+      if (!a[ax].keys.length) continue;
+      const c = scaleTime(a[ax], n);
+      if (!c) {
+        setMulMsg(`더 줄일 수 없어요 — ${AXIS_LABEL[ax]} 정점 사이가 ${MIN_KEY_GAP}초보다 좁아집니다`);
+        return;
+      }
+      next[ax] = c;
+    }
+    setMulMsg(`× ${r3(n)} 적용 (${axes.map((x) => AXIS_LABEL[x]).join(" · ")})`);
+    onChange(next);
+    setView(fitView(next[axis]));
+  };
 
   const k = selected !== null ? keys[selected] : null;
   const setKey = (patch: Partial<CurveKey>) => {
@@ -650,13 +678,30 @@ export function CurveEditor({
       {/* 곡선 */}
       <div className={styles.section}>
         <div className={styles.secHead}>
-          <span>{AXIS_LABEL[axis]} 곡선</span>
+          <span>{mulBoth ? "X · Y 곡선 (길이·배율 같이)" : `${AXIS_LABEL[axis]} 곡선`}</span>
+          <label className={styles.stepUse} title="켜면 「길이」·「시간 배율」이 X·Y 두 곡선에 같은 비율로 적용됩니다">
+            <input type="checkbox" checked={mulBoth} onChange={(e) => setMulBoth(e.target.checked)} />
+            X·Y 같이
+          </label>
         </div>
         <Select<WrapMode> label="반복" value={curve.wrap} options={WRAP_MODES} onChange={(wrap) => setCurve({ ...curve, wrap })} />
-        <Row label="길이 (s)" hint="모든 정점 시간을 늘이거나 줄여 곡선 길이를 바꿉니다">
-          <NumberBox value={r3(span.len)} step={0.1} onChange={(len) => len >= MIN_KEY_GAP && setCurve(scaleDuration(curve, len))} />
+        <Row label="길이 (s)" hint="곡선 길이(첫 정점 ~ 끝 정점)를 이 값이 되도록 늘이거나 줄입니다 — 시간 배율과 같이 0초 기준이라, 첫 정점이 0초가 아니면 시작 시각도 같은 비율로 옮겨집니다. 「X·Y 같이」면 다른 곡선도 같은 비율로">
+          <NumberBox value={r3(span.len)} step={0.1} onChange={(len) => len >= MIN_KEY_GAP && span.len > 0 && applyTimeMul(len / span.len)} />
           <span className={styles.unit}>{curve.wrap === "pingpong" ? `왕복 ${r3(span.len * 2)}s` : ""}</span>
         </Row>
+        <Row label="시간 배율 (×)" hint="정점 시간을 n 배로 (0초 기준, 「X·Y 같이」면 두 곡선 모두) — 값(각도)은 그대로, 곡선 모양 그대로 가로로만 늘이거나 줄임. 되돌리려면 1/n 배">
+          <NumberBox value={timeMul} step={0.1} onChange={(v) => setTimeMul(v > 0 ? v : timeMul)} />
+          <button type="button" className={styles.sBtn} onClick={() => applyTimeMul(timeMul)} disabled={!(timeMul > 0)}>
+            적용
+          </button>
+          <button type="button" className={styles.sBtn} onClick={() => applyTimeMul(0.5)} title="시간 × 0.5 (빠르게)">
+            ×0.5
+          </button>
+          <button type="button" className={styles.sBtn} onClick={() => applyTimeMul(2)} title="시간 × 2 (느리게)">
+            ×2
+          </button>
+        </Row>
+        {mulMsg && <p className={mulMsg.startsWith("더") ? styles.warn : styles.help}>{mulMsg}</p>}
         <Row label="전체 이동 (°)" hint="곡선 모양은 그대로 모든 정점 값을 위아래로">
           <NumberBox value={shift} step={1} onChange={setShift} />
           <button type="button" className={styles.sBtn} onClick={() => setCurve(offsetValues(curve, -shift))}>
@@ -668,25 +713,58 @@ export function CurveEditor({
         </Row>
       </div>
 
-      {/* 계단 (부하 줄이기) — X·Y 곡선 공통 */}
+      {/* 계단 (부하 줄이기) — 곡선마다 「사용」 + 초당 횟수. 간격(ms)은 표시만 */}
       <div className={styles.section}>
         <div className={styles.secHead}>
-          <span>계단 (부하 줄이기) · X · Y 공통</span>
+          <span>계단 (부하 줄이기) · X · Y 따로</span>
         </div>
-        <Row label="계단 간격 (ms)" hint={`0 = 매 프레임 부드럽게. 0 보다 크면 그 간격마다 한 번만 빛·그림자를 다시 계산하고 화면을 다시 그립니다 (최대 ${ANIM_STEP_MAX_MS}ms)`}>
-          <NumberBox
-            value={anim.stepMs ?? 0}
-            step={10}
-            onChange={(v) => onChange({ ...animRef.current, stepMs: Math.min(ANIM_STEP_MAX_MS, Math.max(0, Math.round(v))) })}
-          />
-          <span className={styles.unit}>{stepSec > 0 ? `초당 ${r3(1 / stepSec)}번 다시 그림` : "매 프레임"}</span>
+        {(["x", "y"] as const).map((ax) => {
+          const st = curveStep(anim, ax);
+          const c = anim[ax];
+          // 곡선 하나를 고치면 두 곡선 모두 지금 값으로 적어 두고 예전 공통 값(stepMs)은 지운다
+          const setStep = (patch: { stepOn?: boolean; stepRate?: number }) => {
+            const a = animRef.current;
+            const sx = curveStep(a, "x");
+            const sy = curveStep(a, "y");
+            const next = {
+              ...a,
+              x: { ...a.x, stepOn: sx.on, stepRate: sx.rate },
+              y: { ...a.y, stepOn: sy.on, stepRate: sy.rate },
+            };
+            next[ax] = { ...next[ax], ...patch };
+            delete (next as { stepMs?: number }).stepMs;
+            onChange(next);
+          };
+          return (
+            <Row
+              key={ax}
+              label={AXIS_LABEL[ax]}
+              hint="켜면 이 곡선은 1초에 정한 횟수만큼만 값이 바뀌고, 그때만 빛·그림자를 다시 계산해 화면을 다시 그립니다. 끄면 매 프레임 부드럽게"
+            >
+              <label className={styles.stepUse} style={{ color: colorOf(ax) }}>
+                <input type="checkbox" checked={st.on} onChange={(e) => setStep({ stepOn: e.target.checked })} aria-label={`${AXIS_LABEL[ax]} 계단 사용`} />
+                사용
+              </label>
+              <NumberBox value={st.rate} step={1} disabled={!st.on} onChange={(v) => setStep({ stepRate: Math.min(ANIM_STEP_RATE[1], Math.max(ANIM_STEP_RATE[0], Math.round(v))) })} />
+              <span className={styles.unit}>
+                {st.on ? `번/초 · 간격 ${r3(1000 / st.rate)} ms` : "매 프레임"}
+                {!c.enabled ? " · 곡선 꺼짐" : ""}
+              </span>
+            </Row>
+          );
+        })}
+        <Row label="다시 그리는 횟수" hint="켜진 곡선들을 합친 예상값 — X·Y 가 같은 순간에 바뀌면 한 번으로 셉니다">
+          <span className={styles.unit}>{redraw === null ? "매 프레임 (계단을 안 쓰는 곡선이 있음)" : redraw === 0 ? "—" : `예상 초당 ${redraw}번`}</span>
         </Row>
         <Row label="실제 그린 횟수" hint="미리보기 엔진이 실제로 화면을 그린 횟수 (0.5초마다 갱신). 카메라를 돌리거나 작품이 바뀌는 동안은 그만큼 더 그립니다">
           <span ref={rateRef} className={styles.unit} aria-live="off">
             측정 중…
           </span>
         </Row>
-        {stepSec > 0 && <p className={styles.help}>그래프의 가는 계단선이 실제로 쓰이는 값입니다. 간격이 클수록 부하는 줄지만 빛·그림자가 끊겨 움직입니다 (카메라를 돌리는 동안은 평소처럼 매 프레임 그림).</p>}
+        {redraw === null && (anim.x.enabled && curveStep(anim, "x").on || anim.y.enabled && curveStep(anim, "y").on) && (
+          <p className={styles.warn}>한쪽 곡선이 계단을 쓰지 않아 매 프레임 다시 그립니다 — 다른 곡선의 계단은 움직임 모양만 바꾸고 부하는 줄이지 않아요.</p>
+        )}
+        {stepSec > 0 && <p className={styles.help}>그래프의 가는 계단선이 지금 곡선({AXIS_LABEL[axis]})에 실제로 쓰이는 값입니다. 횟수가 적을수록 부하는 줄지만 빛·그림자가 끊겨 움직입니다 (카메라를 돌리는 동안은 평소처럼 매 프레임 그림).</p>}
       </div>
 
       {/* 프리셋 */}

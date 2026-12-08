@@ -85,6 +85,11 @@ export interface RenderSettings {
   heightScale: number; // mm
   microShadow: boolean;
   aoStrength: number;
+  /**
+   * 히어로: 위 Paint Surface 3항목(heightScale·aoStrength·microShadow)을 모든 작품에 통일해서 쓴다.
+   * 끄면(없으면 끔) 작품별 값(HeroArtwork.paint)이 있는 항목은 그 값을, 없는 항목은 위 값을 쓴다 — src/scene/paintSurface.ts
+   */
+  paintUnified?: boolean;
   /** 디버그: 화면에 fps 표시 */
   showFps: boolean;
   /** 전시실 작품 절두체 컬링 (compute → 간접 그리기). 없으면 켬 */

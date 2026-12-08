@@ -168,3 +168,66 @@
   border-radius: 2px;
   flex: none;
 }
+
+/* 작품별 Paint Surface: 「이 작품 값 / 기본값 따름」 작은 버튼 */
+.mini {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--u-line, #444);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--u-dim, #aaa);
+  font-size: 10.5px;
+  line-height: 1.6;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mini:hover {
+  color: #fff;
+  border-color: #888;
+}
+
+/* 슬라이더 줄 + 오른쪽 「기본값 따름」 */
+.paintRow {
+  display: flex;
+  align-items: center;
+}
+
+.paintRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.mini:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 「모든 작품에 적용」이 켜져 있을 때: 작품별 값은 흐리게 보여 주기만 */
+.locked {
+  opacity: 0.45;
+}
+
+.locked input,
+.locked button {
+  cursor: not-allowed;
+}
+
+.lockBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgb(240 180 41 / 0.12);
+  color: #f0b429;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.lockBar > span {
+  flex: 1;
+}

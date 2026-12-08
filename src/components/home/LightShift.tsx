@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { featuredArtwork, heroArtworkStore, heroCanvasSize } from "@/scene/heroArtworks";
 import { clampMinute, DAY_END, DAY_START, daylightAt, formatMinute } from "@/scene/daylight";
 import { useSiteSettings } from "@/scene/useSiteSettings";
+import { artworkPaint } from "@/scene/paintSurface";
 import { webgpuAvailable } from "@/gpu/device";
 import type { Relighter } from "@/gpu/relight";
 import styles from "./lightShift.module.css";
@@ -40,7 +41,9 @@ export default function LightShift() {
     () => heroArtworkStore.serverSnapshot(),
   );
   const art = featuredArtwork(g);
-  const heightMm = useSiteSettings().hero.render.heightScale;
+  // 물감 두께 = 히어로와 같은 규칙 (대표 작품의 작품별 값 → 없으면 Settings) — scene/paintSurface.ts
+  const heroRender = useSiteSettings().hero.render;
+  const heightMm = artworkPaint(art.paint, heroRender.paintUnified)?.heightScale ?? heroRender.heightScale;
 
   const [minute, setMinute] = useState(INTRO_FROM);
   const [gpu, setGpu] = useState<"wait" | "on" | "off">("wait");

@@ -16,6 +16,8 @@ import {
   type HeroGallery,
   type HeroOrder,
 } from "@/scene/heroArtworks";
+import { PAINT_HEIGHT_RANGE, PAINT_KEYS, type PaintKey, type PaintOverride } from "@/scene/paintSurface";
+import { useSiteSettings } from "@/scene/useSiteSettings";
 import { moveItem } from "./useOrder";
 import { NumberBox, Panel, Row, Select, Slider, Toggle } from "./fields";
 import { Sortable } from "./Sortable";
@@ -252,7 +254,7 @@ function FileRow({ label, file, onFile, hint }: { label: string; file: File | nu
 }
 
 // ── 작품 하나 ────────────────────────────────────────────────
-export function HeroArtworkInspector({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+export function HeroArtworkInspector({ id, onDeleted, onOpenSettings }: { id: string; onDeleted: () => void; onOpenSettings?: () => void }) {
   const g = useHeroGallery();
   const previewId = useHeroPreviewId();
   const a = g.items.find((x) => x.id === id);
@@ -348,9 +350,10 @@ export function HeroArtworkInspector({ id, onDeleted }: { id: string; onDeleted:
           <span className={styles.static}>{a.aspect >= 1 ? `${a.aspect.toFixed(3)} : 1` : `1 : ${(1 / a.aspect).toFixed(3)}`}</span>
         </Row>
         <p className={styles.note}>
-          캔버스 메시(옆면·베벨·뒷면)와 물감 면 격자를 이 크기·비율로 다시 만들고, 하이트맵 노멀·AO 도 실제 크기로 다시 계산합니다. 작품 중심은 눈높이(1.45m) 그대로, 카메라 충돌 상자도 따라갑니다. 물감 두께는 Settings › Paint Surface 의 Height Scale(mm)을 따릅니다.
+          캔버스 메시(옆면·베벨·뒷면)와 물감 면 격자를 이 크기·비율로 다시 만들고, 하이트맵 노멀·AO 도 실제 크기로 다시 계산합니다. 작품 중심은 눈높이(1.45m) 그대로, 카메라 충돌 상자도 따라갑니다. 물감 두께는 아래 Paint Surface(작품 값이 없으면 Settings › Paint Surface)의 Height Scale(mm)을 따릅니다.
         </p>
       </Panel>
+      <ArtworkPaintPanel a={a} onOpenSettings={onOpenSettings} />
       <Panel title="이미지 교체" icon="⇄">
         <FileRow label="Color" file={color} onFile={setColor} hint="PNG·JPG·WebP → WebP" />
         <FileRow label="Height" file={height} onFile={setHeight} hint="→ 회색조 무손실 WebP" />
@@ -372,5 +375,83 @@ export function HeroArtworkInspector({ id, onDeleted }: { id: string; onDeleted:
       </Panel>
       <SaveState />
     </>
+  );
+}
+
+// ── 작품별 Paint Surface (scene/paintSurface.ts) ──
+const PAINT_LABEL: Record<PaintKey, string> = {
+  heightScale: "Height Scale (mm)",
+  aoStrength: "AO Strength",
+  microShadow: "Heightfield Self-Shadow",
+};
+
+/**
+ * 항목마다 「기본값 따름」(Settings › Paint Surface 값) 또는 「이 작품 값」.
+ * Settings 「모든 작품에 적용」이 켜져 있으면 작품 값이 쓰이지 않으므로 잠근다(값은 흐리게 보여 주고, 끄면 그 값으로 돌아감).
+ */
+function ArtworkPaintPanel({ a, onOpenSettings }: { a: HeroArtwork; onOpenSettings?: () => void }) {
+  const base = useSiteSettings().hero.render;
+  const locked = !!base.paintUnified;
+  const own: PaintOverride = a.paint ?? {};
+  const setPaint = (next: PaintOverride) => {
+    if (locked) return;
+    const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) as PaintOverride;
+    heroArtworkStore.updateItem(a.id, { paint: Object.keys(clean).length ? clean : undefined });
+  };
+  const setKey = <K extends PaintKey>(k: K, v: PaintOverride[K]) => setPaint({ ...own, [k]: v });
+  const fmt = (k: PaintKey, v: number | boolean) => (typeof v === "boolean" ? (v ? "켬" : "끔") : k === "heightScale" ? `${v.toFixed(1)} mm` : v.toFixed(2));
+
+  return (
+    <Panel title="Paint Surface" icon="▨">
+      {locked && (
+        <div className={h.lockBar}>
+          <span>Settings 에서 「모든 작품에 적용」이 켜져 있어 잠겨 있어요 — 지금은 모든 작품이 Settings 값을 씁니다.</span>
+          {onOpenSettings && (
+            <button type="button" className={h.mini} onClick={onOpenSettings}>
+              Settings 열기
+            </button>
+          )}
+        </div>
+      )}
+      <div className={locked ? h.locked : undefined} aria-disabled={locked || undefined}>
+        {PAINT_KEYS.map((k) => {
+          const mine = own[k] !== undefined;
+          if (!mine) {
+            return (
+              <Row key={k} label={PAINT_LABEL[k]}>
+                <span className={styles.static}>기본값 따름 · {fmt(k, base[k])}</span>
+                <button type="button" className={h.mini} disabled={locked} onClick={() => setKey(k, base[k])} title="지금 기본값에서 시작해 이 작품만 따로 정해요">
+                  이 작품 값
+                </button>
+              </Row>
+            );
+          }
+          const back = (
+            <button type="button" className={h.mini} disabled={locked} onClick={() => setKey(k, undefined)} title="이 작품 값을 지우고 Settings 값을 따라요">
+              기본값 따름
+            </button>
+          );
+          if (k === "microShadow") {
+            return (
+              <Row key={k} label={PAINT_LABEL[k]}>
+                <input type="checkbox" className={styles.check} checked={!!own.microShadow} disabled={locked} onChange={(e) => setKey("microShadow", e.target.checked)} />
+                {back}
+              </Row>
+            );
+          }
+          return (
+            <div key={k} className={h.paintRow}>
+              {k === "heightScale" ? (
+                <Slider label={PAINT_LABEL[k]} value={own.heightScale!} min={PAINT_HEIGHT_RANGE[0]} max={PAINT_HEIGHT_RANGE[1]} step={0.1} disabled={locked} onChange={(v) => setKey("heightScale", v)} />
+              ) : (
+                <Slider label={PAINT_LABEL[k]} value={own.aoStrength!} min={0} max={1} disabled={locked} onChange={(v) => setKey("aoStrength", v)} />
+              )}
+              {back}
+            </div>
+          );
+        })}
+      </div>
+      {!locked && <p className={styles.note}>「이 작품 값」으로 바꾼 항목만 이 작품에 따로 쓰고, 나머지는 Settings › Paint Surface 값을 따라요. 바꾸면 0.7초 뒤 자동 저장됩니다.</p>}
+    </Panel>
   );
 }
