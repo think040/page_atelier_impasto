@@ -1,6 +1,6 @@
 "use client";
 // 관리자 › 렌더링 › 아틀리에 › Artworks
-//  - 재생 목록(PlaylistInspector): 재생 목록 순서 · 넣기/빼기 · 자동 전환(주기·순서) · 새 작품 올리기(Color + Height)
+//  - 재생 목록(PlaylistInspector): 재생 목록 순서 · 넣기/빼기 · 재생 설정(자동 전환 · Play 버튼 · 주기 · 순서) · 새 작품 올리기(Color + Height)
 //  - 작품(HeroArtworkInspector): 제목·연도·재료 · Scale(긴 변 cm) · 이미지 교체 · 「지금 이 작품 보기」 · 삭제
 // 바꾼 값은 입력이 멈추고 0.7초 뒤 자동 저장된다 (툴바의 「저장」과 별개 — 전시실 작품 크기와 같은 방식)
 
@@ -125,8 +125,9 @@ export function HeroPlaylistInspector({ onSelect }: { onSelect: (id: string) => 
   );
 
   const auto = (
-    <Panel title="자동 전환" icon="⟳">
+    <Panel title="재생 설정" icon="⟳">
       <Toggle label="자동 전환" value={g.autoplay} onChange={(autoplay) => heroArtworkStore.setPlayback({ autoplay })} />
+      <Toggle label="Play 버튼 (PC)" value={!!g.player} onChange={(player) => heroArtworkStore.setPlayback({ player })} />
       <Row label="주기" hint={`최소 ${HERO_MIN_INTERVAL}초`}>
         <NumberBox
           value={unit === "m" ? sec / 60 : sec}
@@ -157,6 +158,10 @@ export function HeroPlaylistInspector({ onSelect }: { onSelect: (id: string) => 
           ? "재생 목록에 작품이 2점 이상이어야 전환됩니다."
           : `방문자 화면에서 히어로가 보이는 동안만 시간을 셉니다(스크롤해 내려가거나 탭을 숨기면 멈춤). 전환할 때 0.6초 어두워졌다 밝아지고, 다음 작품 사진을 받는 동안에는 지금 작품이 그대로 보입니다.`}{" "}
         전환마다 방문자가 작품 사진(Color + Height)을 내려받으므로 주기는 {HERO_MIN_INTERVAL}초 이상입니다.
+      </p>
+      <p className={styles.note}>
+        Play 버튼: 켜면 PC 히어로 오른쪽 아래에 재생 컨트롤(⏮ 이전 · ▶ 재생 / ■ 정지 · ⏸ 일시정지 / 재개 · ⏭ 다음)이 나타나고, 차례대로 자동 전환하면서 방문자가 직접 넘길 수도 있어요. 정지 = 대표 작품으로 돌아감. 켜면 순서는 「차례대로」로 바뀌고, 「무작위」를 고르면 꺼집니다.{" "}
+        {!g.autoplay && g.player ? "자동 전환이 꺼져 있으면 Play 버튼도 보이지 않아요." : ""}
       </p>
     </Panel>
   );

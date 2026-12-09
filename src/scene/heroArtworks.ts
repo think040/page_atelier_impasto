@@ -49,6 +49,8 @@ export interface HeroGallery {
   /** 전환 주기 (초) */
   intervalSec: number;
   order: HeroOrder;
+  /** 히어로 재생 컨트롤(Play 버튼, PC) 표시 — 켜면 순서는 「차례대로」 (무작위면 늘 끔). 없음 = 끔 */
+  player?: boolean;
   /** 히어로에 「작품 설명」 버튼 표시 (없음 = 켬) */
   showInfo?: boolean;
   /** 홈 위쪽 사이트 안내 배너 표시 (없음 = 켬) */
@@ -152,6 +154,7 @@ export function parseHeroGallery(raw: unknown): HeroGallery | null {
     autoplay: !!r.autoplay,
     intervalSec: Math.max(HERO_MIN_INTERVAL, Math.round(Number(r.intervalSec) || 60)),
     order: r.order === "shuffle" ? "shuffle" : "sequence",
+    player: !!r.player && r.order !== "shuffle",
     showInfo: r.showInfo !== false,
     showNotice: r.showNotice !== false,
   };
@@ -290,9 +293,12 @@ class HeroArtworkStore {
     this.setPlaylist(on ? [...g.playlist, id] : g.playlist.filter((x) => x !== id));
   }
 
-  setPlayback(patch: Partial<Pick<HeroGallery, "autoplay" | "intervalSec" | "order" | "showInfo" | "showNotice">>) {
+  setPlayback(patch: Partial<Pick<HeroGallery, "autoplay" | "intervalSec" | "order" | "showInfo" | "showNotice" | "player">>) {
     const g = this.get();
     const next = { ...g, ...patch };
+    // 재생 컨트롤은 차례대로 전환에서만: 켜면 차례대로, 무작위로 바꾸면 끔
+    if (patch.player) next.order = "sequence";
+    if (patch.order === "shuffle") next.player = false;
     next.intervalSec = Math.max(HERO_MIN_INTERVAL, Math.round(next.intervalSec));
     this.commit(next);
   }
