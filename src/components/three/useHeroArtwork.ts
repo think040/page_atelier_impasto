@@ -33,7 +33,12 @@ export function useHeroArtwork(
   engine: Engine | null,
   stageRef: React.RefObject<HTMLElement | null>,
   mode: "site" | "admin",
-  opts: { /** 작품 값보다 우선할 Paint 항목 (히어로 인스펙터에서 방문자가 건드린 것) */ paintOmit?: readonly PaintKey[] } = {},
+  opts: {
+    /** 작품 값보다 우선할 Paint 항목 (히어로 인스펙터에서 방문자가 건드린 것) */
+    paintOmit?: readonly PaintKey[];
+    /** 자동 전환 잠시 멈춤 (「작품 설명」 카드를 읽는 동안) */
+    paused?: boolean;
+  } = {},
 ): HeroArtwork {
   const { gallery, previewId } = useHeroGallery();
   const list = playlistItems(gallery);
@@ -109,7 +114,7 @@ export function useHeroArtwork(
   /** 지금 작품을 본 시간 (ms, 멈춘 동안 제외) */
   const elapsed = useRef(0);
   const elapsedFeat = useRef(featId);
-  const running = auto && displayed && inView && pageVisible;
+  const running = auto && displayed && inView && pageVisible && !opts.paused;
   const intervalMs = gallery.intervalSec * 1000;
   const n = list.length;
   const shuffle = gallery.order === "shuffle";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { HeroInspector } from "@/components/hero/HeroInspector";
 import { HERO_CAMERA_LIMITS, HERO_COLLIDER, heroPose } from "@/scene/heroCamera";
@@ -11,6 +11,8 @@ import { artworkPaint, changedPaintKeys, omitPaint, PAINT_KEYS, withPaint, type 
 import { useSession } from "@/data/session";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import { useHeroArtwork, useHeroHomeFit } from "./useHeroArtwork";
+import { heroArtworkStore } from "@/scene/heroArtworks";
+import { HeroInfoCard, SiteNoticeBanner } from "./HeroInfo";
 import Loader from "./Loader";
 import FpsBadge from "./FpsBadge";
 import styles from "./hero.module.css";
@@ -24,6 +26,15 @@ export default function HeroView({ children }: { children?: ReactNode }) {
   /** 「3D 조작」 — 터치: 손가락으로 회전·줌 / PC: 휠 줌·방향키. 꺼져 있으면 휠·터치·방향키는 페이지 스크롤 (드래그 회전은 늘 됨) */
   const [touch3d, setTouch3d] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  // 「작품 설명」 카드 (열려 있는 동안 자동 전환 멈춤) · 사이트 안내 배너 — 관리자 Artworks 에서 끄고 켬
+  const [infoOpen, setInfoOpen] = useState(false);
+  const gallery = useSyncExternalStore(
+    (l) => heroArtworkStore.subscribe(l),
+    () => heroArtworkStore.get(),
+    () => heroArtworkStore.serverSnapshot(),
+  );
+  const showInfo = gallery.showInfo !== false;
+  const showNotice = gallery.showNotice !== false;
   const [focused, setFocused] = useState(false);
   const touchRef = useRef(false);
   touchRef.current = touch3d;
@@ -62,7 +73,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
 
   // 걸린 작품 (재생 목록 · 자동 전환)
   const stageRef = useRef<HTMLDivElement>(null);
-  const art = useHeroArtwork(h.engine, stageRef, "site", { paintOmit: paintTouched });
+  const art = useHeroArtwork(h.engine, stageRef, "site", { paintOmit: paintTouched, paused: infoOpen && showInfo });
   // 엔진을 (다시) 만들 때 지금 재생 중인 작품으로 (위 useSceneEngine 이 비동기로 읽는다)
   const artRef = useRef(art);
   artRef.current = art;
@@ -202,14 +213,36 @@ export default function HeroView({ children }: { children?: ReactNode }) {
             <button className={styles.chip} onClick={() => h.controller?.reset(true)}>
               기본 시점
             </button>
+            {showInfo && (
+              <button
+                className={`${styles.chip} ${infoOpen ? styles.chipOn : ""}`}
+                onClick={() => {
+                  setInfoOpen((v) => !v);
+                  setPanelOpen(false);
+                }}
+                aria-pressed={infoOpen}
+                aria-expanded={infoOpen}
+                title="지금 작품의 설명 · 원작 · 출처"
+              >
+                작품 설명
+              </button>
+            )}
             {!panelOpen && (
-              <button className={styles.chip} onClick={() => setPanelOpen(true)}>
+              <button
+                className={styles.chip}
+                onClick={() => {
+                  setPanelOpen(true);
+                  setInfoOpen(false);
+                }}
+              >
                 조명 · 렌더 설정
               </button>
             )}
           </div>
         </div>
       )}
+      {h.status === "ready" && showInfo && infoOpen && <HeroInfoCard art={art} onClose={() => setInfoOpen(false)} />}
+      {showNotice && <SiteNoticeBanner onShowInfo={showInfo ? () => (setInfoOpen(true), setPanelOpen(false)) : undefined} />}
       {h.status === "ready" && panelOpen && (
         <HeroInspector
           settings={shown}
