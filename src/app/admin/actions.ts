@@ -301,6 +301,7 @@ const heroGallerySchema = z.object({
   intervalSec: z.number().int().min(10).max(86_400),
   order: z.enum(["sequence", "shuffle"]),
   showInfo: z.boolean().optional(),
+  player: z.boolean().optional(),
   showNotice: z.boolean().optional(),
 });
 

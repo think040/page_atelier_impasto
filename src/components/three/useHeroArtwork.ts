@@ -29,6 +29,21 @@ function useHeroGallery(): { gallery: HeroGallery; previewId: string | null } {
   return { gallery, previewId };
 }
 
+/** 히어로 재생 컨트롤이 쓰는 조작 · 상태 (useHeroArtwork 가 채움) */
+export interface HeroPlayerApi {
+  /** 재생 목록에서 지금 순번 (0부터) · 전체 수 */
+  index: number;
+  count: number;
+  /** 지금 작품이 화면에 다 나타났는가 (전환 중이면 false — 이전 · 다음 잠깐 비활성) */
+  ready: boolean;
+  /** 다음 · 이전 작품 (시계는 처음부터) */
+  step: (d: 1 | -1) => void;
+  /** 대표 작품(첫 작품)으로 · 시계 처음부터 */
+  rewind: () => void;
+  /** 다음 전환까지 진행 정도 0..1 (재생 중이 아니면 멈춘 자리) */
+  progress: () => number;
+}
+
 export function useHeroArtwork(
   engine: Engine | null,
   stageRef: React.RefObject<HTMLElement | null>,
@@ -38,6 +53,8 @@ export function useHeroArtwork(
     paintOmit?: readonly PaintKey[];
     /** 자동 전환 잠시 멈춤 (「작품 설명」 카드를 읽는 동안) */
     paused?: boolean;
+    /** 재생 컨트롤(히어로 Play 버튼)에 줄 조작 함수 · 상태 — 훅이 채운다 */
+    api?: React.MutableRefObject<HeroPlayerApi | null>;
   } = {},
 ): HeroArtwork {
   const { gallery, previewId } = useHeroGallery();
@@ -115,6 +132,10 @@ export function useHeroArtwork(
   const elapsed = useRef(0);
   const elapsedFeat = useRef(featId);
   const running = auto && displayed && inView && pageVisible && !opts.paused;
+  /** 수동 전환 · 처음으로: 다음에 시계가 갈 때 처음부터 */
+  const resetClock = useRef(false);
+  /** 지금 재고 있는 구간의 시작 시각 (멈춰 있으면 null) */
+  const runStart = useRef<number | null>(null);
   const intervalMs = gallery.intervalSec * 1000;
   const n = list.length;
   const shuffle = gallery.order === "shuffle";
@@ -125,8 +146,13 @@ export function useHeroArtwork(
       elapsedFeat.current = featId;
       elapsed.current = 0;
     }
+    if (resetClock.current) {
+      resetClock.current = false;
+      elapsed.current = 0;
+    }
     const t0 = performance.now();
     let fired = false;
+    runStart.current = t0;
     const id = window.setTimeout(() => {
       fired = true;
       elapsed.current = 0;
@@ -141,8 +167,32 @@ export function useHeroArtwork(
     return () => {
       window.clearTimeout(id);
       if (!fired) elapsed.current += performance.now() - t0;
+      runStart.current = null;
     };
   }, [running, intervalMs, index, n, shuffle, featId]);
+
+  if (opts.api) {
+    opts.api.current = {
+      index: index % Math.max(1, n),
+      count: n,
+      ready: displayed,
+      step: (d) => {
+        if (n < 2) return;
+        resetClock.current = true;
+        elapsed.current = 0;
+        setIndex((i) => (((i % n) + d) % n + n) % n);
+      },
+      rewind: () => {
+        resetClock.current = true;
+        elapsed.current = 0;
+        setIndex(0);
+      },
+      progress: () => {
+        const e = elapsed.current + (runStart.current !== null ? performance.now() - runStart.current : 0);
+        return intervalMs > 0 ? Math.min(1, e / intervalMs) : 0;
+      },
+    };
+  }
 
   return current;
 }

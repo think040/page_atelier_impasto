@@ -13,6 +13,8 @@ import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import { useHeroArtwork, useHeroHomeFit } from "./useHeroArtwork";
 import { heroArtworkStore } from "@/scene/heroArtworks";
 import { HeroInfoCard, SiteNoticeBanner } from "./HeroInfo";
+import { HeroPlayer, type HeroPlayState } from "./HeroPlayer";
+import type { HeroPlayerApi } from "./useHeroArtwork";
 import Loader from "./Loader";
 import FpsBadge from "./FpsBadge";
 import styles from "./hero.module.css";
@@ -35,6 +37,10 @@ export default function HeroView({ children }: { children?: ReactNode }) {
   );
   const showInfo = gallery.showInfo !== false;
   const showNotice = gallery.showNotice !== false;
+  // 재생 컨트롤 (PC, 관리자 「Play 버튼」) — 방문자가 누른 상태는 저장하지 않음
+  const playerOn = !!gallery.player && gallery.autoplay && gallery.order !== "shuffle";
+  const [playState, setPlayState] = useState<HeroPlayState>("playing");
+  const playerApi = useRef<HeroPlayerApi | null>(null);
   const [focused, setFocused] = useState(false);
   const touchRef = useRef(false);
   touchRef.current = touch3d;
@@ -73,7 +79,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
 
   // 걸린 작품 (재생 목록 · 자동 전환)
   const stageRef = useRef<HTMLDivElement>(null);
-  const art = useHeroArtwork(h.engine, stageRef, "site", { paintOmit: paintTouched, paused: infoOpen && showInfo });
+  const art = useHeroArtwork(h.engine, stageRef, "site", { paintOmit: paintTouched, paused: (infoOpen && showInfo) || (playerOn && playState !== "playing"), api: playerApi });
   // 엔진을 (다시) 만들 때 지금 재생 중인 작품으로 (위 useSceneEngine 이 비동기로 읽는다)
   const artRef = useRef(art);
   artRef.current = art;
@@ -238,6 +244,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
                 조명 · 렌더 설정
               </button>
             )}
+            {playerOn && playerApi.current && playerApi.current.count > 1 && <HeroPlayer api={playerApi.current} state={playState} onState={setPlayState} />}
           </div>
         </div>
       )}

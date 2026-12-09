@@ -352,7 +352,7 @@ export default function SceneInspector() {
                         onClick={() => setSel({ kind: "heroPlaylist" })}
                       >
                         <span className={styles.icon}>▶</span>
-                        재생 목록 · 자동 전환
+                        재생 목록 · 재생 설정
                         <small>{heroGallery.autoplay && heroGallery.playlist.length > 1 ? `${heroGallery.playlist.length}점 · 켜짐` : `${heroGallery.playlist.length}점`}</small>
                       </button>
                       <Sortable
