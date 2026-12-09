@@ -8,7 +8,11 @@ import { useState, useSyncExternalStore } from "react";
 import {
   HERO_LONG_CM,
   HERO_MAX_ITEMS,
+  HERO_INFO_MAX,
   HERO_MIN_INTERVAL,
+  ARTWORK_NOTICE,
+  isSourceUrl,
+  resetSiteNotice,
   featuredArtwork,
   heroArtworkStore,
   heroSizeCm,
@@ -161,6 +165,14 @@ export function HeroPlaylistInspector({ onSelect }: { onSelect: (id: string) => 
     <>
       {playlist}
       {auto}
+      <Panel title="작품 설명 · 사이트 안내" icon="ℹ">
+        <Toggle label="히어로에 「작품 설명」 버튼" value={g.showInfo !== false} onChange={(showInfo) => heroArtworkStore.setPlayback({ showInfo })} />
+        <Toggle label="홈 위쪽 사이트 안내 배너" value={g.showNotice !== false} onChange={(showNotice) => heroArtworkStore.setPlayback({ showNotice })} />
+        <NoticeResetRow />
+        <p className={styles.note}>
+          「작품 설명」: 3D 조작 · 기본 시점 옆 버튼 — 누르면 지금 작품의 설명 · 원작 표기 · 출처와 비상업 · 철거 안내 카드가 열립니다(열려 있는 동안 자동 전환 멈춤). 안내 배너: 홈에 처음 오면 위쪽에 반투명 띠로 가상 업체 · 비상업 · 철거 안내를 8초 보여 주고 사라집니다(✕로 닫기, 본 뒤 7일 동안 다시 안 나옴). 바꾸면 0.7초 뒤 자동 저장.
+        </p>
+      </Panel>
       <UploadPanel count={g.items.length} onAdded={onSelect} />
       <SaveState />
     </>
@@ -331,6 +343,7 @@ export function HeroArtworkInspector({ id, onDeleted, onOpenSettings }: { id: st
         <Row label="재료">
           <input className={h.text} value={a.medium} onChange={(e) => set({ medium: e.target.value.slice(0, 120) })} />
         </Row>
+        <ArtworkInfoFields a={a} set={set} />
       </Panel>
       <Panel title="크기 · 메시" icon="⬚">
         <Slider
@@ -453,5 +466,82 @@ function ArtworkPaintPanel({ a, onOpenSettings }: { a: HeroArtwork; onOpenSettin
       </div>
       {!locked && <p className={styles.note}>「이 작품 값」으로 바꾼 항목만 이 작품에 따로 쓰고, 나머지는 Settings › Paint Surface 값을 따라요. 바꾸면 0.7초 뒤 자동 저장됩니다.</p>}
     </Panel>
+  );
+}
+
+// ── 작품 설명 · 원작 표기 · 출처 링크 (히어로 「작품 설명」 카드) ──
+function ArtworkInfoFields({ a, set }: { a: HeroArtwork; set: (patch: Partial<Omit<HeroArtwork, "id" | "builtIn">>) => void }) {
+  // 출처 링크: 입력 중에는 칸에만 두고, 비었거나 올바른 주소일 때 저장
+  const [url, setUrl] = useState(a.sourceUrl ?? "");
+  const [urlFor, setUrlFor] = useState(a.id);
+  if (urlFor !== a.id) {
+    setUrlFor(a.id);
+    setUrl(a.sourceUrl ?? "");
+  }
+  const urlBad = url.trim() !== "" && !isSourceUrl(url.trim());
+  const desc = a.description ?? "";
+  return (
+    <>
+      <Row label="원작 표기" hint="원작이 있으면 작가 · 작품명 · 연도. 히어로 「작품 설명」 카드 제목 아래에 나옵니다">
+        <input
+          className={h.text}
+          value={a.credit ?? ""}
+          placeholder="예: 빈센트 반 고흐, 「별이 빛나는 밤」, 1889"
+          maxLength={HERO_INFO_MAX.credit}
+          onChange={(e) => set({ credit: e.target.value || undefined })}
+        />
+      </Row>
+      <div className={h.infoBlock}>
+        <span className={h.infoLabel}>
+          설명 <span className={h.infoCount}>{desc.length} / {HERO_INFO_MAX.description}</span>
+        </span>
+        <textarea
+          className={`${h.text} ${h.textarea}`}
+          value={desc}
+          rows={6}
+          maxLength={HERO_INFO_MAX.description}
+          placeholder="방문자가 「작품 설명」을 누르면 보이는 글"
+          onChange={(e) => set({ description: e.target.value || undefined })}
+        />
+      </div>
+      <Row label="출처 링크" hint="원작·원본 이미지의 주소 (http · https). 비워 둘 수 있어요">
+        <input
+          className={h.text}
+          value={url}
+          placeholder="https://"
+          maxLength={HERO_INFO_MAX.sourceUrl}
+          aria-invalid={urlBad || undefined}
+          onChange={(e) => {
+            const v = e.target.value;
+            setUrl(v);
+            const t = v.trim();
+            if (t === "") set({ sourceUrl: undefined });
+            else if (isSourceUrl(t)) set({ sourceUrl: t });
+          }}
+        />
+      </Row>
+      {urlBad && <p className={styles.warnNote}>http:// 또는 https:// 로 시작하는 주소만 저장됩니다 (지금 값은 저장 안 됨).</p>}
+      <p className={styles.note}>모든 작품 설명 아래에 자동으로 붙는 안내: 「{ARTWORK_NOTICE}」</p>
+    </>
+  );
+}
+
+/** 이 브라우저에서 사이트 안내 배너를 다시 보이게 (본 뒤 7일 동안 숨는 기록을 지움) */
+function NoticeResetRow() {
+  const [done, setDone] = useState(false);
+  return (
+    <Row label="배너 확인" hint="한 번 본 배너는 이 브라우저에서 7일 동안 다시 안 나와요. 누르면 그 기록을 지워, 홈을 열면 다시 보입니다(다른 방문자에게는 영향 없음)">
+      <button
+        type="button"
+        className={h.mini}
+        onClick={() => {
+          resetSiteNotice();
+          setDone(true);
+        }}
+      >
+        이 브라우저에서 배너 다시 보기
+      </button>
+      {done && <span className={styles.note}>✓ 홈을 열면 보여요</span>}
+    </Row>
   );
 }

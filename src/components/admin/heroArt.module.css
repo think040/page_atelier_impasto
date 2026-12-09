@@ -231,3 +231,30 @@
 .lockBar > span {
   flex: 1;
 }
+
+/* 작품 설명 입력 */
+.infoBlock {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.infoLabel {
+  display: flex;
+  justify-content: space-between;
+  color: var(--u-dim);
+}
+
+.infoCount {
+  font-size: 11px;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 90px;
+  line-height: 1.5;
+}
+
+.text[aria-invalid="true"] {
+  border-color: #f0b429;
+}

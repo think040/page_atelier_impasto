@@ -28,6 +28,12 @@ export interface HeroArtwork {
   longCm: number;
   /** Paint Surface 작품별 값 (들어 있는 항목만 Settings 값을 덮음, 「기본값 따름」 항목은 없음) — paintSurface.ts */
   paint?: PaintOverride;
+  /** 작품 설명 (히어로 「작품 설명」 카드). 여러 줄 */
+  description?: string;
+  /** 원작 표기 — 예: 빈센트 반 고흐, 「별이 빛나는 밤」, 1889 */
+  credit?: string;
+  /** 출처 링크 (http · https) */
+  sourceUrl?: string;
   /** 코드에 들어 있는 기본 작품 (사진 파일을 지우지 않는다) */
   builtIn?: boolean;
 }
@@ -43,6 +49,10 @@ export interface HeroGallery {
   /** 전환 주기 (초) */
   intervalSec: number;
   order: HeroOrder;
+  /** 히어로에 「작품 설명」 버튼 표시 (없음 = 켬) */
+  showInfo?: boolean;
+  /** 홈 위쪽 사이트 안내 배너 표시 (없음 = 켬) */
+  showNotice?: boolean;
 }
 
 /** 긴 변 범위 (cm) — 180cm 여도 아래 끝이 바닥에서 55cm 위 (중심 1.45m) */
@@ -50,6 +60,34 @@ export const HERO_LONG_CM: [number, number] = [30, 180];
 /** 자동 전환 최소 주기 (초) — 전환마다 방문자가 작품 사진(1~3MB)을 받으므로 */
 export const HERO_MIN_INTERVAL = 10;
 export const HERO_MAX_ITEMS = 24;
+/** 작품 설명 · 원작 표기 · 출처 링크 최대 길이 */
+export const HERO_INFO_MAX = { description: 1200, credit: 160, sourceUrl: 500 } as const;
+
+/** 출처 링크로 쓸 수 있는 주소인가 (http · https 만) */
+export function isSourceUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+/** 모든 작품 설명 아래에 붙는 안내 (작품마다 따로 적지 않는다) */
+/** 사이트 안내 배너를 본 시각 (이 브라우저 localStorage) — 7일 동안 다시 안 나옴 */
+export const SITE_NOTICE_KEY = "atelier.siteNoticeSeenAt";
+
+/** 이 브라우저에서 배너를 다시 보이게 (관리자 「배너 다시 보기」) */
+export function resetSiteNotice(): void {
+  try {
+    localStorage.removeItem(SITE_NOTICE_KEY);
+  } catch {
+    /* 저장소를 못 쓰면 원래 매번 보임 */
+  }
+}
+
+export const ARTWORK_NOTICE =
+  "이 작품은 실존하지 않는 가상 공방의 샘플 홈페이지에 전시용으로만 쓰였으며, 어떠한 형태의 상업적 목적으로도 사용되지 않습니다. 원저작권자께서 동의하지 않으시면 확인 즉시 내리겠습니다.";
 
 export const DEFAULT_HERO_ARTWORK: HeroArtwork = {
   id: "hero-default",
@@ -100,6 +138,9 @@ export function parseHeroGallery(raw: unknown): HeroGallery | null {
       aspect: Number(a.aspect) > 0 ? Number(a.aspect) : 1,
       longCm: clamp(Number(a.longCm) || 90, HERO_LONG_CM[0], HERO_LONG_CM[1]),
       paint: parsePaintOverride(a.paint),
+      description: typeof a.description === "string" && a.description.trim() ? a.description.slice(0, HERO_INFO_MAX.description) : undefined,
+      credit: typeof a.credit === "string" && a.credit.trim() ? a.credit.slice(0, HERO_INFO_MAX.credit) : undefined,
+      sourceUrl: typeof a.sourceUrl === "string" && isSourceUrl(a.sourceUrl) ? a.sourceUrl.slice(0, HERO_INFO_MAX.sourceUrl) : undefined,
     }));
   if (!items.length) return null;
   const ids = new Set(items.map((a) => a.id));
@@ -111,6 +152,8 @@ export function parseHeroGallery(raw: unknown): HeroGallery | null {
     autoplay: !!r.autoplay,
     intervalSec: Math.max(HERO_MIN_INTERVAL, Math.round(Number(r.intervalSec) || 60)),
     order: r.order === "shuffle" ? "shuffle" : "sequence",
+    showInfo: r.showInfo !== false,
+    showNotice: r.showNotice !== false,
   };
 }
 
@@ -247,7 +290,7 @@ class HeroArtworkStore {
     this.setPlaylist(on ? [...g.playlist, id] : g.playlist.filter((x) => x !== id));
   }
 
-  setPlayback(patch: Partial<Pick<HeroGallery, "autoplay" | "intervalSec" | "order">>) {
+  setPlayback(patch: Partial<Pick<HeroGallery, "autoplay" | "intervalSec" | "order" | "showInfo" | "showNotice">>) {
     const g = this.get();
     const next = { ...g, ...patch };
     next.intervalSec = Math.max(HERO_MIN_INTERVAL, Math.round(next.intervalSec));

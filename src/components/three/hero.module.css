@@ -136,3 +136,190 @@
     background: linear-gradient(180deg, rgb(18 16 14 / 0%) 34%, rgb(18 16 14 / 72%) 58%, rgb(18 16 14 / 92%) 100%);
   }
 }
+
+/* ── 「작품 설명」 카드 (오른쪽 아래, 버튼 위) — 소개글(왼쪽)과 작품 가운데를 가리지 않게 ── */
+.infoCard {
+  position: absolute;
+  z-index: 4;
+  right: max(16px, (100% - 1180px) / 2);
+  bottom: 62px;
+  width: min(380px, 100% - 32px);
+  max-height: min(60%, 460px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid rgb(241 235 225 / 18%);
+  background: rgb(18 16 14 / 78%);
+  color: #e9e2d7;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 35%);
+  animation: infoIn 0.22s ease-out;
+}
+
+@keyframes infoIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.infoHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px 8px;
+}
+
+.infoTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.infoCredit {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #cfc6b8;
+}
+
+.infoClose {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgb(241 235 225 / 20%);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+.infoBody {
+  overflow-y: auto;
+  padding: 0 16px 14px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.infoText {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.infoEmpty {
+  margin: 0;
+  color: #a79f93;
+}
+
+.infoSource {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #cfc6b8;
+  word-break: break-all;
+}
+
+.infoSource a {
+  color: #e8cf9f;
+}
+
+.infoNotice {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgb(241 235 225 / 14%);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #a79f93;
+}
+
+@media (max-width: 640px) {
+  .infoCard {
+    left: 16px;
+    right: 16px;
+    width: auto;
+    bottom: 104px;
+    max-height: 52%;
+  }
+}
+
+/* ── 사이트 안내 배너 (히어로 위쪽, 반투명) ── */
+.notice {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(920px, 100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgb(241 235 225 / 16%);
+  background: rgb(18 16 14 / 62%);
+  color: #e9e2d7;
+  backdrop-filter: blur(8px);
+  font-size: 12.5px;
+  line-height: 1.55;
+  transition: opacity 0.6s ease;
+  animation: noticeIn 0.4s ease-out;
+}
+
+@keyframes noticeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.noticeLeaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.noticeText {
+  flex: 1;
+  margin: 0;
+}
+
+.noticeText strong {
+  font-weight: 600;
+  color: #f3e7cf;
+}
+
+.noticeBtn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(241 235 225 / 28%);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.noticeClose {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .notice {
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .infoCard,
+  .notice {
+    animation: none;
+    transition: none;
+  }
+}

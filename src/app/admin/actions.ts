@@ -284,6 +284,14 @@ const heroArtworkSchema = z.object({
       microShadow: z.boolean().optional(),
     })
     .optional(),
+  // 작품 설명 · 원작 표기 · 출처 링크 (히어로 「작품 설명」 카드)
+  description: z.string().max(1200).optional(),
+  credit: z.string().max(160).optional(),
+  sourceUrl: z
+    .string()
+    .max(500)
+    .refine((v) => /^https?:\/\/\S+$/i.test(v), "출처 링크는 http:// 또는 https:// 로 시작해야 해요")
+    .optional(),
 });
 const heroGallerySchema = z.object({
   version: z.literal(1),
@@ -292,6 +300,8 @@ const heroGallerySchema = z.object({
   autoplay: z.boolean(),
   intervalSec: z.number().int().min(10).max(86_400),
   order: z.enum(["sequence", "shuffle"]),
+  showInfo: z.boolean().optional(),
+  showNotice: z.boolean().optional(),
 });
 
 export async function saveHeroArtworks(input: unknown): Promise<AdminResult> {
