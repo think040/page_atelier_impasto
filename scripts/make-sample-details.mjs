@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 mkdirSync("public/samples", { recursive: true });
 
 const img = async (n, w, h) => {
-  const buf = await sharp(`public/art/works/work-${String(n).padStart(2, "0")}.webp`).resize(w, h, { fit: "cover" }).jpeg({ quality: 80 }).toBuffer();
+  const buf = await sharp(`public/art/${n}.webp`).resize(w, h, { fit: "cover" }).jpeg({ quality: 80 }).toBuffer();
   return `data:image/jpeg;base64,${buf.toString("base64")}`;
 };
 
@@ -46,7 +46,7 @@ async function panel(name, { kicker, title, lines, work, items, dark }) {
 await panel("detail-oneday-1", {
   kicker: "ONE DAY CLASS",
   title: "나이프 하나로 시작해요",
-  work: 5,
+  work: "courses/course-oneday",
   lines: ["처음이어도 괜찮습니다. 쥐는 법, 뜨는 법, 누르는 법부터.", "두 시간 반 뒤, 30×30cm 캔버스 한 점을 가져가요."],
 });
 await panel("detail-oneday-2", {
@@ -58,7 +58,7 @@ await panel("detail-oneday-2", {
 await panel("detail-regular-1", {
   kicker: "REGULAR CLASS · 4 WEEKS",
   title: "한 점을 천천히",
-  work: 1,
+  work: "courses/course-regular",
   lines: ["얇은 밑칠에서 두꺼운 마무리 층까지,", "fat over lean 순서로 4주에 걸쳐 완성합니다."],
 });
 await panel("detail-regular-2", {
@@ -71,7 +71,7 @@ await panel("detail-regular-2", {
 await panel("detail-online-1", {
   kicker: "ONLINE · VOD",
   title: "식탁 위의 화실",
-  work: 3,
+  work: "courses/course-online-basic",
   lines: ["DIY 키트와 영상 8편이면 충분합니다.", "나이프 각도와 힘 조절을 클로즈업으로 보여 드려요."],
 });
 await panel("detail-online-2", {
@@ -83,7 +83,7 @@ await panel("detail-online-2", {
 await panel("detail-kit-1", {
   kicker: "DIY KIT",
   title: "상자를 열면 바로",
-  work: 9,
+  work: "kits/kit-starter",
   lines: ["온라인 클래스 순서에 맞춰 구성했습니다.", "물감은 임파스토에 맞는 점도 높은 제품으로 골랐어요."],
 });
 await panel("detail-common-place", {

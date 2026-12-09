@@ -19,7 +19,7 @@ function blankCourse(type: Course["type"]): Course {
     subtitle: "",
     summary: "",
     price: 0,
-    thumbnail: "/art/works/work-03.webp",
+    thumbnail: "/art/courses/course-oneday.webp",
     detailImages: [],
     level: "입문",
     capacity: type === "offline" ? 6 : undefined,
