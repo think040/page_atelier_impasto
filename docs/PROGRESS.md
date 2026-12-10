@@ -21,6 +21,7 @@
 - **2026-12-09**: `feature/hero-player`(main 병합) — 히어로 재생 컨트롤(PC: ⏮ ▶/■ ⏸ ⏭) + 관리자 「재생 설정」 Play 버튼 켜기/끄기(무작위면 꺼짐) — 6장 35번
 - **2026-12-10**: `feature/new-sample-art`(main 병합) — 전시 · 수강생 · 강좌 · 키트 샘플 사진 25장 새로 + 전시 작품 9점 제목 · 한마디 창작 — 6장 36번
 - **2026-12-11**: `feature/gallery-matcha-art`(main 병합, **실제 DB 반영 완료**) — 전시실 9점 = 아틀리에 작품 사진 복사본 + 처음 내용 · 관리자 「전시 작품」 탭 → 렌더링 › 전시실 › Artworks · 녹차색 썸네일 16 · 상세 8 + 직장인 문구 · 작가/대표 JSB — 6장 37번
+- **2026-12-11**: `feature/student-titles-matcha`(main 병합, 실제 DB 반영 완료) — 수강생 작품 제목의 색 이름 4개를 녹차색 사진에 맞게 — 6장 38번. 이어서 사용자 요청으로 작업 브랜치 3개(`feature/gallery-matcha-art` · `docs/matcha-db-applied` · `feature/student-titles-matcha`) 로컬 · 원격 삭제 → **브랜치는 `main` 하나**
 - 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
 - (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
@@ -70,7 +71,9 @@
 | 항목 | 결정 |
 |---|---|
 | 페이지 이름 | 소개=**아틀리에** `/` · 전시=**전시실** `/exhibition` · 공유=**클래스** `/class` · 소통=**수강생 갤러리** `/community` |
-| 전시 작품 이미지 | 히어로 원화를 잘라 색조를 바꾼 **임시 이미지 9장**. 관리자 「전시 작품」에서 교체 가능 |
+| 전시 작품 이미지 | (2026-12-11, 37번) 아틀리에 작품 9점 Color 사진의 **복사본** `public/art/exhibition/gallery-01~09` — 아틀리에와 공유하지 않음. 내용은 처음 샘플(퇴근길의 붉은 결 …), 명화 원작 3점은 한마디 끝에 원작 표기. 관리자 **렌더링 › 전시실 › Artworks** 에서 교체 가능 |
+| 샘플 썸네일 · 상세 이미지 | (37번) 아틀리에 대표 작품 Green_Tree 한 장에서 만든 **녹차색**(키 컬러 #b7cf8f) 이미지 — 클래스 4 · 키트 3 · 수강생 9 · 상세 8, 문구는 퇴근 후 직장인 대상 |
+| 작가 · 대표 이름 | **JSB** (2026-12-11, 「한결」에서 변경) |
 | 조명 방식 | **Forward+** (compute 타일 컬링). MSAA 때문에 Deferred 대신 선택 |
 | 그림자 | 조명별 **depth texture array + PCSS**. 조명·작품이 바뀔 때만 다시 그림 |
 | Worker | **SharedArrayBuffer 없이** Transferable ArrayBuffer (COOP/COEP가 토스·카카오·Mux와 충돌) |
@@ -186,7 +189,7 @@ src/gpu/shaders/            math · common · scene · shadow · cull · objcull
 src/math/                   wasm.ts(래퍼) · types.ts(dualquaternion, screw) · dqGpuCheck.ts(개발용)
 src/components/three/       HeroView, GalleryView, ArtistNoteViewer(+PhotoZoom 사진 크게 보기), FpsBadge, useSceneEngine
 src/components/hero/        HeroInspector (<참고1> 형식)
-src/components/admin/       SceneInspector(렌더링 — CameraInspector/useLivePose 포함), PresetBar(프리셋 바), Sortable + useOrder(순서 바꾸기), ArtworkManager(전시 작품), fields, 기타 매니저
+src/components/admin/       SceneInspector(렌더링 — CameraInspector/useLivePose 포함), PresetBar(프리셋 바), Sortable + useOrder(순서 바꾸기), GalleryArtworkPanels(전시실 Artworks 작품 Inspector — 정보 · 크기 · 사진 교체, 37번에 「전시 작품」 탭 대체), HeroArtworkPanels(아틀리에 작품), fields, 기타 매니저
 src/data/                   types.ts, seed.ts, db.ts(목업 DB·장바구니), session.ts(카카오/목업 세션), mappers.ts(DB 행 ↔ 화면 타입),
                             adminRepo.ts(관리자 목록·쓰기), enrollment.ts, progress.ts, classroom.ts(내 강의실), cartLines.ts
 src/lib/                    env/(public·server 환경 변수), supabase/(client·server·public·admin·proxy), auth/(server·safe-next),
@@ -205,7 +208,7 @@ src/components/payment/     CartView · TossCheckout · AddressFields(카카오 
 src/components/learn/       LessonPlayer · VideoPlayer(Mux)      src/components/admin/LessonVideo.tsx(Mux 업로드)
 supabase/migrations/        core_schema · storage · admin_save_course · mux · payments   supabase/seed.sql
 vercel.json                 함수 지역 icn1
-scripts/                    build-wasm, test-math, make-placeholder-art, make-sample-details, make-seed-sql(→ supabase/seed.sql), make-og-default(→ public/og-default.jpg)
+scripts/                    build-wasm, test-math, make-placeholder-art, make-sample-art(36번 사진), make-matcha-art(37번 녹차색 썸네일 16, 인자 = Green_Tree Color 사진), make-sample-details(녹차 톤 상세 8 → public/samples/matcha-*), make-seed-sql(→ supabase/seed.sql), make-og-default(→ public/og-default.jpg)
 docs/UtilityCS.hlsl         <참고_dq> 원본
 ```
 
@@ -292,8 +295,7 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 36. **(2026-12-10, `feature/new-sample-art`, main 병합)** **전시 · 수강생 · 강좌 · 키트 샘플 사진 새로 만들기** (사용자 요청 + 승인). 이전 사진(`/art/works/work-01~09`)은 히어로 원화 한 장을 잘라 색만 바꾼 것으로 전시 · 수강생 · 강좌 · 키트가 같이 썼음. **생성**: `scripts/make-sample-art.mjs <원본 폴더>` — 아틀리에 작품 9점 Color 사진(순서대로 0-* … 8-*)에서 다른 부분을 확대해 자르고 회전 · 반전 · 색조 · 채도 · 듀오톤 · 겹치기 · 입자를 섞어 25장: `public/art/exhibition/ex-01~09` · `students/st-01~09`(3:4, 서툰 결 — median, 색은 제목에 맞춤) · `courses/course-*` 4 · `kits/kit-*` 3(4:3). 고흐 · 모네는 원작 구도(소용돌이 · 별 · 붓꽃 무리 · 첨탑)가 안 보이게 결만 씀. 강좌 상세 이미지 4장은 `make-sample-details.mjs` 가 새 썸네일을 쓰도록 바꿔 다시 생성. **전시 작품 내용 창작**: 분홍 소음 · 호박색 소용돌이 · 보랏빛 수면 · 녹슨 서랍 · 겨울 파도 · 서리 잎 · 야근의 정원 · 경계 · 라벤더 오후(연도 · 재료 · 크기 cm · 작가의 한마디). 수강생 작품은 사진만(제목 · 이름 · 한마디 · 좋아요 · 댓글 그대로), `sw10`(검토 중) · 사용자가 만든 「새 클래스」는 그대로. **반영**: 코드 기본값(`artworks.ts` · `seed.ts` · `seed.sql` · 관리자 새 강좌 · 키트 기본 썸네일) → 배포 확인 뒤 실제 DB(전시 9행 · 수강생 9행 사진 · 강좌 4 · 키트 3 썸네일). 바꾸기 전 DB 값 백업 `docs/sample-art-before.json`. **실제 DB 반영 완료**(병합 → Vercel 배포로 새 사진 25장 200 확인 뒤, 실제 DB 개발 서버 복사본의 관리자 세션 · 관리자 저장 경로로): 강좌 4 · 키트 3 썸네일, 수강생 9 사진(좋아요 · 댓글은 별도 표라 그대로), 전시 9행 → 「✓ 배포 사이트 반영」, 배포 사이트 전시실 · 수강생 갤러리 · 클래스 HTML 에 새 경로 확인(남은 `work-03` 은 「새 클래스」). `work-01~09` 는 직접 입력한 경로가 있을 수 있어 남겨 둠. 검증: 목업 모드 수강생 갤러리 · 클래스 · 3D 전시실 표시, `tsc`·`npm run build` 통과
 
 37. **(2026-12-11, `feature/gallery-matcha-art`, main 병합)** **전시실 9점 교체 · 관리자 전시 작품 이전 · 녹차색 샘플 이미지 · 작가명 JSB** (사용자 요청 + 승인: 원작 표기 A · 상세 페이지 B · 대표명도 교체). **전시실**: 아틀리에 재생 목록 9점(Green_Tree · G_wave · 결의 시간 · Teal · Pink_Lavender · Irises · Monochrome_Impasto · Monet_Water_Lilies · Starry_Night)의 Color 사진을 **파일로 복사** → `public/art/exhibition/gallery-01~09.webp`(아틀리에 Storage 주소를 참조하지 않음 — 아틀리에 작품을 지워도 영향 없음, 새 이름이라 캐시 문제 없음). 제목 · 연도 · 재료 · 작가의 한마디는 **처음 내용**(`docs/sample-art-before.json`, 퇴근길의 붉은 결 … 다시, 빛), 크기는 처음 긴 변(90 · 80cm) + 새 사진 비율. 명화 원작 3점(6 붓꽃 · 8 수련 · 9 별이 빛나는 밤)은 한마디 끝에 「원작: … · 퍼블릭 도메인」 한 줄. **관리자**: 「전시 작품」 탭 · `ArtworkManager.tsx` 삭제 → `GalleryArtworkPanels.tsx`(작품 Inspector: 미리보기 · 이 작품 앞으로 / 정보: 제목 · 연도 · 재료 · 작가의 한마디(글자 수) / 크기: Scale · Size · Ratio / 사진 교체 · 기본 사진 · 정보로 · 저장 상태). 저장 방식 그대로(0.7초 자동 저장, 렌더링 「저장」과 별개). **썸네일 16**: `scripts/make-matcha-art.mjs <Green_Tree color>` — 대표 작품 한 장에서 부분 확대 · 회전 · 반전 · 비율(4:3 · 3:4) + 녹차 그라데이션 맵 5종(올리브 #23301a → 녹차 #b7cf8f → 미색) → `courses/matcha-*` 4 · `kits/matcha-*` 3 · `students/matcha-01~09`. **상세 8**: `make-sample-details.mjs` 녹차 톤 · 직장인 문구로 → `public/samples/matcha-*.webp`. **소개 글(B)**: 강좌 4 summary · 키트 3 description 을 퇴근 후 직장인 맞춤으로(seed.ts). 수강생 작품 제목 · 이름 · 한마디 · 좋아요 · 댓글, sw10 · 「새 클래스」는 그대로(제목에 「보라」「노란」 등 색 이름이 남음). **이름**: `ARTIST.name`(전시실 소개 · 한마디 서명) · 푸터 「대표」 · 목업 강사 → JSB. 이전 사진(ex-* · st-* · course-* · kit-* · detail-*)은 지우지 않음. seed.sql 다시 생성. 검증(목업 모드 3001 복사본): 관리자 탭에 「전시 작품」 없음, 전시실 Artworks 선택 → 새 Inspector(정보 · 크기 · 사진 교체), 3D 에 새 사진, 수강생 갤러리 · 클래스 녹차 썸네일, 원데이 상세 matcha-* 3장 · 새 소개 글, 전시실 「JSB 작가의…」. `tsc`·`npm run build` 통과. **실제 DB 반영 완료**: 병합 → Vercel 배포에서 새 파일 33개 모두 200 확인 뒤, 반영 전 값을 `docs/sample-art-before-37.json` 에 백업하고 `.env.local` 의 service role 키로 쓰는 일회용 Node 스크립트(작업 폴더 밖, 커밋 안 함)로 전시 9행(제목 · 연도 · 재료 · 크기 · 사진 · 한마디) · 강좌 4(썸네일 · 상세 · 소개 글) · 키트 3(썸네일 · 상세 · 설명) · 수강생 9(사진)만 갱신 → 다시 읽어 모두 일치 → `/api/revalidate` 로 배포 사이트 · 개발 서버(3000) 캐시 만료(200). 배포 사이트 · 개발 서버 HTML 에 새 경로 · 새 소개 글 · 「JSB 작가」 확인. 관리자 화면 저장 경로가 아니라 직접 갱신이라 서버 zod 검사는 거치지 않음(값은 코드 기본값과 같음)
-
-38. **(2026-12-11, `feature/student-titles-matcha`)** **수강생 작품 제목의 색 이름 → 녹차색 사진에 맞게** (사용자 요청). sw1 「수요일의 보라」 → 「수요일의 연두」(한마디 「보라색을」 → 「연두색을」) · sw4 「노란 퇴근」 → 「연둣빛 퇴근」 · sw8 「주황 연습」 → 「녹차색 연습」 · sw9 「붉은 결」 → 「밤의 결」(사진이 어두운 톤). seed.ts · seed.sql + **실제 DB 4행**(title · caption, 바꾸기 전 값은 위 이름 그대로) → 다시 읽어 확인 → community 캐시 만료(배포 · 개발 서버 200), 두 사이트 수강생 갤러리 HTML 에 새 제목 확인
+38. **(2026-12-11, `feature/student-titles-matcha`, main 병합)** **수강생 작품 제목의 색 이름 → 녹차색 사진에 맞게** (사용자 요청). sw1 「수요일의 보라」 → 「수요일의 연두」(한마디 「보라색을」 → 「연두색을」) · sw4 「노란 퇴근」 → 「연둣빛 퇴근」 · sw8 「주황 연습」 → 「녹차색 연습」 · sw9 「붉은 결」 → 「밤의 결」(사진이 어두운 톤). seed.ts · seed.sql + **실제 DB 4행**(title · caption, 바꾸기 전 값은 위 이름 그대로) → 다시 읽어 확인 → community 캐시 만료(배포 · 개발 서버 200), 두 사이트 수강생 갤러리 HTML 에 새 제목 확인
 
 ---
 
@@ -321,7 +323,7 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 - (22번 후속, 2026-12-06 해결) **계단 값을 바꿔도 적용이 안 됨**. 재현(목업 관리자, 새로 연 탭): 적용됨(100 입력 → 엔진 stepMs 100 · 초당 59.9 → 10.0회). 원인: ① 개발 서버 HMR 은 모듈만 바꾸고 이미 만든 엔진 인스턴스는 예전 코드(예전 lightCurve)로 계속 돎 — 계단 기능 전에 열어 둔 관리자 탭은 새로고침 전까지 무시(실측: lightCurve.ts · engine.ts 를 고쳐도 엔진 그대로, Fast Refresh 가 효과를 다시 돌리지 않음) ② 곡선 편집기 재생선·「곡선 X·Y 값」 표시가 계단을 반영하지 않아 적용 안 된 것처럼 보였고, 기본 곡선(24초 40°)은 100ms 에 0.17°라 움직임으로는 구분 불가. 수정: A 재생선·값 표시도 `quantizeTime` 으로 계단마다 · B 「실제 그린 횟수」(엔진 renderedFrames 를 0.5초마다 세어 실측 초당 N번) · C `ENGINE_CODE_VERSION`(engine.ts, 개발 중 모듈이 다시 실행될 때마다 새 값, 배포는 0)을 useSceneEngine 효과 의존성에 → 엔진 관련 코드가 바뀌면 그 자리에서 새 코드로 엔진 재생성. 검증: lightCurve.ts · engine.ts 수정 → 페이지 새로고침 없이 엔진 새로 만듦, 컴포넌트(SceneInspector)만 수정 → 엔진 유지. 표시: 0ms 60.7회/s · 100ms 10.3 · 250ms 4.3 (재생선·값·실측 모두 같음)
 
 - 데이터: 3단계부터 **Supabase**. Supabase 키가 없을 때만 예전 localStorage 목업으로 동작
-- 이미지 대부분 **임시 이미지** (상세페이지는 "SAMPLE" 표시 생성 이미지)
+- 이미지 대부분 **샘플 이미지**: 전시실 = 아틀리에 작품 복사본, 썸네일 · 상세 = 녹차색 생성 이미지(상세페이지는 "SAMPLE" 표시). 36번 이전 사진(ex-* · st-* · course-* · kit-* · detail-* · work-*)은 파일만 남아 있음(work-03 · work-04 는 「새 클래스」 · sw10 이 사용). 37 · 38번 반영 전 DB 값 백업: `docs/sample-art-before-37.json`
 - 설정 버전: v5(조명 위치·반사·SSAO 반경 갱신) → v6(camera.position/yaw/pitch/distance, render.showFps 추가) → v7(render.pbr, materials, render.gloss 제거) → v8(tour: rememberValue·rememberUnit·debugPanel) → v9(tour.panelOpacity). `render.culling` 은 버전 올리지 않고 "없으면 켬"으로 처리
 - 업로드 사진은 Supabase Storage(`site-images`). 교체 전 파일은 지우지 않음
 - Safari 는 WebP 인코딩 제한 → JPG 로 저장될 수 있음 (안내 표시)
@@ -336,7 +338,7 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 - 확인 못 한 것(15): 로그아웃(방문자) 상태에서 디버그 패널 숨김(코드 조건 `role === "instructor"` 로만 확인). 모바일 폭 배치는 16에서 390px iframe 으로 확인
 - **21번(아틀리에 리뉴얼) 이후 남은 일**: ① 사용자 휴대폰 확인 — 3D 첫 화면·하단 글 배치·커진 본문·단어 등장·「3D 조작」, 모바일 헤더 메뉴(햄버거) 버튼 표시(헤드리스 390px 캡처에서 안 보였음 — CSS 는 그대로라 실기기 확인 필요) ② 제목 애니메이션 대안(사용자 선택 대기): (B) 글자 단위 흐림→또렷 (C) 핵심 단어 아래 녹차색 밑줄 그어짐 ③ PC 「3D 조작」 켜진 동안 3D 위 휠은 줌만 됨 → 끄거나 스크롤바로 내려감(히어로가 30% 미만 보이면 자동 꺼짐) ④ 히어로 인스펙터 패널은 <참고1> 금색 계열 그대로(갈색 제거 대상에서 제외) ⑤ 개발 서버는 `localhost` 로 열 것(`127.0.0.1` 은 Next 개발 리소스 차단으로 3D 가 「준비 중」에서 멈춤) ⑥ 로고·색·카피 기준은 `docs/05-atelier-renewal.md`, 견본 `docs/design/05-preview.html`
 - 보류된 선택지: 관리자 Artworks 순서 = **실제 전시 순서** 변경(B안), 히어로 방문자 버튼 「조명 · 렌더 설정」 명칭 변경
-- GitHub: `think040/page_atelier_impasto` — 26번(2026-12-08 목업 모드 경고·배포 사이트 캐시 갱신, `feature/local-dev-env` 삭제)·27번(배포 사이트 반영 결과 표시, `feature/remote-sync-status` 삭제)까지 **`main`** 에 병합됨. 이전: 22번(2026-12-06 아틀리에 작품 교체·조명 애니메이션)까지 **`main`** 에 병합됨 (`feature/orders-gallery-touch-video`·`feature/atelier-renewal`·`feature/hero-artworks-light-curve` 삭제). 이전: 3단계까지 **`main`** 에 병합됨 (`feature/stage3-supabase` 는 병합 후 삭제). 이전: 19번까지 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
+- GitHub: `think040/page_atelier_impasto` — 38번(2026-12-11)까지 **`main`** 에 병합됨, 작업 브랜치 모두 삭제(브랜치는 `main` 하나). 이전: 26번(2026-12-08 목업 모드 경고·배포 사이트 캐시 갱신, `feature/local-dev-env` 삭제)·27번(배포 사이트 반영 결과 표시, `feature/remote-sync-status` 삭제)까지 **`main`** 에 병합됨. 이전: 22번(2026-12-06 아틀리에 작품 교체·조명 애니메이션)까지 **`main`** 에 병합됨 (`feature/orders-gallery-touch-video`·`feature/atelier-renewal`·`feature/hero-artworks-light-curve` 삭제). 이전: 3단계까지 **`main`** 에 병합됨 (`feature/stage3-supabase` 는 병합 후 삭제). 이전: 19번까지 (`feature/dq-camera-culling` 은 삭제됨, `feature/pbr-presets-camera` 도 삭제됨)
 
 ---
 
