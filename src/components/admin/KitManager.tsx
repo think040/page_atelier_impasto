@@ -15,7 +15,7 @@ const blank = (): Kit => ({
   name: "새 키트",
   price: 0,
   stock: 0,
-  thumbnail: "/art/kits/kit-starter.webp",
+  thumbnail: "/art/kits/matcha-starter.webp",
   detailImages: [],
   description: "",
   contents: [],

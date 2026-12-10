@@ -19,8 +19,8 @@ import heroStyles from "./heroArt.module.css";
 import { ARTWORK_COUNT } from "@/scene/artworks";
 import { GALLERY, gridPlacement, paintingCenter } from "@/scene/layout";
 import { HERO_CAMERA_LIMITS, HERO_COLLIDER, currentHeroFit, heroPose } from "@/scene/heroCamera";
-import { artworkStore, sizeForAspect } from "@/scene/artworkStore";
 import { useArtworks } from "@/scene/useArtworks";
+import { GalleryArtworkInspector } from "./GalleryArtworkPanels";
 import { useSiteSettings } from "@/scene/useSiteSettings";
 import {
   aimRotation,
@@ -446,7 +446,7 @@ export default function SceneInspector() {
             preview={preview}
           />
         )}
-        {sel.kind === "artwork" && arts[sel.index] && <ArtworkInspector index={sel.index} preview={preview} />}
+        {sel.kind === "artwork" && arts[sel.index] && <GalleryArtworkInspector index={sel.index} preview={preview} />}
         {sel.kind === "material" && (
           <MaterialInspector
             scene={scene}
@@ -1239,31 +1239,4 @@ function CameraInspector({
   ];
   if (gallery) panels.push(["controls", "Controls", controls]);
   return <PanelList orderKey={`insp.mainCamera.${scene}`} panels={panels} />;
-}
-
-/** 작품 스케일: 긴 변 실제 길이(cm). 짧은 변은 사진 비율대로 — 미리보기에서 벽·조명과의 비율을 바로 확인 */
-function ArtworkInspector({ index, preview }: { index: number; preview: PreviewRef }) {
-  const a = useArtworks()[index];
-  const aspect = a.widthCm / a.heightCm;
-  const long = Math.max(a.widthCm, a.heightCm);
-  const setLong = (v: number) => {
-    if (v >= 10 && v <= 300) artworkStore.update(index, sizeForAspect(v, aspect));
-  };
-  return (
-    <Panel title={`${String(index + 1).padStart(2, "0")} ${a.title}`} icon="▭">
-      <div className={styles.artPreview}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={a.image} alt="" />
-      </div>
-      <Slider label="Scale (긴 변 cm)" value={long} min={10} max={300} step={1} onChange={setLong} />
-      <Row2 label="Size" value={`${a.widthCm} × ${a.heightCm} cm`} />
-      <Row2 label="Ratio" value={aspect >= 1 ? `${aspect.toFixed(2)} : 1` : `1 : ${(1 / aspect).toFixed(2)}`} />
-      <div className={styles.rowBtn}>
-        <button className="btn btn-sm btn-ghost" onClick={() => preview.current instanceof TourController && preview.current.goTo(index)}>
-          이 작품 앞으로
-        </button>
-      </div>
-      <p className={styles.note}>크기는 바로 저장됩니다(위쪽 저장 버튼과 별개). 제목·사진·작가의 한마디는 「전시 작품」 탭에서 바꿉니다.</p>
-    </Panel>
-  );
 }

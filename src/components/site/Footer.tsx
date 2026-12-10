@@ -19,7 +19,7 @@ export default function Footer() {
           <p className={styles.footerMeta}>
             서울 성동구 성수이로 00, 2층 · 화–일 11:00–21:00 · 02-000-0000
           </p>
-          <p className={styles.footerMeta}>대표 한결 · 사업자등록번호 000-00-00000</p>
+          <p className={styles.footerMeta}>대표 JSB · 사업자등록번호 000-00-00000</p>
         </div>
         <div className={styles.footerLinks}>
           <Link href="/class">클래스 예약</Link>

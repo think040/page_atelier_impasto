@@ -1,6 +1,6 @@
 # 로그아웃 아틀리에 — 진행 상황 (이어서 작업하기용)
 
-> 마지막 정리: 2026-12-08
+> 마지막 정리: 2026-12-11
 > 원본 요청서: `D:\WebProgramming\AI_hompage_data\Prompt\page_atelier_impasto.txt`
 > 참고 프로젝트: <참고1> `../page_wgpu_hmap` · <참고2> `../page_lecture_site` · <참고4> GitHub `think040/page_atelier_impasto` (카피 문서만) · <참고_dq> `docs/UtilityCS.hlsl` (사용자가 만든 쿼터니언·듀얼 쿼터니언 HLSL)
 
@@ -20,6 +20,7 @@
 - **2026-12-09**: `feature/artwork-info`(main 병합) — 아틀리에 작품 설명 · 원작 표기 · 출처 링크 + 히어로 「작품 설명」 카드 + 사이트 안내 배너(관리자 켜기/끄기), 9점 설명 실제 DB 반영 — 6장 34번
 - **2026-12-09**: `feature/hero-player`(main 병합) — 히어로 재생 컨트롤(PC: ⏮ ▶/■ ⏸ ⏭) + 관리자 「재생 설정」 Play 버튼 켜기/끄기(무작위면 꺼짐) — 6장 35번
 - **2026-12-10**: `feature/new-sample-art`(main 병합) — 전시 · 수강생 · 강좌 · 키트 샘플 사진 25장 새로 + 전시 작품 9점 제목 · 한마디 창작 — 6장 36번
+- **2026-12-11**: `feature/gallery-matcha-art`(**커밋 전, 실제 DB 미반영**) — 전시실 9점 = 아틀리에 작품 사진 복사본 + 처음 내용 · 관리자 「전시 작품」 탭 → 렌더링 › 전시실 › Artworks · 녹차색 썸네일 16 · 상세 8 + 직장인 문구 · 작가/대표 JSB — 6장 37번. **남은 일: 커밋 · 병합 → 배포 확인 → 실제 DB 반영**
 - 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
 - (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
@@ -58,7 +59,7 @@
 | 2단계 · 중간 점검 | 🔄 진행 중 (사용자 피드백 반영 반복, 이력 19건) |
 | 3단계 · 인증 / Supabase / Mux / 토스 | ✅ 3-1~3-6 — 배포 https://page-atelier-impasto.vercel.app (검색 노출 꺼짐). 남은 확인: 배포 사이트 테스트 결제·환불 |
 
-- 샘플 사이트(실존 업체 아님). 업체명 **로그아웃 아틀리에**, 작가명 "한결"(가상)
+- 샘플 사이트(실존 업체 아님). 업체명 **로그아웃 아틀리에**, 작가 · 대표 "JSB"(가상, 2026-12-11 「한결」에서 변경)
 - 실행: `npm run dev` · 빌드: `npm run build` · 수학 테스트: `npm run test:math`
 - 마지막 확인: `tsc` 통과, `next build` 통과, wasm 수학 테스트 **56/56** 통과, WGSL 듀얼 쿼터니언 GPU 검사 통과
 
@@ -131,7 +132,7 @@
 - 카카오 로그인(Supabase Auth, 닉네임·프로필 사진만 받음), 구글 "준비 중". 체험 계정 버튼은 목업 모드(키 없음)에서만
 
 ### 관리자 `/admin` (강사만)
-- **전시 작품**: 9점의 제목·연도·재료·작가의 한마디, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 크기·비율 표시 — `src/scene/artworkStore.ts` (Supabase: `exhibition_artworks` + Storage `site-images/artworks`, 입력 멈추고 0.7초 뒤 자동 저장 · 목업 모드: localStorage + IndexedDB)
+- **전시 작품**(37번부터 **렌더링 › 전시실 › Artworks › 작품** Inspector — 별도 탭 없음): 9점의 제목·연도·재료·작가의 한마디, 사진 교체(PNG/JPG → WebP, 긴 변 2048px), 크기·비율 표시 — `src/scene/artworkStore.ts` (Supabase: `exhibition_artworks` + Storage `site-images/artworks`, 입력 멈추고 0.7초 뒤 자동 저장 · 목업 모드: localStorage + IndexedDB)
 - **렌더링** (구 "조명 · 렌더"): Unity 풍 Hierarchy / 실시간 미리보기 / Inspector. 탭 [아틀리에] [전시실] (변경 있으면 탭에 노란 점)
   - **Hierarchy**: 기본 순서 **Cameras(› Main Camera, 접기 가능) → Settings → Lights → Materials → Artworks**. 그룹 접기(localStorage `atelier.admin.hierarchy`), 그룹·항목 순서 바꾸기(끌어서 놓기 · ▲▼ · Alt+↑/↓), 「순서 초기화」 (localStorage `atelier.admin.order.*`)
   - **Inspector 패널 순서**도 같은 방식으로 바꾸기 (조명 Transform·Light·Shadows / 그림자·반사·렌더 / Main Camera: Transform·기본 시점·Camera·Controls — 순서 키 `insp.mainCamera.*`)
@@ -289,6 +290,8 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
 34. **(2026-12-09, `feature/artwork-info`, main 병합)** **아틀리에 작품 설명 · 출처 · 사이트 안내 배너** (사용자 요청 + 승인). **데이터**: `HeroArtwork.description`(여러 줄, 1200자) · `credit`(원작 표기, 160자) · `sourceUrl`(http·https 만, 500자) · `HeroGallery.showInfo` · `showNotice`(없음 = 켬) — `hero.artworks` 와 같이 0.7초 자동 저장(SQL 불필요), 서버 zod 검사. 비상업 · 철거 안내는 작품마다 적지 않고 `ARTWORK_NOTICE`(heroArtworks.ts) 하나를 모든 설명 아래에 자동으로 붙임. **관리자**: Artworks › 작품 › 정보에 원작 표기 · 설명(글자 수) · 출처 링크(잘못된 주소는 저장 안 하고 노란 안내) + 공통 안내 문구 미리보기, 재생 목록 화면에 「작품 설명 · 사이트 안내」 패널(「작품 설명」 버튼 · 안내 배너 켜기/끄기). **히어로**(`HeroInfo.tsx`): 「3D 조작 · 기본 시점」 옆 「작품 설명」 칩 → 오른쪽 아래 반투명 카드(제목 · 원작 · 설명 · 출처 · 공통 안내, Esc/✕ 닫기, 열려 있는 동안 자동 전환 멈춤 — `useHeroArtwork` paused, 조명·렌더 설정과 동시에 안 열림), **사이트 안내 배너**: 히어로 위쪽 반투명 띠(가상 업체 · 원작 그대로/변형 · 비상업 · 철거) 8초 뒤 사라짐(마우스·포커스 있으면 기다림), ✕ · 「작품 설명 보기」, 본 뒤 7일 동안 안 나옴(localStorage `atelier.siteNoticeSeenAt`), 동작 줄이기면 애니메이션 없음. 관리자 「작품 설명 · 사이트 안내」 패널에 「이 브라우저에서 배너 다시 보기」 버튼(`resetSiteNotice` — 본 기록만 지움, 다른 방문자 영향 없음; 같은 브라우저로 테스트하면 7일 동안 숨는 문제 때문에 추가). **설명 초안**: 9점 사진을 보고 작성(고흐 「별이 빛나는 밤」 MoMA · 「붓꽃」 게티, 모네 「수련」 1906 은 원작 표기 + 퍼블릭 도메인 언급, 출처 링크는 비워 둠 — 사용자가 넣음), 백업 `docs/artwork-descriptions.json`. **실제 DB 반영**: 실제 DB 개발 서버(이 브랜치 코드, 이미 로그인된 관리자 세션)에서 9점 설명 · 원작 표기 저장 → 「✓ 배포 사이트 반영」, 새로고침 후 9점 모두 유지 확인. main 병합으로 배포 사이트 코드도 설명 필드를 보존(병합 전에는 배포 사이트 관리자 저장 시 옛 코드가 설명 필드를 버리는 위험이 있었음). 검증(목업 모드): 배너 표시 · 카드 내용 · 켜기/끄기 · 잘못된 출처 주소 저장 안 됨. `tsc`·`npm run build` 통과
 35. **(2026-12-09, `feature/hero-player`, main 병합)** **히어로 재생 컨트롤(PC) · 관리자 「재생 설정」** (사용자 요청 + 승인, Unity 에디터 재생 툴바 참고). **히어로**(`HeroPlayer.tsx`): 칩 줄 오른쪽 끝 반투명 버튼 묶음 ⏮ 이전 · ▶ 재생 / ■ 정지(자동 전환 멈추고 대표 작품으로) · ⏸ 일시정지 / 재개(남은 시간부터) · ⏭ 다음 + 「n / 전체」와 다음 전환까지 진행 막대. 수동 전환하면 그 작품부터 주기를 다시 셈, 전환 중(`ready` 아님)에는 이전 · 다음 비활성, 정지 중에는 일시정지 비활성. PC만(`pointer: fine` 이고 폭 900px 이상, 아니면 CSS 로 숨김), 방문자가 누른 상태는 저장 안 함. `useHeroArtwork` 에 `api`(index · count · ready · step · rewind · progress) 추가. **관리자**: 「자동 전환」 패널 → 「재생 설정」(계층 이름도 「재생 목록 · 재생 설정」), 「Play 버튼 (PC)」 체크 추가 — `HeroGallery.player`(없음 = 끔, 서버 zod). 켜면 순서 「차례대로」로, 「무작위」를 고르면 자동으로 꺼짐(`setPlayback`·`parseHeroGallery`), 자동 전환이 꺼졌거나 작품이 1점이면 버튼 숨김. 검증(목업 모드, 작품 3점 · 주기 10초): 다음 → 2/3, 일시정지 11초 동안 안 넘어감, 정지 → 1/3 · ▶ 로 바뀜 · 일시정지 비활성, 정지 중 이전 → 3/3, 재생 후 진행 막대 증가. 일시정지 중 버튼 모양은 Unity 처럼 ⏸ 그대로 강조색(▶ 로 바꾸는 안은 정지 중 ▶ 와 뜻이 겹쳐 사용자와 함께 보류). `tsc`·`npm run build` 통과
 36. **(2026-12-10, `feature/new-sample-art`, main 병합)** **전시 · 수강생 · 강좌 · 키트 샘플 사진 새로 만들기** (사용자 요청 + 승인). 이전 사진(`/art/works/work-01~09`)은 히어로 원화 한 장을 잘라 색만 바꾼 것으로 전시 · 수강생 · 강좌 · 키트가 같이 썼음. **생성**: `scripts/make-sample-art.mjs <원본 폴더>` — 아틀리에 작품 9점 Color 사진(순서대로 0-* … 8-*)에서 다른 부분을 확대해 자르고 회전 · 반전 · 색조 · 채도 · 듀오톤 · 겹치기 · 입자를 섞어 25장: `public/art/exhibition/ex-01~09` · `students/st-01~09`(3:4, 서툰 결 — median, 색은 제목에 맞춤) · `courses/course-*` 4 · `kits/kit-*` 3(4:3). 고흐 · 모네는 원작 구도(소용돌이 · 별 · 붓꽃 무리 · 첨탑)가 안 보이게 결만 씀. 강좌 상세 이미지 4장은 `make-sample-details.mjs` 가 새 썸네일을 쓰도록 바꿔 다시 생성. **전시 작품 내용 창작**: 분홍 소음 · 호박색 소용돌이 · 보랏빛 수면 · 녹슨 서랍 · 겨울 파도 · 서리 잎 · 야근의 정원 · 경계 · 라벤더 오후(연도 · 재료 · 크기 cm · 작가의 한마디). 수강생 작품은 사진만(제목 · 이름 · 한마디 · 좋아요 · 댓글 그대로), `sw10`(검토 중) · 사용자가 만든 「새 클래스」는 그대로. **반영**: 코드 기본값(`artworks.ts` · `seed.ts` · `seed.sql` · 관리자 새 강좌 · 키트 기본 썸네일) → 배포 확인 뒤 실제 DB(전시 9행 · 수강생 9행 사진 · 강좌 4 · 키트 3 썸네일). 바꾸기 전 DB 값 백업 `docs/sample-art-before.json`. **실제 DB 반영 완료**(병합 → Vercel 배포로 새 사진 25장 200 확인 뒤, 실제 DB 개발 서버 복사본의 관리자 세션 · 관리자 저장 경로로): 강좌 4 · 키트 3 썸네일, 수강생 9 사진(좋아요 · 댓글은 별도 표라 그대로), 전시 9행 → 「✓ 배포 사이트 반영」, 배포 사이트 전시실 · 수강생 갤러리 · 클래스 HTML 에 새 경로 확인(남은 `work-03` 은 「새 클래스」). `work-01~09` 는 직접 입력한 경로가 있을 수 있어 남겨 둠. 검증: 목업 모드 수강생 갤러리 · 클래스 · 3D 전시실 표시, `tsc`·`npm run build` 통과
+
+37. **(2026-12-11, `feature/gallery-matcha-art`, 커밋 전)** **전시실 9점 교체 · 관리자 전시 작품 이전 · 녹차색 샘플 이미지 · 작가명 JSB** (사용자 요청 + 승인: 원작 표기 A · 상세 페이지 B · 대표명도 교체). **전시실**: 아틀리에 재생 목록 9점(Green_Tree · G_wave · 결의 시간 · Teal · Pink_Lavender · Irises · Monochrome_Impasto · Monet_Water_Lilies · Starry_Night)의 Color 사진을 **파일로 복사** → `public/art/exhibition/gallery-01~09.webp`(아틀리에 Storage 주소를 참조하지 않음 — 아틀리에 작품을 지워도 영향 없음, 새 이름이라 캐시 문제 없음). 제목 · 연도 · 재료 · 작가의 한마디는 **처음 내용**(`docs/sample-art-before.json`, 퇴근길의 붉은 결 … 다시, 빛), 크기는 처음 긴 변(90 · 80cm) + 새 사진 비율. 명화 원작 3점(6 붓꽃 · 8 수련 · 9 별이 빛나는 밤)은 한마디 끝에 「원작: … · 퍼블릭 도메인」 한 줄. **관리자**: 「전시 작품」 탭 · `ArtworkManager.tsx` 삭제 → `GalleryArtworkPanels.tsx`(작품 Inspector: 미리보기 · 이 작품 앞으로 / 정보: 제목 · 연도 · 재료 · 작가의 한마디(글자 수) / 크기: Scale · Size · Ratio / 사진 교체 · 기본 사진 · 정보로 · 저장 상태). 저장 방식 그대로(0.7초 자동 저장, 렌더링 「저장」과 별개). **썸네일 16**: `scripts/make-matcha-art.mjs <Green_Tree color>` — 대표 작품 한 장에서 부분 확대 · 회전 · 반전 · 비율(4:3 · 3:4) + 녹차 그라데이션 맵 5종(올리브 #23301a → 녹차 #b7cf8f → 미색) → `courses/matcha-*` 4 · `kits/matcha-*` 3 · `students/matcha-01~09`. **상세 8**: `make-sample-details.mjs` 녹차 톤 · 직장인 문구로 → `public/samples/matcha-*.webp`. **소개 글(B)**: 강좌 4 summary · 키트 3 description 을 퇴근 후 직장인 맞춤으로(seed.ts). 수강생 작품 제목 · 이름 · 한마디 · 좋아요 · 댓글, sw10 · 「새 클래스」는 그대로(제목에 「보라」「노란」 등 색 이름이 남음). **이름**: `ARTIST.name`(전시실 소개 · 한마디 서명) · 푸터 「대표」 · 목업 강사 → JSB. 이전 사진(ex-* · st-* · course-* · kit-* · detail-*)은 지우지 않음. seed.sql 다시 생성. 검증(목업 모드 3001 복사본): 관리자 탭에 「전시 작품」 없음, 전시실 Artworks 선택 → 새 Inspector(정보 · 크기 · 사진 교체), 3D 에 새 사진, 수강생 갤러리 · 클래스 녹차 썸네일, 원데이 상세 matcha-* 3장 · 새 소개 글, 전시실 「JSB 작가의…」. `tsc`·`npm run build` 통과. **실제 DB 는 아직**(병합 · 배포 후: 전시 9행 · 강좌 4 · 키트 3 썸네일 · 상세 · 소개 글 · 수강생 9 사진)
 
 ---
 

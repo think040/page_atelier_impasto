@@ -92,7 +92,7 @@ const px = (wCm, hCm, long = 1400) => (wCm >= hCm ? [long, Math.round((long * hC
 
 const EX = "public/art/exhibition", ST = "public/art/students", CO = "public/art/courses", KI = "public/art/kits";
 
-// ── 전시 작품 9 (작가 「한결」) ── 크기(cm)는 src/scene/artworks.ts 와 같아야 한다
+// ── 전시 작품 9 (작가 「JSB」) ── 크기(cm)는 src/scene/artworks.ts 와 같아야 한다
 const exhibition = [
   // 01 붓꽃 잎 · 붉은 흙 → 90° 돌려 구릿빛
   ["ex-01", 60, 80, async () => buf((await crop(8, 0.0, 0.5, 0.42, 0.41)).rotate(90).modulate({ hue: 200, saturation: 1.05, brightness: 1.02 }))],
