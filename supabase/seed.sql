@@ -64,15 +64,15 @@ insert into public.course_kits (course_id, kit_id, sort_order) values
 on conflict (course_id, kit_id) do update set sort_order = excluded.sort_order;
 
 insert into public.student_works (id, image, title, student_name, course_title, caption, published, created_at) values
-  ('sw1', '/art/students/matcha-01.webp', '수요일의 보라', '김*연', '감정의 결을 그리다', '회의가 길었던 날. 보라색을 세 번 덮었다.', true, '2026-11-02'),
+  ('sw1', '/art/students/matcha-01.webp', '수요일의 연두', '김*연', '감정의 결을 그리다', '회의가 길었던 날. 연두색을 세 번 덮었다.', true, '2026-11-02'),
   ('sw2', '/art/students/matcha-02.webp', '초록 숨', '이*호', '나의 첫 임파스토', '처음 잡아 본 나이프. 생각보다 무거웠다.', true, '2026-11-05'),
   ('sw3', '/art/students/matcha-03.webp', '새벽 세 시', '정*아', '집에서 시작하는 나이프 페인팅', '잠이 안 와서 식탁에서. 다음 날 아침 빛에서 다시 보니 다른 그림 같았다.', true, '2026-11-08'),
-  ('sw4', '/art/students/matcha-04.webp', '노란 퇴근', '최*민', '감정의 결을 그리다', '', true, '2026-11-10'),
+  ('sw4', '/art/students/matcha-04.webp', '연둣빛 퇴근', '최*민', '감정의 결을 그리다', '', true, '2026-11-10'),
   ('sw5', '/art/students/matcha-05.webp', '바다 생각', '한*솔', '나의 첫 임파스토', '가고 싶었던 바다를 대신 그렸다.', true, '2026-11-12'),
   ('sw6', '/art/students/matcha-06.webp', '말 대신', '윤*서', '감정의 결을 그리다', '하고 싶은 말이 많았던 한 주.', true, '2026-11-15'),
   ('sw7', '/art/students/matcha-07.webp', '오후 네 시', '오*린', '오늘의 색 — 감정 팔레트 만들기', '', true, '2026-11-18'),
-  ('sw8', '/art/students/matcha-08.webp', '주황 연습', '강*우', '오늘의 색 — 감정 팔레트 만들기', '세 장 중 제일 마음에 드는 것.', true, '2026-11-19'),
-  ('sw9', '/art/students/matcha-09.webp', '붉은 결', '임*경', '나의 첫 임파스토', '선생님이 이 결은 그대로 두자고 하셨다.', true, '2026-11-21'),
+  ('sw8', '/art/students/matcha-08.webp', '녹차색 연습', '강*우', '오늘의 색 — 감정 팔레트 만들기', '세 장 중 제일 마음에 드는 것.', true, '2026-11-19'),
+  ('sw9', '/art/students/matcha-09.webp', '밤의 결', '임*경', '나의 첫 임파스토', '선생님이 이 결은 그대로 두자고 하셨다.', true, '2026-11-21'),
   ('sw10', '/art/works/work-04.webp', '(검토 중)', '서*현', '감정의 결을 그리다', '', false, '2026-11-24')
 on conflict (id) do update set image = excluded.image, title = excluded.title, student_name = excluded.student_name,
   course_title = excluded.course_title, caption = excluded.caption, published = excluded.published;

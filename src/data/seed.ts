@@ -187,14 +187,14 @@ export const SEED_KITS: Kit[] = [
 const now = "2026-11-20T10:00:00.000Z";
 
 export const SEED_WORKS: StudentWork[] = [
-  { id: "sw1", image: "/art/students/matcha-01.webp", title: "수요일의 보라", studentName: "김*연", courseTitle: "감정의 결을 그리다", caption: "회의가 길었던 날. 보라색을 세 번 덮었다.", likes: 12, likedBy: [], comments: [{ id: "cm1", userId: "u-x", userName: "박*준", body: "덮은 자국이 그대로 보여서 좋아요.", createdAt: now }], published: true, createdAt: "2026-11-02" },
+  { id: "sw1", image: "/art/students/matcha-01.webp", title: "수요일의 연두", studentName: "김*연", courseTitle: "감정의 결을 그리다", caption: "회의가 길었던 날. 연두색을 세 번 덮었다.", likes: 12, likedBy: [], comments: [{ id: "cm1", userId: "u-x", userName: "박*준", body: "덮은 자국이 그대로 보여서 좋아요.", createdAt: now }], published: true, createdAt: "2026-11-02" },
   { id: "sw2", image: "/art/students/matcha-02.webp", title: "초록 숨", studentName: "이*호", courseTitle: "나의 첫 임파스토", caption: "처음 잡아 본 나이프. 생각보다 무거웠다.", likes: 8, likedBy: [], comments: [], published: true, createdAt: "2026-11-05" },
   { id: "sw3", image: "/art/students/matcha-03.webp", title: "새벽 세 시", studentName: "정*아", courseTitle: "집에서 시작하는 나이프 페인팅", caption: "잠이 안 와서 식탁에서. 다음 날 아침 빛에서 다시 보니 다른 그림 같았다.", likes: 21, likedBy: [], comments: [], published: true, createdAt: "2026-11-08" },
-  { id: "sw4", image: "/art/students/matcha-04.webp", title: "노란 퇴근", studentName: "최*민", courseTitle: "감정의 결을 그리다", caption: "", likes: 5, likedBy: [], comments: [], published: true, createdAt: "2026-11-10" },
+  { id: "sw4", image: "/art/students/matcha-04.webp", title: "연둣빛 퇴근", studentName: "최*민", courseTitle: "감정의 결을 그리다", caption: "", likes: 5, likedBy: [], comments: [], published: true, createdAt: "2026-11-10" },
   { id: "sw5", image: "/art/students/matcha-05.webp", title: "바다 생각", studentName: "한*솔", courseTitle: "나의 첫 임파스토", caption: "가고 싶었던 바다를 대신 그렸다.", likes: 17, likedBy: [], comments: [], published: true, createdAt: "2026-11-12" },
   { id: "sw6", image: "/art/students/matcha-06.webp", title: "말 대신", studentName: "윤*서", courseTitle: "감정의 결을 그리다", caption: "하고 싶은 말이 많았던 한 주.", likes: 9, likedBy: [], comments: [], published: true, createdAt: "2026-11-15" },
   { id: "sw7", image: "/art/students/matcha-07.webp", title: "오후 네 시", studentName: "오*린", courseTitle: "오늘의 색 — 감정 팔레트 만들기", caption: "", likes: 4, likedBy: [], comments: [], published: true, createdAt: "2026-11-18" },
-  { id: "sw8", image: "/art/students/matcha-08.webp", title: "주황 연습", studentName: "강*우", courseTitle: "오늘의 색 — 감정 팔레트 만들기", caption: "세 장 중 제일 마음에 드는 것.", likes: 6, likedBy: [], comments: [], published: true, createdAt: "2026-11-19" },
-  { id: "sw9", image: "/art/students/matcha-09.webp", title: "붉은 결", studentName: "임*경", courseTitle: "나의 첫 임파스토", caption: "선생님이 이 결은 그대로 두자고 하셨다.", likes: 14, likedBy: [], comments: [], published: true, createdAt: "2026-11-21" },
+  { id: "sw8", image: "/art/students/matcha-08.webp", title: "녹차색 연습", studentName: "강*우", courseTitle: "오늘의 색 — 감정 팔레트 만들기", caption: "세 장 중 제일 마음에 드는 것.", likes: 6, likedBy: [], comments: [], published: true, createdAt: "2026-11-19" },
+  { id: "sw9", image: "/art/students/matcha-09.webp", title: "밤의 결", studentName: "임*경", courseTitle: "나의 첫 임파스토", caption: "선생님이 이 결은 그대로 두자고 하셨다.", likes: 14, likedBy: [], comments: [], published: true, createdAt: "2026-11-21" },
   { id: "sw10", image: W(4), title: "(검토 중)", studentName: "서*현", courseTitle: "감정의 결을 그리다", caption: "", likes: 0, likedBy: [], comments: [], published: false, createdAt: "2026-11-24" },
 ];
