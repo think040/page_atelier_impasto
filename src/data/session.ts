@@ -107,7 +107,7 @@ export function signInMock(role: Profile["role"]) {
   if (authMode !== "mock") return;
   const user: Profile =
     role === "instructor"
-      ? { id: "u-instructor", name: "한결 (강사)", role: "instructor", provider: "mock" }
+      ? { id: "u-instructor", name: "JSB (강사)", role: "instructor", provider: "mock" }
       : { id: "u-student", name: "체험 수강생", role: "student", provider: "mock" };
   localStorage.setItem(KEY, JSON.stringify(user));
   set({ user, ready: true });
