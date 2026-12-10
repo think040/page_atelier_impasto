@@ -1,0 +1,196 @@
+{
+  "_note": "37번(녹차색 샘플 · 전시실 교체) 반영 전 실제 DB 값 백업 (2026-12-11). 되돌릴 때 이 값으로 다시 저장",
+  "exhibition_artworks": [
+    {
+      "id": "w01",
+      "title": "분홍 소음",
+      "year": 2025,
+      "medium": "Oil, palette knife on linen",
+      "width_cm": 60,
+      "height_cm": 80,
+      "image": "/art/exhibition/ex-01.webp",
+      "note": "사무실의 웅성거림을 분홍으로 바꿔 칠했다. 소리가 많던 날일수록 결이 길어진다."
+    },
+    {
+      "id": "w02",
+      "title": "호박색 소용돌이",
+      "year": 2024,
+      "medium": "Oil, impasto on canvas",
+      "width_cm": 90,
+      "height_cm": 60,
+      "image": "/art/exhibition/ex-02.webp",
+      "note": "퇴근 버스 창에 번지던 가로등 빛. 맴돌던 생각이 한 자리로 모여드는 모양을 그렸다."
+    },
+    {
+      "id": "w03",
+      "title": "보랏빛 수면",
+      "year": 2025,
+      "medium": "Oil on canvas",
+      "width_cm": 80,
+      "height_cm": 80,
+      "image": "/art/exhibition/ex-03.webp",
+      "note": "가라앉히려 할수록 떠오르는 것들이 있다. 해가 진 연못의 색으로 그 마음을 덮었다."
+    },
+    {
+      "id": "w04",
+      "title": "녹슨 서랍",
+      "year": 2023,
+      "medium": "Oil, cold wax on panel",
+      "width_cm": 72,
+      "height_cm": 90,
+      "image": "/art/exhibition/ex-04.webp",
+      "note": "오래 열지 않은 서랍 속의 마음. 쌓아 올린 붓 자국마다 지난 계절이 묻어 있다."
+    },
+    {
+      "id": "w05",
+      "title": "겨울 파도",
+      "year": 2024,
+      "medium": "Oil, palette knife on linen",
+      "width_cm": 96,
+      "height_cm": 60,
+      "image": "/art/exhibition/ex-05.webp",
+      "note": "소리를 지운 바다. 하얗게 부서지는 물마루만 남겨 두었다."
+    },
+    {
+      "id": "w06",
+      "title": "서리 잎",
+      "year": 2025,
+      "medium": "Oil, impasto on canvas",
+      "width_cm": 60,
+      "height_cm": 90,
+      "image": "/art/exhibition/ex-06.webp",
+      "note": "색을 모두 걷어 내니 잎의 두께만 남았다. 빛이 비스듬히 들 때 가장 잘 보이는 그림."
+    },
+    {
+      "id": "w07",
+      "title": "야근의 정원",
+      "year": 2024,
+      "medium": "Oil, palette knife on canvas",
+      "width_cm": 90,
+      "height_cm": 72,
+      "image": "/art/exhibition/ex-07.webp",
+      "note": "불 꺼진 사무실 창밖에 피어 있던 꽃. 어둠 속이라 주황이 더 선명했다."
+    },
+    {
+      "id": "w08",
+      "title": "경계",
+      "year": 2023,
+      "medium": "Oil, mixed media on linen",
+      "width_cm": 80,
+      "height_cm": 80,
+      "image": "/art/exhibition/ex-08.webp",
+      "note": "해야 하는 일과 하고 싶은 일 사이. 찢긴 선 하나로 두 땅을 나눴다."
+    },
+    {
+      "id": "w09",
+      "title": "라벤더 오후",
+      "year": 2025,
+      "medium": "Oil, palette knife on linen",
+      "width_cm": 72,
+      "height_cm": 90,
+      "image": "/art/exhibition/ex-09.webp",
+      "note": "아무 약속 없는 오후의 빛. 흩어진 꽃잎을 굳이 정리하지 않았다."
+    }
+  ],
+  "courses": [
+    {
+      "id": "c-oneday",
+      "thumbnail": "/art/courses/course-oneday.webp",
+      "detail_images": [
+        "/samples/detail-oneday-1.webp",
+        "/samples/detail-oneday-2.webp",
+        "/samples/detail-common-place.webp"
+      ],
+      "summary": "처음 오신 분도 나이프 쥐는 법부터 차근차근. 30×30cm 캔버스 한 점을 완성해 가져갑니다. 앞치마와 모든 재료가 준비되어 있어요."
+    },
+    {
+      "id": "c-regular",
+      "thumbnail": "/art/courses/course-regular.webp",
+      "detail_images": [
+        "/samples/detail-regular-1.webp",
+        "/samples/detail-regular-2.webp",
+        "/samples/detail-common-place.webp"
+      ],
+      "summary": "매주 한 번, 두 시간 반. 밑칠부터 두꺼운 마무리 층까지 'fat over lean' 순서로 나만의 작품 한 점을 천천히 완성합니다."
+    },
+    {
+      "id": "c-online-basic",
+      "thumbnail": "/art/courses/course-online-basic.webp",
+      "detail_images": [
+        "/samples/detail-online-1.webp",
+        "/samples/detail-online-2.webp"
+      ],
+      "summary": "퇴근 후 식탁 위에서. DIY 키트 하나와 영상 8편이면 충분합니다. 나이프 각도와 힘 조절을 클로즈업 영상으로 보여 드려요."
+    },
+    {
+      "id": "c-online-color",
+      "thumbnail": "/art/courses/course-online-color.webp",
+      "detail_images": [
+        "/samples/detail-online-2.webp"
+      ],
+      "summary": "그날의 기분을 세 가지 색으로 골라 섞는 연습. 정답 없는 색 조합을 편하게 시도해 봅니다."
+    }
+  ],
+  "kits": [
+    {
+      "id": "k-starter",
+      "thumbnail": "/art/kits/kit-starter.webp",
+      "detail_images": [
+        "/samples/detail-kit-1.webp"
+      ],
+      "description": "온라인 클래스 「집에서 시작하는 나이프 페인팅」에 맞춰 구성한 기본 키트입니다."
+    },
+    {
+      "id": "k-color",
+      "thumbnail": "/art/kits/kit-color.webp",
+      "detail_images": [
+        "/samples/detail-kit-1.webp"
+      ],
+      "description": "작은 캔버스 세 장과 혼색 연습용 물감 세트."
+    },
+    {
+      "id": "k-refill",
+      "thumbnail": "/art/kits/kit-refill.webp",
+      "detail_images": [],
+      "description": "임파스토에 많이 쓰는 흰색과 미디엄을 넉넉하게."
+    }
+  ],
+  "student_works": [
+    {
+      "id": "sw1",
+      "image": "/art/students/st-01.webp"
+    },
+    {
+      "id": "sw2",
+      "image": "/art/students/st-02.webp"
+    },
+    {
+      "id": "sw3",
+      "image": "/art/students/st-03.webp"
+    },
+    {
+      "id": "sw4",
+      "image": "/art/students/st-04.webp"
+    },
+    {
+      "id": "sw5",
+      "image": "/art/students/st-05.webp"
+    },
+    {
+      "id": "sw6",
+      "image": "/art/students/st-06.webp"
+    },
+    {
+      "id": "sw7",
+      "image": "/art/students/st-07.webp"
+    },
+    {
+      "id": "sw8",
+      "image": "/art/students/st-08.webp"
+    },
+    {
+      "id": "sw9",
+      "image": "/art/students/st-09.webp"
+    }
+  ]
+}
