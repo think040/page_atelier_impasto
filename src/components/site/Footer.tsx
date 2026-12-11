@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSiteInfo } from "@/data/siteInfoStore";
 import type { SiteInfo } from "@/lib/siteInfo";
 import LogoMark from "./LogoMark";
+import ToTop from "./ToTop";
 import styles from "./site.module.css";
 
 /** 사업자 정보는 관리자 「사이트 설정」 값. 맨 아래 「샘플 페이지」 안내는 고정 (편집 불가) */
@@ -14,6 +15,8 @@ export default function Footer({ info: server }: { info: SiteInfo }) {
   if (pathname.startsWith("/exhibition")) return null;
   const line = (...xs: (string | false)[]) => xs.filter(Boolean).join(" · ");
   return (
+    <>
+    <ToTop />
     <footer className={styles.footer}>
       <div className={`container ${styles.footerInner}`}>
         <div>
@@ -40,5 +43,6 @@ export default function Footer({ info: server }: { info: SiteInfo }) {
         이 사이트는 홈페이지 제작 업체의 <strong>샘플 페이지</strong>입니다. 업체명·주소·연락처·작품 정보는 모두 가상의 내용이며 실존하는 공방이 아닙니다.
       </div>
     </footer>
+    </>
   );
 }

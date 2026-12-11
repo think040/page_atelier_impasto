@@ -228,3 +228,59 @@
   font-size: 12px;
   color: #847b6f;
 }
+
+/* ── Top 버튼: 푸터에 닿으면 나타남 (ToTop) — 투명도 · 6px 위치 변화만 ── */
+.toTop {
+  position: fixed;
+  right: clamp(14px, 2.4vw, 28px);
+  bottom: clamp(14px, 2.4vw, 28px);
+  z-index: 80; /* 갤러리 팝업(90)보다 아래 */
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 15px;
+  border: 1px solid rgb(244 240 232 / 35%);
+  border-radius: 999px;
+  background: rgb(29 26 22 / 82%);
+  color: #f4f0e8;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0;
+  translate: 0 6px;
+  pointer-events: none;
+  transition: opacity 0.25s ease, translate 0.25s ease, background 0.2s;
+}
+
+.toTopOn {
+  opacity: 1;
+  translate: 0 0;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .toTop:hover {
+    background: rgb(29 26 22 / 95%);
+  }
+}
+
+.toTop:focus-visible {
+  outline: 2px solid var(--key, #b7cf8f);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toTop {
+    translate: none;
+    transition: opacity 0.01s;
+  }
+}
+
+/* 휴대폰: 맨 아래까지 내려도 Top 버튼이 푸터 마지막 줄을 가리지 않게 */
+@media (max-width: 700px) {
+  .footer {
+    padding-bottom: 76px;
+  }
+}

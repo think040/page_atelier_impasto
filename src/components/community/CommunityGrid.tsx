@@ -224,6 +224,8 @@ function PostModal({
       )}
       <article className={styles.post} onClick={(e) => e.stopPropagation()}>
         <div className={styles.media}>
+          {/* 휴대폰: 버튼을 검은 영역이 아닌 사진 모서리에 붙이려고 사진을 감싼다 (PC 는 display: contents 로 기존 배치 그대로) */}
+          <span className={styles.photo}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={work.image}
@@ -238,6 +240,10 @@ function PostModal({
           <button className={styles.zoomBtn} onClick={openZoom} aria-label="사진 크게 보기" title="사진 크게 보기">
             ⤢
           </button>
+          <button className={styles.photoClose} onClick={onClose} aria-label="갤러리로 돌아가기" title="갤러리로 돌아가기">
+            ✕
+          </button>
+          </span>
         </div>
         <div className={styles.panel}>
           <header className={styles.postHead}>
