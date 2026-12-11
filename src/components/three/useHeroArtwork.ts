@@ -211,32 +211,39 @@ export function useHeroHomeFit(
   cam: CameraSettings,
   art: HeroArtwork,
   stageRef: React.RefObject<HTMLElement | null>,
+  /** 작품에 쓸 수 있는 세로 비율 (모바일 히어로 나눔). 바뀌면 기본 시점을 다시 맞추고 부드럽게 옮긴다 */
+  fracY = 1,
 ): number {
   const [fit, setFit] = useState(1);
   const first = useRef(true);
   const lastArt = useRef("");
   const camRef = useRef(cam);
   camRef.current = cam;
+  const fracRef = useRef(fracY);
+  fracRef.current = fracY;
+  const fracKey = Math.round(fracY * 1000);
+  const lastFrac = useRef(fracKey);
   const size = heroCanvasSize(art);
   const artKey = `${art.id}|${size[0]}|${size[1]}`;
   const camKey = `${cam.position.join(",")}|${cam.yaw}|${cam.pitch}|${cam.distance}|${cam.fitArtwork !== false}`;
 
   useEffect(() => {
     if (!controller || !engine) return;
-    const apply = (reason: "art" | "resize" | "cam") => {
+    const apply = (reason: "art" | "resize" | "cam" | "layout") => {
       const c = camRef.current;
-      const k = heroFitScale(c, size, engine.canvasAspect(), controller.camera.shiftX ?? 0);
+      const k = heroFitScale(c, size, engine.canvasAspect(), controller.camera.shiftX ?? 0, fracRef.current);
       setCurrentHeroFit(k);
       const wasHome = controller.atHome();
       controller.setHome(heroPose(c, k));
       if (first.current) controller.reset(false);
-      else if (wasHome) controller.reset(reason === "art");
+      else if (wasHome) controller.reset(reason === "art" || reason === "layout");
       first.current = false;
       engine.requestRender();
       setFit(Math.round(k * 1000) / 1000);
     };
-    apply(lastArt.current && lastArt.current !== artKey ? "art" : "cam");
+    apply(lastArt.current && lastArt.current !== artKey ? "art" : lastFrac.current !== fracKey ? "layout" : "cam");
     lastArt.current = artKey;
+    lastFrac.current = fracKey;
     // 화면 크기: 렌즈 이동(소개글 칸) 계산이 끝난 다음 프레임에
     let raf = 0;
     let initial = true; // observe 직후 한 번 오는 알림은 크기 변화가 아니다 (작품 전환 이동을 끊지 않게)
@@ -255,7 +262,7 @@ export function useHeroHomeFit(
     };
     // size 는 artKey 로 대표된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controller, engine, artKey, camKey, stageRef]);
+  }, [controller, engine, artKey, camKey, stageRef, fracKey]);
 
   return fit;
 }

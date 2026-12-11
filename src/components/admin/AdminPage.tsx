@@ -7,12 +7,13 @@ import SceneInspector from "./SceneInspector";
 import CourseManager from "./CourseManager";
 import KitManager from "./KitManager";
 import MemberManager from "./MemberManager";
+import SiteSettingsManager from "./SiteSettingsManager";
 import OrderManager from "./OrderManager";
 import WorksManager from "./WorksManager";
 import RemoteSyncStatus from "./RemoteSyncStatus";
 import styles from "./admin.module.css";
 
-type Tab = "scene" | "courses" | "kits" | "works" | "orders" | "members";
+type Tab = "scene" | "courses" | "kits" | "works" | "orders" | "members" | "site";
 
 const TABS: [Tab, string][] = [
   ["scene", "렌더링"],
@@ -21,6 +22,7 @@ const TABS: [Tab, string][] = [
   ["works", "수강생 작품"],
   ["orders", "주문"],
   ["members", "회원관리"],
+  ["site", "사이트 설정"],
 ];
 
 export default function AdminPage() {
@@ -77,6 +79,7 @@ export default function AdminPage() {
       {tab === "kits" && <KitManager />}
       {tab === "works" && <WorksManager />}
       {tab === "orders" && <OrderManager key={orderBuyer} initialBuyer={orderBuyer} />}
+      {tab === "site" && <SiteSettingsManager />}
       {tab === "members" && (
         <MemberManager
           onShowOrders={(userId) => {

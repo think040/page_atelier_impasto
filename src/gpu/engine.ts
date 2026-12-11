@@ -70,6 +70,8 @@ export interface CameraState {
   fovY: number; // 도
   /** 화면 가로 렌즈 이동 (NDC, + = 오른쪽). 카메라·회전 중심은 그대로 두고 그림만 옆으로 민다 (히어로: 왼쪽 글과 균형) */
   shiftX?: number;
+  /** 화면 세로 렌즈 이동 (NDC, + = 위). 모바일 히어로: 소개글이 위로 올라가면 그림을 아래로 */
+  shiftY?: number;
 }
 
 export interface Controller {
@@ -1240,7 +1242,7 @@ export class Engine {
     const cam = this.controller?.camera;
     if (!cam) return null;
     const t = Math.tan((cam.fovY * DEG) / 2);
-    const local: float3 = [(ndcX - (cam.shiftX ?? 0)) * t * this.aspect, ndcY * t, 1];
+    const local: float3 = [(ndcX - (cam.shiftX ?? 0)) * t * this.aspect, (ndcY - (cam.shiftY ?? 0)) * t, 1];
     return { origin: cam.position, dir: f3.normalize(this.math.rotate(cam.rotation, local)) };
   }
 
@@ -1573,6 +1575,9 @@ export class Engine {
     // 렌즈 이동: clip.x += shiftX · clip.w (열 우선 행렬의 x 행에 w 행을 더함 — 원근·깊이는 그대로)
     const shift = cam.shiftX ?? 0;
     if (shift) for (let c = 0; c < 4; c++) this.proj[c * 4] += shift * this.proj[c * 4 + 3];
+    // 세로도 같은 방식: clip.y += shiftY · clip.w
+    const shiftY = cam.shiftY ?? 0;
+    if (shiftY) for (let c = 0; c < 4; c++) this.proj[c * 4 + 1] += shiftY * this.proj[c * 4 + 3];
     this.math.mul(this.proj, this.view, this.viewProj);
     this.writeFrame(this.frameMain, this.view, this.viewProj, cam.position, false, time);
 

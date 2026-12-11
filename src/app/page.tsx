@@ -7,7 +7,8 @@ import { ScrollHint, ScrollProgress } from "@/components/home/ScrollCues";
 import Reveal from "@/components/site/Reveal";
 import RevealTitle from "@/components/site/RevealTitle";
 import SiteData from "@/components/site/SiteData";
-import { getSiteSettings } from "@/lib/queries/public";
+import InfoText from "@/components/site/InfoText";
+import { getSiteInfo, getSiteSettings } from "@/lib/queries/public";
 import styles from "./home.module.css";
 
 const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
@@ -15,16 +16,16 @@ const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
 // 카피 근거: docs/04-copy-empathy.md → docs/05-atelier-renewal.md (빛 공해 → 촉각 정화 → 새로운 시각·기억)
 export default async function Home() {
   // 관리자가 저장한 렌더링 설정 (캐시 · 저장하면 갱신)
-  const settings = await getSiteSettings();
+  const [settings, info] = await Promise.all([getSiteSettings(), getSiteInfo()]);
   return (
     <>
       {/* ── 히어로: 3D 작품 감상실 위에 소개글 ── */}
       <section id="hero" className={styles.hero}>
         <SiteData value={{ settings }}>
-          <HeroView>
+          <HeroView info={info}>
             <div className={styles.heroText}>
               <p className={`${styles.heroKicker} ${styles.rise}`} style={step(0)}>
-                IMPASTO ATELIER · 성수
+                <InfoText info={info} field="heroKicker" />
               </p>
               <RevealTitle as="h1" eager lines={["화면의 빛에서,", "잠시 로그아웃."]} />
               <p className={`${styles.heroLead} ${styles.rise}`} style={step(4)}>
@@ -243,11 +244,21 @@ export default async function Home() {
         <Reveal as="dl" index={2}>
           <div>
             <dt>주소</dt>
-            <dd>서울 성동구 성수이로 00, 2층 (샘플 주소)</dd>
+            <dd>
+              <InfoText info={info} field="address" /> (샘플 주소)
+            </dd>
           </div>
           <div>
             <dt>운영</dt>
-            <dd>화–일 11:00–21:00 · 월요일 휴무</dd>
+            <dd>
+              <InfoText info={info} field="hours" />
+            </dd>
+          </div>
+          <div>
+            <dt>문의</dt>
+            <dd>
+              <InfoText info={info} field="phone" /> (샘플 번호)
+            </dd>
           </div>
           <div>
             <dt>준비물</dt>

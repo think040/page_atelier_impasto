@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import SiteData from "@/components/site/SiteData";
 import GalleryView from "@/components/three/GalleryView";
-import { getExhibitionArtworks, getSiteSettings } from "@/lib/queries/public";
-import { ARTIST } from "@/scene/artworks";
+import { getExhibitionArtworks, getSiteInfo, getSiteSettings } from "@/lib/queries/public";
 import { og } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -13,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ExhibitionPage() {
-  const [artworks, settings] = await Promise.all([getExhibitionArtworks(), getSiteSettings()]);
+  const [artworks, settings, info] = await Promise.all([getExhibitionArtworks(), getSiteSettings(), getSiteInfo()]);
   return (
     <>
       {/* 3D 캔버스는 화면 낭독기·검색 로봇이 읽지 못하므로 같은 작품 정보를 글로도 제공 */}
@@ -21,7 +20,7 @@ export default async function ExhibitionPage() {
         <h1>전시실 · 손끝의 기록</h1>
         <h2>전시 작품 목록</h2>
         <p>
-          {ARTIST.name} 작가의 임파스토 유화 {artworks.length}점을 3D 복도에서 감상하는 전시입니다.
+          {info.artist} 작가의 임파스토 유화 {artworks.length}점을 3D 복도에서 감상하는 전시입니다.
         </p>
         <ol>
           {artworks.map((a) => (
@@ -36,7 +35,7 @@ export default async function ExhibitionPage() {
         </ol>
       </section>
       <SiteData value={{ settings, artworks }}>
-        <GalleryView />
+        <GalleryView info={info} />
       </SiteData>
     </>
   );

@@ -423,10 +423,35 @@
   font-size: 12px;
 }
 
+/* 켜고 끄는 버튼: 글자는 그대로, 테두리 링 + 점 (아틀리에 히어로와 같은 모양) */
+.toolBtn {
+  white-space: nowrap;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
 .toolBtnOn {
-  background: #efe8dc;
-  color: #1d1a16;
-  border-color: #efe8dc;
+  border-color: var(--key);
+  box-shadow: 0 0 0 1px rgb(183 207 143 / 45%);
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgb(241 235 225 / 45%);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.toolBtnOn .dot {
+  background: var(--key);
+  border-color: var(--key);
+  box-shadow: 0 0 6px rgb(183 207 143 / 80%);
 }
 
 /* 터치 3D 조작 안내 — 켜져 있을 때만, 모바일에서도 보임 */

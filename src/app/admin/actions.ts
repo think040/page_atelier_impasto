@@ -12,6 +12,7 @@ import { deleteMuxAssetQuietly } from "@/lib/mux";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { todayKst } from "@/lib/courseStatus";
+import { normalizeSiteInfo, siteInfoSchema, type SiteInfo } from "@/lib/siteInfo";
 
 export type AdminResult<T = undefined> = { ok: true; data?: T; remote?: RemoteSync } | { ok: false; error: string };
 
@@ -404,6 +405,25 @@ export async function savePresetFile(scene: "hero" | "gallery", input: unknown):
   if ("error" in ctx) return { ok: false, error: ctx.error! };
   const { error } = await ctx.supabase.from("site_settings").upsert({ key: `presets.${scene}`, value: p.value, updated_by: ctx.user.id });
   if (error) return dbError("프리셋 저장", error);
+  return { ok: true, remote: await expireAndSync(TAG.settings) };
+}
+
+// ── 사이트 정보 (관리자 「사이트 설정」) ──
+export async function loadSiteInfo(): Promise<AdminResult<SiteInfo>> {
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  const { data, error } = await ctx.supabase.from("site_settings").select("value").eq("key", "site.info").maybeSingle();
+  if (error) return dbError("사이트 정보 조회", error);
+  return { ok: true, data: normalizeSiteInfo(data?.value) };
+}
+
+export async function saveSiteInfo(input: unknown): Promise<AdminResult> {
+  const p = parse(siteInfoSchema, input);
+  if ("error" in p) return { ok: false, error: p.error };
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  const { error } = await ctx.supabase.from("site_settings").upsert({ key: "site.info", value: p.value, updated_by: ctx.user.id });
+  if (error) return dbError("사이트 정보 저장", error);
   return { ok: true, remote: await expireAndSync(TAG.settings) };
 }
 

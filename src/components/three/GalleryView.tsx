@@ -13,9 +13,12 @@ import ArtistNoteViewer from "./ArtistNoteViewer";
 import FpsBadge from "./FpsBadge";
 import Loader from "./Loader";
 import styles from "./gallery.module.css";
+import { useSiteInfo } from "@/data/siteInfoStore";
+import { DEFAULT_SITE_INFO, type SiteInfo } from "@/lib/siteInfo";
 
 
-export default function GalleryView() {
+export default function GalleryView({ info: serverInfo = DEFAULT_SITE_INFO }: { info?: SiteInfo }) {
+  const artist = useSiteInfo(serverInfo).artist;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [tour, setTour] = useState<TourState | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
@@ -200,7 +203,8 @@ export default function GalleryView() {
                 aria-pressed={touch3d}
                 title="켜면 손가락으로 자유롭게 둘러보고 이동해요"
               >
-                {touch3d ? "3D 조작 켜짐" : "3D 조작"}
+                <span className={styles.dot} aria-hidden />
+                3D 조작
               </button>
             )}
             {isDesktop && <span className={styles.help}>W A S D 이동 · Q E 높이 · 드래그 회전 · 휠 앞뒤</span>}
@@ -215,7 +219,7 @@ export default function GalleryView() {
       )}
 
       {viewer !== null && (
-        <ArtistNoteViewer artworks={ARTWORKS} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} />
+        <ArtistNoteViewer artist={artist} artworks={ARTWORKS} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} />
       )}
     </div>
   );

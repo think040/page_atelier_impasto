@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import * as actions from "@/app/admin/actions";
 import { courseEnded, todayKst } from "@/lib/courseStatus";
+import { DEFAULT_SITE_INFO, type SiteInfo } from "@/lib/siteInfo";
+import { siteInfoStore } from "./siteInfoStore";
 import * as memberActions from "@/app/admin/member-actions";
 import type { MemberRow } from "@/app/admin/member-actions";
 import { manualRefundOrder, refundOrder } from "@/app/admin/order-actions";
@@ -219,6 +221,17 @@ export const adminApi = {
     live() ? res(await memberActions.revokeEnrollment(userId, courseId)) : mock(() => mockAdmin.revoke(userId, courseId)),
   deleteMember: async (userId: string) => (live() ? res(await memberActions.deleteMember(userId)) : mock(() => mockAdmin.removeMember(userId))),
   refundOrder: async (orderNo: string, reason: string) => (live() ? res(await refundOrder(orderNo, reason)) : mock(() => mockAdmin.refund(orderNo, reason, "toss"))),
+  // ── 사이트 정보 (사이트 설정 탭) ──
+  loadSiteInfo: async (): Promise<{ ok: true; data: SiteInfo } | { ok: false; error: string }> => {
+    if (!live()) return { ok: true, data: siteInfoStore.get() ?? DEFAULT_SITE_INFO };
+    const r = await actions.loadSiteInfo();
+    return r.ok ? { ok: true, data: r.data! } : r;
+  },
+  saveSiteInfo: async (v: SiteInfo) => {
+    const r = live() ? res(await actions.saveSiteInfo(v)) : OK;
+    if (r.ok) siteInfoStore.set(v);
+    return r;
+  },
   manualRefundOrder: async (orderNo: string, reason: string) =>
     live() ? res(await manualRefundOrder(orderNo, reason)) : mock(() => mockAdmin.refund(orderNo, reason, "manual")),
 

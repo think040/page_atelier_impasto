@@ -9,6 +9,8 @@ import { settingsStore, type SceneSettings } from "@/scene/settings";
 import { useSiteSettings } from "@/scene/useSiteSettings";
 import { artworkPaint, changedPaintKeys, omitPaint, PAINT_KEYS, withPaint, type PaintKey } from "@/scene/paintSurface";
 import { useSession } from "@/data/session";
+import { useSiteInfo } from "@/data/siteInfoStore";
+import { DEFAULT_SITE_INFO, type SiteInfo } from "@/lib/siteInfo";
 import { useSceneEngine, type ControllerFactory } from "./useSceneEngine";
 import { useHeroArtwork, useHeroHomeFit } from "./useHeroArtwork";
 import { heroArtworkStore } from "@/scene/heroArtworks";
@@ -23,8 +25,23 @@ import styles from "./hero.module.css";
  * 소개 페이지 히어로: 임파스토 작품 한 점을 위한 3D 감상실 (Raster + Directional + 바닥 반사)
  * 카메라·인스펙터는 <참고1>(page_wgpu_hmap)과 같은 방식. 인스펙터 값은 저장되지 않는 체험용이다.
  */
-export default function HeroView({ children }: { children?: ReactNode }) {
+/** 모바일 나눔 배치: 글을 위로 dy 만큼, 작품은 아래 칸(세로 비율 fracY)의 가운데로 렌즈 이동 shiftY */
+interface SplitLayout {
+  dy: number;
+  /** 옮긴 뒤 글 아래 끝 (그라데이션 기준) */
+  textBottom: number;
+  shiftY: number;
+  fracY: number;
+}
+/** 나눈 뒤 글 위쪽 여백 · 글과 작품 사이 · 작품과 버튼 줄 사이 (px) */
+const SPLIT_TOP = 18;
+const SPLIT_GAP = 10;
+const MOBILE_MQ = "(max-width: 900px)";
+
+export default function HeroView({ children, info: serverInfo = DEFAULT_SITE_INFO }: { children?: ReactNode; info?: SiteInfo }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** 관리자 「사이트 설정」: 모바일에서 글 · 작품을 겹쳐 보여 주는 시간(초) */
+  const introSec = useSiteInfo(serverInfo).heroIntroSec;
   /** 「3D 조작」 — 터치: 손가락으로 회전·줌 / PC: 휠 줌·방향키. 꺼져 있으면 휠·터치·방향키는 페이지 스크롤 (드래그 회전은 늘 됨) */
   const [touch3d, setTouch3d] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -147,7 +164,96 @@ export default function HeroView({ children }: { children?: ReactNode }) {
   }, [h.controller, h.engine, panelOpen, hasOverlay]);
 
   // 기본 시점을 작품 크기·화면 비율에 맞춘다 (렌즈 이동을 정한 뒤 — 그래서 위 효과 다음에 둔다)
-  useHeroHomeFit(h.controller, h.engine, cam, art, stageRef);
+  // ── 모바일: 처음 N초는 글 · 작품을 겹쳐 보여 주고, 이후 글은 위 · 작품은 아래로 나눈다 ──
+  // 만지거나 · 스크롤하거나 · 3D 조작을 켜면 바로 나눈다. 「동작 줄이기」 · 0초면 처음부터 나눈 상태
+  const [mobile, setMobile] = useState(false);
+  const [split, setSplit] = useState(false);
+  const [layout, setLayout] = useState<SplitLayout | null>(null);
+  useEffect(() => {
+    const mq = matchMedia(MOBILE_MQ);
+    const on = () => setMobile(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const splitOn = hasOverlay && mobile && split;
+  // 3D 가 안 되는 기기(사진으로 대신 보여 줌)도 같은 시간 뒤에 나눈다
+  const ready = h.status === "ready" || h.status === "error";
+  useEffect(() => {
+    if (!mobile || split || !hasOverlay) return;
+    const now = () => setSplit(true);
+    if (introSec <= 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return now();
+    const stage = stageRef.current;
+    const onScroll = () => window.scrollY > 8 && now();
+    stage?.addEventListener("pointerdown", now);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    // 시간은 작품이 보이기 시작할 때부터 센다 (로딩 시간은 빼고)
+    const t = ready ? window.setTimeout(now, introSec * 1000) : 0;
+    return () => {
+      stage?.removeEventListener("pointerdown", now);
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(t);
+    };
+  }, [mobile, split, introSec, ready, hasOverlay]);
+  useEffect(() => {
+    if (touch3d) setSplit(true);
+  }, [touch3d]);
+
+  // 나눈 배치 계산 (글 높이 · 버튼 줄 위치는 화면 · 글꼴에 따라 달라서 잰다 — transform 과 무관한 offset 값으로)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!splitOn || !stage) return setLayout(null);
+    const measure = () => {
+      const text = stage.querySelector<HTMLElement>(`.${styles.overlay} > *`);
+      const first = text?.firstElementChild as HTMLElement | null;
+      const last = text?.lastElementChild as HTMLElement | null;
+      if (!text || !first || !last) return;
+      const H = stage.clientHeight;
+      const top = text.offsetTop + first.offsetTop;
+      const bottom = text.offsetTop + last.offsetTop + last.offsetHeight;
+      const dy = SPLIT_TOP - top;
+      const controls = stage.querySelector<HTMLElement>(`.${styles.controls}`);
+      const floor = controls ? controls.offsetTop : H - 72;
+      const from = bottom + dy + SPLIT_GAP;
+      const to = Math.max(from + 40, floor - SPLIT_GAP);
+      const center = (from + to) / 2;
+      setLayout({ dy, textBottom: bottom + dy, shiftY: -((center - H / 2) / (H / 2)), fracY: (to - from) / H });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(stage);
+    const text = stage.querySelector<HTMLElement>(`.${styles.overlay} > *`);
+    if (text) ro.observe(text);
+    return () => ro.disconnect();
+  }, [splitOn, ready]);
+
+  // 작품을 아래 칸으로 (세로 렌즈 이동 — 회전 · 줌 중심은 그대로, 캔버스 크기도 그대로라 다시 그리지 않는다)
+  const targetY = splitOn && layout ? layout.shiftY : 0;
+  useEffect(() => {
+    const ctrl = h.controller;
+    const eng = h.engine;
+    if (!ctrl || !eng) return;
+    const from = ctrl.camera.shiftY ?? 0;
+    if (Math.abs(targetY - from) < 1e-4) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      ctrl.camera.shiftY = targetY;
+      eng.requestRender();
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 800);
+      const e = 1 - (1 - k) ** 3;
+      ctrl.camera.shiftY = from + (targetY - from) * e;
+      eng.requestRender();
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [targetY, h.controller, h.engine]);
+
+  useHeroHomeFit(h.controller, h.engine, cam, art, stageRef, splitOn && layout ? layout.fracY : 1);
 
   // 3D 조작을 켠 채 아래로 스크롤해 히어로가 거의 안 보이면 자동으로 끈다 (돌아왔을 때 휠이 갇히지 않게)
   useEffect(() => {
@@ -183,7 +289,11 @@ export default function HeroView({ children }: { children?: ReactNode }) {
       />
       {/* 3D 위에 겹치는 소개글 (홈에서 넘겨줌). 글 영역은 마우스를 통과시키고, 인스펙터를 열면 비켜 준다 */}
       {children && (
-        <div className={`${styles.overlay} ${panelOpen ? styles.overlayAway : ""}`} aria-hidden={panelOpen || undefined}>
+        <div
+          className={`${styles.overlay} ${splitOn && layout ? styles.overlaySplit : ""} ${panelOpen || (mobile && touch3d) ? styles.overlayAway : ""}`}
+          aria-hidden={panelOpen || undefined}
+          style={layout ? ({ "--split-dy": `${layout.dy}px`, "--split-h": `${layout.textBottom}px` } as React.CSSProperties) : undefined}
+        >
           {children}
         </div>
       )}
@@ -214,7 +324,8 @@ export default function HeroView({ children }: { children?: ReactNode }) {
               aria-pressed={touch3d}
               title={touch3d ? "끄면 휠·방향키가 다시 페이지를 스크롤해요" : "켜면 휠로 가까이 보고, 방향키·WASD 로 움직일 수 있어요"}
             >
-              {touch3d ? "3D 조작 켜짐" : "3D 조작"}
+              <span className={styles.dot} aria-hidden />
+              3D 조작
             </button>
             <button className={styles.chip} onClick={() => h.controller?.reset(true)}>
               기본 시점
@@ -230,6 +341,7 @@ export default function HeroView({ children }: { children?: ReactNode }) {
                 aria-expanded={infoOpen}
                 title="지금 작품의 설명 · 원작 · 출처"
               >
+                <span className={styles.dot} aria-hidden />
                 작품 설명
               </button>
             )}
