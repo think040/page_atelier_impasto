@@ -41,7 +41,7 @@ export default function VideoPlayer({ lessonId, title, courseSlug }: { lessonId:
             로그인
           </Link>
         )}
-        {r.reason === "locked" && (
+        {(r.reason === "locked" || r.reason === "expired") && (
           <Link href={`/class/${courseSlug}`} className="btn btn-sm" style={{ marginTop: 12 }}>
             수강 신청하러 가기
           </Link>

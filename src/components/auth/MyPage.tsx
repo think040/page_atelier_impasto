@@ -6,12 +6,15 @@ import { useClassroom } from "@/data/classroom";
 import { won } from "@/lib/format";
 import { signOut, useSession } from "@/data/session";
 import { formatSchedule } from "@/components/class/CourseDetail";
+import { dateDots, expiryOf } from "@/lib/courseStatus";
+import { useNowMinute } from "@/lib/useToday";
 import styles from "@/components/payment/payment.module.css";
 
 export default function MyPage() {
   const { user, ready } = useSession();
   const router = useRouter();
   const room = useClassroom();
+  const now = useNowMinute();
 
   if (!ready) {
     return (
@@ -52,8 +55,9 @@ export default function MyPage() {
       {room.error && <p style={{ color: "#b3261e" }}>{room.error}</p>}
       {room.ready && room.items.length === 0 && <p style={{ color: "var(--ink-2)" }}>아직 신청한 클래스가 없어요.</p>}
       <ul className={styles.lines}>
-        {room.items.map(({ course: c, lessonId: sched }) => {
+        {room.items.map(({ course: c, lessonId: sched, expiresAt }) => {
           const lessons = c!.sections.flatMap((s) => s.lessons);
+          const exp = now === null ? { expired: false, daysLeft: null } : expiryOf(expiresAt, now);
           const n = lessons.filter((l) => done(l.id)).length;
           const lesson = lessons.find((l) => l.id === sched);
           return (
@@ -65,13 +69,18 @@ export default function MyPage() {
                 {c!.type === "online" ? (
                   <small>
                     진도 {n}/{lessons.length}
+                    {expiresAt && (exp.expired ? ` · 수강 기간 만료 (${dateDots(expiresAt)})` : ` · ${dateDots(expiresAt)}까지${exp.daysLeft !== null ? ` (D-${exp.daysLeft})` : ""}`)}
                   </small>
                 ) : (
                   <small>{lesson?.schedule ? formatSchedule(lesson.schedule) : lessons[0]?.schedule ? `첫 수업 ${formatSchedule(lessons[0].schedule)}` : ""}</small>
                 )}
               </div>
               <div className={styles.lineRight}>
-                {c!.type === "online" ? (
+                {c!.type === "online" && exp.expired ? (
+                  <Link className="btn btn-sm btn-ghost" href={`/class/${c!.slug}`}>
+                    다시 신청
+                  </Link>
+                ) : c!.type === "online" ? (
                   <Link className="btn btn-sm" href={`/class/${c!.slug}/learn/${lessons.find((l) => !done(l.id))?.id ?? lessons[0].id}`}>
                     이어 보기
                   </Link>

@@ -38,6 +38,7 @@ export function toCourse(c: Row): Course {
     level: (["입문", "초급", "중급"].includes(str(c.level)) ? c.level : "입문") as Course["level"],
     capacity: (c.capacity as number | null) ?? undefined,
     place: (c.place as string | null) ?? undefined,
+    accessDays: (c.access_days as number | null) ?? undefined,
     kitIds: kits.map((k) => str(k.kit_id)),
     sections: sections.map((s) => ({
       id: str(s.id),
@@ -67,7 +68,7 @@ export function toKit(k: Row): Kit {
 }
 
 export const COURSE_SELECT =
-  "id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, published, sort_order, created_at, updated_at," +
+  "id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, access_days, published, sort_order, created_at, updated_at," +
   " sections(id, title, sort_order, lessons(id, title, duration_min, preview, video_status, schedule_date, start_time, end_time, place, note, sort_order))," +
   " course_kits(kit_id, sort_order)";
 

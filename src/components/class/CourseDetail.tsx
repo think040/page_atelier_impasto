@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { cart } from "@/data/db";
-import { useEnrolled } from "@/data/enrollment";
+import { useEnrollment } from "@/data/enrollment";
+import { useSeats } from "@/data/seats";
 import type { Course, Kit, Lesson, Schedule } from "@/data/types";
+import { accessLabel, courseEnded, dateDots, lessonEnded, seatsTaken, type SeatMap } from "@/lib/courseStatus";
 import { won } from "@/lib/format";
+import { useTodayKst } from "@/lib/useToday";
 import { lessonCount } from "./ClassCard";
 import styles from "./class.module.css";
 
@@ -19,20 +22,38 @@ export function formatSchedule(s: Schedule) {
 }
 
 /** 클래스 상세. 내용은 서버가 넘겨준다(검색에 노출) — 회차 선택·장바구니·수강 여부만 브라우저에서 */
-export default function CourseDetail({ course, kits }: { course: Course; kits: Kit[] }) {
+export default function CourseDetail({ course, kits, seats }: { course: Course; kits: Kit[]; seats?: SeatMap }) {
   const router = useRouter();
   const [pick, setPick] = useState<string>("");
   const [withKits, setWithKits] = useState<string[]>([]);
-  const isEnrolled = useEnrolled(course.id);
+  const mine = useEnrollment(course.id);
+  const isEnrolled = mine.active;
+  const today = useTodayKst();
+  const seatMap = useSeats(seats);
   const offline = course.type === "offline";
+  const ended = today !== null && courseEnded(course, today);
+  const cap = course.capacity;
+  /** 회차별 상태: 지남 · 정원 참 */
+  const lessonState = (l: Lesson) => {
+    const past = today !== null && lessonEnded(l, today);
+    const taken = seatsTaken(seatMap, course, l.id);
+    return { past, taken, full: !!cap && taken >= cap };
+  };
+  const totalTaken = seatsTaken(seatMap, course);
+  const regularFull = offline && !!cap && totalTaken >= cap;
   // 오프라인 원데이(섹션 1개, 회차별 선택) vs 정규(전 회차 수강)
   const pickOne = offline && course.sections.length === 1 && course.sections[0].lessons.length > 1;
   const relatedKits = course.kitIds.map((id) => kits.find((k) => k.id === id)).filter((k): k is Kit => !!k);
   const firstLesson = course.sections[0]?.lessons[0];
   const totalMin = course.sections.flatMap((s) => s.lessons).reduce((n, l) => n + l.durationMin, 0);
 
+  // 고른 회차가 그사이 지나거나 마감되면 선택을 푼다
+  const pickedLesson = pickOne ? course.sections[0].lessons.find((l) => l.id === pick) : undefined;
+  const pickValid = !pickOne || (pickedLesson && !lessonState(pickedLesson).past && !lessonState(pickedLesson).full);
+  const closed = ended || (offline && !pickOne && regularFull);
+
   const addToCart = () => {
-    if (pickOne && !pick) return;
+    if (!pickValid || closed) return;
     cart.add({ kind: "course", id: course.id, qty: 1, scheduleId: pickOne ? pick : undefined });
     withKits.forEach((id) => cart.add({ kind: "kit", id, qty: 1 }));
     router.push("/cart");
@@ -64,7 +85,13 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
                   <span>{sec.lessons.length}개</span>
                 </div>
                 {sec.lessons.map((l) => (
-                  <LessonRow key={l.id} lesson={l} offline={offline} href={!offline && (l.preview || isEnrolled) ? `/class/${course.slug}/learn/${l.id}` : undefined} />
+                  <LessonRow
+                    key={l.id}
+                    lesson={l}
+                    offline={offline}
+                    past={offline && lessonState(l).past}
+                    href={!offline && (l.preview || isEnrolled) ? `/class/${course.slug}/learn/${l.id}` : undefined}
+                  />
                 ))}
               </div>
             ))}
@@ -95,7 +122,10 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
               </div>
               <div className={styles.sideRow}>
                 <span>정원</span>
-                <span>회차당 {course.capacity}명</span>
+                <span>
+                  {!cap ? "제한 없음" : pickOne ? `회차당 ${cap}명` : `신청 ${totalTaken} / ${cap}명`}
+                  {!pickOne && regularFull && <strong className={styles.seatFull}> · 마감</strong>}
+                </span>
               </div>
               <div className={styles.sideRow}>
                 <span>{pickOne ? "소요 시간" : "총 회차"}</span>
@@ -112,7 +142,7 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
               </div>
               <div className={styles.sideRow}>
                 <span>수강 기간</span>
-                <span>결제일부터 1년</span>
+                <span>{accessLabel(course.accessDays)}</span>
               </div>
             </>
           )}
@@ -121,15 +151,22 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
         {pickOne && (
           <div className={styles.radioList} role="radiogroup" aria-label="회차 선택">
             <p style={{ fontSize: 13, fontWeight: 600 }}>회차 선택</p>
-            {course.sections[0].lessons.map((l) => (
-              <label key={l.id} className={`${styles.radio} ${pick === l.id ? styles.radioOn : ""}`}>
-                <input type="radio" name="schedule" value={l.id} checked={pick === l.id} onChange={() => setPick(l.id)} />
-                <span className={styles.schedule}>
-                  {l.schedule ? formatSchedule(l.schedule) : l.title}
-                  <small>{l.title}</small>
-                </span>
-              </label>
-            ))}
+            {course.sections[0].lessons.map((l) => {
+              const st = lessonState(l);
+              const off = st.past || st.full;
+              return (
+                <label key={l.id} className={`${styles.radio} ${pick === l.id && !off ? styles.radioOn : ""} ${off ? styles.radioEnded : ""}`}>
+                  <input type="radio" name="schedule" value={l.id} checked={pick === l.id && !off} disabled={off} onChange={() => setPick(l.id)} />
+                  <span className={styles.schedule}>
+                    {l.schedule ? formatSchedule(l.schedule) : l.title}
+                    <small>{l.title}</small>
+                  </span>
+                  <span className={`${styles.seatNote} ${st.full && !st.past ? styles.seatFull : ""}`}>
+                    {st.past ? "종료" : st.full ? "마감" : cap ? `신청 ${st.taken}/${cap}` : ""}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
 
@@ -156,19 +193,36 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
           </div>
         )}
 
+        {mine.expired && (
+          <div className={styles.expiredBox} role="status">
+            <strong>수강 기간이 끝났어요</strong>
+            <span>{mine.expiresAt ? `${dateDots(mine.expiresAt)}까지 수강할 수 있었어요.` : ""} 다시 신청하면 처음부터 새 기간으로 볼 수 있어요.</span>
+          </div>
+        )}
         {isEnrolled ? (
           offline ? (
             <p className="tag tag-accent" style={{ justifySelf: "start" }}>
               신청 완료
             </p>
           ) : (
-            <Link className="btn" href={`/class/${course.slug}/learn/${firstLesson?.id}`}>
-              강의실 입장
-            </Link>
+            <>
+              <Link className="btn" href={`/class/${course.slug}/learn/${firstLesson?.id}`}>
+                강의실 입장
+              </Link>
+              {mine.expiresAt && (
+                <p className={styles.notice} style={{ marginTop: -4 }}>
+                  수강 기간: {dateDots(mine.expiresAt)}까지{mine.daysLeft !== null ? ` (D-${mine.daysLeft})` : ""}
+                </p>
+              )}
+            </>
           )
+        ) : closed ? (
+          <button className="btn" disabled>
+            {ended ? "종료된 클래스" : "정원 마감"}
+          </button>
         ) : (
-          <button className="btn btn-key" onClick={addToCart} disabled={pickOne && !pick}>
-            {offline ? "신청하기" : "수강 신청"}
+          <button className="btn btn-key" onClick={addToCart} disabled={!pickValid}>
+            {mine.expired ? "다시 수강 신청" : offline ? "신청하기" : "수강 신청"}
           </button>
         )}
         <p className={styles.notice}>
@@ -181,7 +235,7 @@ export default function CourseDetail({ course, kits }: { course: Course; kits: K
   );
 }
 
-function LessonRow({ lesson, offline, href }: { lesson: Lesson; offline: boolean; href?: string }) {
+function LessonRow({ lesson, offline, past, href }: { lesson: Lesson; offline: boolean; past?: boolean; href?: string }) {
   const body = (
     <>
       <span className={styles.schedule}>
@@ -193,6 +247,7 @@ function LessonRow({ lesson, offline, href }: { lesson: Lesson; offline: boolean
         )}
       </span>
       <span className={styles.lessonMeta}>
+        {past && <span className="tag">종료</span>}
         {!offline && lesson.preview && <span className="tag tag-slate">미리보기</span>}
         {!offline && lesson.videoStatus !== undefined && lesson.videoStatus !== "ready" && <span className="tag">준비 중</span>}
         {lesson.durationMin}분

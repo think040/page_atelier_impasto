@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import ClassList from "@/components/class/ClassList";
 import JsonLd from "@/components/seo/JsonLd";
-import { getCourses, getKits } from "@/lib/queries/public";
+import { getCourses, getKits, getSeatCounts } from "@/lib/queries/public";
 import { breadcrumbLd, courseListLd, og } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ClassPage() {
-  const [courses, kits] = await Promise.all([getCourses(), getKits()]);
+  const [courses, kits, seats] = await Promise.all([getCourses(), getKits(), getSeatCounts()]);
   return (
     <>
       <JsonLd
@@ -24,7 +24,7 @@ export default async function ClassPage() {
           ]),
         ]}
       />
-      <ClassList courses={courses} kits={kits} />
+      <ClassList courses={courses} kits={kits} seats={seats} />
     </>
   );
 }

@@ -12,7 +12,7 @@ import type { Course, Order } from "./types";
 export interface Classroom {
   ready: boolean;
   error: string;
-  items: { course: Course; lessonId?: string }[];
+  items: { course: Course; lessonId?: string; expiresAt?: string | null }[];
   done: Set<string>;
   orders: Order[];
 }
@@ -29,7 +29,7 @@ export function useClassroom(): Classroom {
       const { createClient } = await import("@/lib/supabase/client");
       const sb = createClient();
       const [en, pr, od] = await Promise.all([
-        sb.from("enrollments").select("course_id, lesson_id, created_at").eq("user_id", user.id).order("created_at", { ascending: false }),
+        sb.from("enrollments").select("course_id, lesson_id, expires_at, created_at").eq("user_id", user.id).order("created_at", { ascending: false }),
         sb.from("lesson_progress").select("lesson_id").eq("user_id", user.id).eq("done", true),
         sb.from("orders").select("id, order_no, user_id, items, amount, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50),
       ]);
@@ -44,7 +44,7 @@ export function useClassroom(): Classroom {
         ready: true,
         error: err ? "일부 정보를 불러오지 못했어요." : "",
         items: (en.data ?? [])
-          .map((e) => ({ course: courses.get(e.course_id as string)!, lessonId: (e.lesson_id as string | null) ?? undefined }))
+          .map((e) => ({ course: courses.get(e.course_id as string)!, lessonId: (e.lesson_id as string | null) ?? undefined, expiresAt: (e.expires_at as string | null) ?? null }))
           .filter((x) => x.course),
         done: new Set((pr.data ?? []).map((p) => p.lesson_id as string)),
         orders: ((od.data ?? []) as Row[]).map((o) => ({
@@ -73,8 +73,8 @@ export function useClassroom(): Classroom {
       .filter((e) => e.userId === user.id)
       .map((e) => {
         const course = db.courses.find((c) => c.id === e.courseId)!;
-        const sched = orders.flatMap((o) => o.items).find((i) => i.id === e.courseId)?.scheduleId;
-        return { course, lessonId: sched };
+        const sched = e.lessonId ?? orders.flatMap((o) => o.items).find((i) => i.id === e.courseId)?.scheduleId;
+        return { course, lessonId: sched, expiresAt: e.expiresAt ?? null };
       })
       .filter((x) => x.course),
     done: new Set(db.progress.filter((p) => p.userId === user.id && p.done).map((p) => p.lessonId)),

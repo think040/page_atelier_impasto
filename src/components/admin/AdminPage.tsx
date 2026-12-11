@@ -6,12 +6,13 @@ import { authMode, useSession } from "@/data/session";
 import SceneInspector from "./SceneInspector";
 import CourseManager from "./CourseManager";
 import KitManager from "./KitManager";
+import MemberManager from "./MemberManager";
 import OrderManager from "./OrderManager";
 import WorksManager from "./WorksManager";
 import RemoteSyncStatus from "./RemoteSyncStatus";
 import styles from "./admin.module.css";
 
-type Tab = "scene" | "courses" | "kits" | "works" | "orders";
+type Tab = "scene" | "courses" | "kits" | "works" | "orders" | "members";
 
 const TABS: [Tab, string][] = [
   ["scene", "렌더링"],
@@ -19,11 +20,18 @@ const TABS: [Tab, string][] = [
   ["kits", "DIY 키트"],
   ["works", "수강생 작품"],
   ["orders", "주문"],
+  ["members", "회원관리"],
 ];
 
 export default function AdminPage() {
   const { user, ready } = useSession();
   const [tab, setTab] = useState<Tab>("scene");
+  /** 회원관리 → 주문 탭으로 갈 때 그 회원의 주문만 (탭을 직접 누르면 해제) */
+  const [orderBuyer, setOrderBuyer] = useState("");
+  const go = (k: Tab) => {
+    setOrderBuyer("");
+    setTab(k);
+  };
 
   if (!ready) {
     return (
@@ -49,7 +57,7 @@ export default function AdminPage() {
     <div className={styles.wrap}>
       <nav className={styles.tabs}>
         {TABS.map(([k, label]) => (
-          <button key={k} className={tab === k ? styles.tabOn : ""} onClick={() => setTab(k)}>
+          <button key={k} className={tab === k ? styles.tabOn : ""} onClick={() => go(k)}>
             {label}
           </button>
         ))}
@@ -68,7 +76,15 @@ export default function AdminPage() {
       {tab === "courses" && <CourseManager />}
       {tab === "kits" && <KitManager />}
       {tab === "works" && <WorksManager />}
-      {tab === "orders" && <OrderManager />}
+      {tab === "orders" && <OrderManager key={orderBuyer} initialBuyer={orderBuyer} />}
+      {tab === "members" && (
+        <MemberManager
+          onShowOrders={(userId) => {
+            setOrderBuyer(userId);
+            setTab("orders");
+          }}
+        />
+      )}
     </div>
   );
 }

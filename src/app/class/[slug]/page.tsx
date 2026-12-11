@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import CourseDetail from "@/components/class/CourseDetail";
 import DetailSkeleton from "@/components/class/DetailSkeleton";
 import JsonLd from "@/components/seo/JsonLd";
-import { getCourse, getCourses, getKits } from "@/lib/queries/public";
+import { getCourse, getCourses, getKits, getSeatCounts } from "@/lib/queries/public";
 import { breadcrumbLd, clip, courseLd, og } from "@/lib/seo";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -44,7 +44,7 @@ export default function Page({ params }: Props) {
 /** 주소(slug)에 따라 달라지는 부분 — Suspense 안에서 params 를 읽는다 */
 async function CourseContent({ params }: Props) {
   const { slug } = await params;
-  const [course, kits] = await Promise.all([getCourse(slug), getKits()]);
+  const [course, kits, seats] = await Promise.all([getCourse(slug), getKits(), getSeatCounts()]);
   if (!course) notFound();
 
   return (
@@ -59,7 +59,7 @@ async function CourseContent({ params }: Props) {
           ]),
         ]}
       />
-      <CourseDetail course={course} kits={kits} />
+      <CourseDetail course={course} kits={kits} seats={seats} />
     </>
   );
 }

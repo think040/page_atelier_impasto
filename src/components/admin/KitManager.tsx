@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { adminApi, useAdminKits, type Result } from "@/data/adminRepo";
 import { uid } from "@/data/db";
 import type { Kit } from "@/data/types";
 import { won } from "@/lib/format";
 import { ImageInput, ImageList } from "./ImageInput";
+import { Chips, ListTools, matchAll } from "./ListTools";
 import styles from "./admin.module.css";
 import { NumInput } from "@/components/ui/NumInput";
 
@@ -22,11 +23,64 @@ const blank = (): Kit => ({
   published: false,
 });
 
+type PubF = "all" | "on" | "off";
+type StockF = "all" | "out" | "low" | "in";
+type Sort = "order" | "priceDesc" | "priceAsc" | "stockAsc" | "stockDesc" | "name";
+const SORTS: [Sort, string][] = [
+  ["order", "기본 순서"],
+  ["stockAsc", "재고 적은순"],
+  ["stockDesc", "재고 많은순"],
+  ["priceDesc", "가격 높은순"],
+  ["priceAsc", "가격 낮은순"],
+  ["name", "이름순"],
+];
+/** 「재고 적음」 기준 */
+const LOW = 5;
+
 export default function KitManager() {
   const { list, loading, error, reload } = useAdminKits();
   const [editing, setEditing] = useState<Kit | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+  const [pub, setPub] = useState<PubF>("all");
+  const [stock, setStock] = useState<StockF>("all");
+  const [sort, setSort] = useState<Sort>("order");
+  const dq = useDeferredValue(q);
+
+  const shown = useMemo(() => {
+    const out = list.filter((k) => {
+      if (pub !== "all" && k.published !== (pub === "on")) return false;
+      if (stock === "out" && k.stock > 0) return false;
+      if (stock === "low" && (k.stock === 0 || k.stock > LOW)) return false;
+      if (stock === "in" && k.stock === 0) return false;
+      return matchAll(dq, k.name, k.slug, k.description, ...k.contents);
+    });
+    const by: Record<Sort, ((a: Kit, b: Kit) => number) | null> = {
+      order: null,
+      stockAsc: (a, b) => a.stock - b.stock,
+      stockDesc: (a, b) => b.stock - a.stock,
+      priceDesc: (a, b) => b.price - a.price,
+      priceAsc: (a, b) => a.price - b.price,
+      name: (a, b) => a.name.localeCompare(b.name, "ko"),
+    };
+    return by[sort] ? out.slice().sort(by[sort]!) : out;
+  }, [list, dq, pub, stock, sort]);
+  const filtered = q || pub !== "all" || stock !== "all";
+
+  /** 삭제: 환불되지 않은 결제 주문에 들어 있으면 한 번 더 확인 (주문 기록 · 주문 당시 이름은 그대로 남음) */
+  const remove = async (k: Kit) => {
+    setBusy(true);
+    setMsg("");
+    const chk = await adminApi.checkKitDelete(k);
+    setBusy(false);
+    if (!chk.ok) return setMsg(chk.error);
+    const paid = chk.data.paid;
+    const text = paid
+      ? `'${k.name}' 키트가 환불되지 않은 결제 주문 ${paid}건에 들어 있어요.\n\n아직 배송 전이면 먼저 주문 탭에서 환불하세요. 배송까지 끝난 주문이면 삭제해도 주문 기록(주문 당시 상품명·가격)은 그대로 남아요.\n\n그래도 삭제할까요? 되돌릴 수 없어요.`
+      : `'${k.name}' 키트를 삭제할까요? 되돌릴 수 없어요.`;
+    if (confirm(text)) await run(() => adminApi.deleteKit(k, paid > 0), "삭제했어요");
+  };
 
   const run = async (fn: () => Promise<Result>, ok: string) => {
     setBusy(true);
@@ -113,11 +167,26 @@ export default function KitManager() {
           + 키트
         </button>
       </div>
+      <ListTools
+        q={q}
+        onQ={setQ}
+        placeholder="검색: 이름 · 주소 · 설명 · 구성품"
+        sort={sort}
+        sorts={SORTS}
+        onSort={(v) => setSort(v as Sort)}
+        shown={shown.length}
+        total={list.length}
+        onReset={filtered ? () => (setQ(""), setPub("all"), setStock("all")) : undefined}
+      >
+        <Chips g={{ label: "공개", value: pub, onChange: setPub, options: [["all", "공개 전체"], ["on", "공개"], ["off", "비공개"]] }} />
+        <Chips g={{ label: "재고", value: stock, onChange: setStock, options: [["all", "재고 전체"], ["out", "품절"], ["low", `${LOW}개 이하`], ["in", "재고 있음"]] }} />
+      </ListTools>
       <div className={styles.statusBar} role="status">
         {loading && <span>불러오는 중…</span>}
         {error && <span className={styles.errText}>{error}</span>}
         {msg && <span>{msg}</span>}
       </div>
+      <div className={styles.tableScroll}>
       <table className={styles.table}>
         <thead>
           <tr>
@@ -130,7 +199,7 @@ export default function KitManager() {
           </tr>
         </thead>
         <tbody>
-          {list.map((k) => (
+          {shown.map((k) => (
             <tr key={k.id}>
               <td>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -140,7 +209,7 @@ export default function KitManager() {
                 <strong>{k.name}</strong>
               </td>
               <td>{won(k.price)}</td>
-              <td>{k.stock}</td>
+              <td className={k.stock === 0 ? styles.errText : undefined}>{k.stock === 0 ? "품절" : k.stock}</td>
               <td>
                 <input type="checkbox" checked={k.published} disabled={busy} onChange={(e) => run(() => adminApi.setKitPublished(k, e.target.checked), e.target.checked ? "공개했어요" : "비공개로 바꿨어요")} />
               </td>
@@ -148,7 +217,7 @@ export default function KitManager() {
                 <button className="btn btn-sm btn-ghost" onClick={() => setEditing(k)}>
                   편집
                 </button>
-                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => confirm(`'${k.name}' 키트를 삭제할까요? 되돌릴 수 없어요.`) && run(() => adminApi.deleteKit(k), "삭제했어요")}>
+                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => remove(k)}>
                   삭제
                 </button>
               </td>
@@ -156,6 +225,8 @@ export default function KitManager() {
           ))}
         </tbody>
       </table>
+      </div>
+      {!loading && list.length > 0 && shown.length === 0 && <p className={styles.muted}>조건에 맞는 키트가 없어요.</p>}
     </div>
   );
 }

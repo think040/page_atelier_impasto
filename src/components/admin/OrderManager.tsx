@@ -3,8 +3,7 @@
 // 주문 전체를 탭을 열 때 한 번 읽고(adminRepo.loadOrders), 이후 계산은 모두 브라우저에서 한다.
 
 import { useDeferredValue, useMemo, useState } from "react";
-import { refundOrder } from "@/app/admin/order-actions";
-import { useAdminCourses, useAdminKits, useAdminOrders } from "@/data/adminRepo";
+import { adminApi, useAdminCourses, useAdminKits, useAdminOrders } from "@/data/adminRepo";
 import { resetDb } from "@/data/db";
 import { authMode } from "@/data/session";
 import type { Course, Kit, Lesson, Order } from "@/data/types";
@@ -116,13 +115,13 @@ interface Row {
   hay: string;
 }
 
-export default function OrderManager() {
+export default function OrderManager({ initialBuyer = "" }: { initialBuyer?: string }) {
   const { list: orders, loading, error, reload } = useAdminOrders();
   const { list: courses } = useAdminCourses();
   const { list: kits } = useAdminKits();
   const live = authMode === "supabase";
 
-  const [f, setF] = useState<Filters>(EMPTY);
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, buyer: initialBuyer }));
   const [sort, setSort] = useState<Sort>("new");
   const [view, setView] = useState<View>("list");
   const [shown, setShown] = useState(PAGE);
@@ -184,7 +183,7 @@ export default function OrderManager() {
   const buyerName = useMemo(() => {
     if (!f.buyer) return "";
     const o = orders.find((x) => x.userId === f.buyer);
-    return o?.buyerName || "(이름 없음)";
+    return o ? o.buyerName || "(이름 없음)" : orders.length ? "(주문 없음)" : "…";
   }, [f.buyer, orders]);
 
   // ── 필터 ──
@@ -261,9 +260,27 @@ export default function OrderManager() {
     if (reason === null) return;
     setBusy(orderNo);
     setMsg("");
-    const r = await refundOrder(orderNo, reason);
+    const r = await adminApi.refundOrder(orderNo, reason);
     setBusy(null);
     setMsg(r.ok ? `${orderNo} 환불했어요` : r.error);
+    if (r.ok) await reload();
+  };
+
+  /** 직접 환불: 토스는 건드리지 않고 주문만 정리 (관리자가 계좌이체 등으로 돌려준 경우) */
+  const manualRefund = async (o: Order) => {
+    const toss = Boolean(o.method) && live;
+    const reason = prompt(
+      `[직접 환불] ${won(o.amount)}
+${toss ? "⚠ 이 주문은 토스로 결제됐어요. 직접 환불은 토스 결제를 취소하지 않습니다 — 카드 결제는 그대로 남아요. 토스로 돌려주려면 「환불」 버튼을 쓰세요.\n\n" : ""}수강생에게 직접(계좌이체·현금 등) 돌려준 뒤에 누르세요. 주문이 「취소·환불」로 바뀌고, 수강 신청이 취소되며 키트 재고가 돌아옵니다.
+환불 사유 · 방법을 입력해 주세요.`,
+      "계좌이체로 직접 환불",
+    );
+    if (reason === null) return;
+    setBusy(o.id);
+    setMsg("");
+    const r = await adminApi.manualRefundOrder(o.id, reason);
+    setBusy(null);
+    setMsg(r.ok ? `${o.id} 직접 환불로 처리했어요` : r.error);
     if (r.ok) await reload();
   };
 
@@ -497,7 +514,7 @@ export default function OrderManager() {
                   <th>배송지</th>
                   <th>금액</th>
                   <th>상태</th>
-                  {live && <th />}
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -557,22 +574,34 @@ export default function OrderManager() {
                         {!live && o.status === "paid" && "(목업)"}
                       </span>
                       {o.method && <small> · {o.method}</small>}
-                      {o.failureMessage && o.status !== "paid" && (
+                      {o.status === "canceled" && o.refundMethod && (
+                        <>
+                          <br />
+                          <span className={`${styles.refundTag} ${o.refundMethod === "manual" ? styles.refundManual : ""}`}>{o.refundMethod === "manual" ? "직접 환불" : "토스 환불"}</span>
+                          {o.cancelReason && <small> {o.cancelReason}</small>}
+                        </>
+                      )}
+                      {o.failureMessage && o.status !== "paid" && !o.refundMethod && (
                         <>
                           <br />
                           <small>{o.failureMessage}</small>
                         </>
                       )}
                     </td>
-                    {live && (
-                      <td>
-                        {o.status === "paid" && (
-                          <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => refund(o.id, o.amount)}>
-                            {busy === o.id ? "환불 중…" : "환불"}
+                    <td className={styles.actionsCell}>
+                      {o.status === "paid" && (
+                        <span className={styles.refundBtns}>
+                          {(live ? Boolean(o.method) : true) && (
+                            <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => refund(o.id, o.amount)} title="토스 결제를 전액 취소하고 주문을 정리합니다">
+                              {busy === o.id ? "처리 중…" : "환불"}
+                            </button>
+                          )}
+                          <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => manualRefund(o)} title="토스는 그대로 두고, 직접 돌려준 환불로 주문만 정리합니다">
+                            직접 환불
                           </button>
-                        )}
-                      </td>
-                    )}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -770,6 +799,8 @@ function downloadCsv(rows: Row[], lineHit: ((l: Line) => boolean) | null) {
     "주소",
     "상세 주소",
     "배송 메모",
+    "환불 방식",
+    "환불 사유",
   ];
   const out = [head.join(",")];
   for (const { o, lines } of rows) {
@@ -796,6 +827,8 @@ function downloadCsv(rows: Row[], lineHit: ((l: Line) => boolean) | null) {
           s?.address,
           s?.detail,
           s?.memo,
+          o.refundMethod === "manual" ? "직접 환불" : o.refundMethod === "toss" ? "토스 환불" : "",
+          o.cancelReason ?? "",
         ]
           .map(cell)
           .join(","),

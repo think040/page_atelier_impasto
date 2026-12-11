@@ -11,6 +11,7 @@ import { muxConfigured } from "@/lib/env/server";
 import { deleteMuxAssetQuietly } from "@/lib/mux";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { todayKst } from "@/lib/courseStatus";
 
 export type AdminResult<T = undefined> = { ok: true; data?: T; remote?: RemoteSync } | { ok: false; error: string };
 
@@ -42,6 +43,8 @@ const courseSchema = z.object({
   level: z.enum(["입문", "초급", "중급"]),
   capacity: z.number().int().min(1).max(1000).optional(),
   place: z.string().max(120).optional(),
+  /** 온라인 수강 기간(일), 없으면 제한 없음 */
+  accessDays: z.number().int().min(1).max(3650).optional(),
   kitIds: z.array(id).max(20),
   sections: z.array(z.object({ id, title: z.string().max(120), lessons: z.array(lessonSchema).max(200) })).max(50),
   published: z.boolean(),
@@ -119,6 +122,13 @@ export async function saveCourse(input: unknown): Promise<AdminResult> {
   const before = await lessonAssets(p.value.id);
   const { error } = await ctx.supabase.rpc("admin_save_course", { p: p.value });
   if (error) return dbError("클래스 저장", error);
+  // 수강 기간은 저장 함수(admin_save_course) 밖의 열 — 같은 강사 권한으로 따로 쓴다 (온라인만, 오프라인은 비움)
+  const accessDays = p.value.type === "online" ? (p.value.accessDays ?? null) : null;
+  const { error: daysErr } = await ctx.supabase.from("courses").update({ access_days: accessDays }).eq("id", p.value.id);
+  if (daysErr) {
+    if (daysErr.code === "42703" || daysErr.code === "PGRST204") return { ok: false, error: "클래스는 저장했지만 수강 기간 열이 DB 에 없어요. 20261211000000_members.sql 을 실행해 주세요." };
+    return dbError("수강 기간 저장", daysErr);
+  }
   // 화면에서 지운 레슨의 영상 정리
   const kept = new Set(p.value.sections.flatMap((s) => s.lessons.map((l) => l.id)));
   await Promise.all([...before].filter(([id]) => !kept.has(id)).map(([, asset]) => deleteMuxAssetQuietly(asset)));
@@ -133,14 +143,55 @@ export async function setCoursePublished(courseId: string, published: boolean): 
   return { ok: true, remote: await expireAndSync(TAG.courses) };
 }
 
-export async function deleteCourse(courseId: string): Promise<AdminResult> {
+/** 클래스 삭제를 막는 수강 등록
+ *  - active: 결제로 수강 중(온라인 만료 전 · 오프라인 회차가 남음) → 환불해야 지울 수 있음
+ *  - granted: 관리자가 부여한 수강(만료 전) · done: 끝난 수강(온라인 만료 · 오프라인 모든 회차 지남)
+ *    → 둘은 「함께 지우고 삭제」로 지울 수 있다 (주문 기록은 그대로) */
+export type CourseBlockers = { active: number; granted: number; done: number };
+
+async function courseBlockers(courseId: string): Promise<CourseBlockers> {
+  const admin = createAdminClient();
+  const [{ data: c }, { data: en }] = await Promise.all([
+    admin.from("courses").select("type, lessons(schedule_date)").eq("id", courseId).maybeSingle(),
+    admin.from("enrollments").select("source, expires_at, order_id").eq("course_id", courseId),
+  ]);
+  const now = Date.now();
+  const today = todayKst(now);
+  const dates = ((c?.lessons as { schedule_date: string | null }[] | undefined) ?? []).map((l) => l.schedule_date).filter((d): d is string => !!d);
+  const offlineDone = c?.type === "offline" && dates.length > 0 && dates.every((d) => d < today);
+  const b: CourseBlockers = { active: 0, granted: 0, done: 0 };
+  for (const e of en ?? []) {
+    const expired = e.expires_at ? new Date(e.expires_at as string).getTime() <= now : false;
+    if (expired || offlineDone) b.done++;
+    else if (e.source === "admin" || !e.order_id) b.granted++;
+    else b.active++;
+  }
+  return b;
+}
+
+/** 삭제 전 확인 (관리자 화면이 확인창 문구를 정함) */
+export async function checkCourseDelete(courseId: string): Promise<AdminResult<CourseBlockers>> {
   const ctx = await instructor();
   if ("error" in ctx) return { ok: false, error: ctx.error! };
+  return { ok: true, data: await courseBlockers(courseId) };
+}
+
+/** @param clear 관리자 부여 · 끝난 수강 등록을 함께 지우고 삭제 (결제 수강 중이 있으면 거절) */
+export async function deleteCourse(courseId: string, clear = false): Promise<AdminResult> {
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  const b = await courseBlockers(courseId);
+  if (b.active > 0) return { ok: false, error: `결제하고 수강 중인 회원이 ${b.active}명 있어요. 주문 탭에서 환불한 뒤 삭제할 수 있어요.` };
+  if (b.granted + b.done > 0) {
+    if (!clear) return { ok: false, error: `수강 등록 ${b.granted + b.done}건(관리자 부여 ${b.granted} · 끝난 수강 ${b.done})이 남아 있어요.` };
+    const { error } = await createAdminClient().from("enrollments").delete().eq("course_id", courseId);
+    if (error) return dbError("수강 등록 정리", error);
+  }
   const assets = await lessonAssets(courseId);
   const { error } = await ctx.supabase.from("courses").delete().eq("id", courseId);
   if (error) return dbError("클래스 삭제", error);
   await Promise.all([...assets.values()].map((a) => deleteMuxAssetQuietly(a)));
-  return { ok: true, remote: await expireAndSync(TAG.courses) };
+  return { ok: true, remote: await expireAndSync(TAG.courses, TAG.seats) };
 }
 
 // ── DIY 키트 ──
@@ -182,9 +233,39 @@ export async function setKitPublished(kitId: string, published: boolean): Promis
   return { ok: true, remote: await expireAndSync(TAG.kits) };
 }
 
-export async function deleteKit(kitId: string): Promise<AdminResult> {
+/** 이 키트가 들어 있는 환불 전(결제 완료) 주문 수 */
+async function kitPaidOrders(kitId: string): Promise<number> {
+  const { count, error } = await createAdminClient()
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "paid")
+    .contains("items", [{ kind: "kit", id: kitId }]);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+export async function checkKitDelete(kitId: string): Promise<AdminResult<{ paid: number }>> {
   const ctx = await instructor();
   if ("error" in ctx) return { ok: false, error: ctx.error! };
+  try {
+    return { ok: true, data: { paid: await kitPaidOrders(kitId) } };
+  } catch (e) {
+    return dbError("키트 주문 확인", e as { code?: string });
+  }
+}
+
+/** @param force 환불 전 결제 주문이 있어도 삭제 (배송까지 끝난 주문 — 주문 기록·스냅샷은 그대로 남음) */
+export async function deleteKit(kitId: string, force = false): Promise<AdminResult> {
+  const ctx = await instructor();
+  if ("error" in ctx) return { ok: false, error: ctx.error! };
+  if (!force) {
+    try {
+      const paid = await kitPaidOrders(kitId);
+      if (paid > 0) return { ok: false, error: `환불되지 않은 결제 주문 ${paid}건에 이 키트가 있어요.` };
+    } catch (e) {
+      return dbError("키트 주문 확인", e as { code?: string });
+    }
+  }
   const { error } = await ctx.supabase.from("kits").delete().eq("id", kitId);
   if (error) return dbError("키트 삭제", error);
   return { ok: true, remote: await expireAndSync(TAG.kits, TAG.courses) }; // 클래스의 「함께 쓰는 키트」 연결도 함께 사라짐

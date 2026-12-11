@@ -2,15 +2,15 @@
 
 begin;
 
-insert into public.courses (id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, published, sort_order, created_at) values
-  ('c-oneday', 'first-impasto', 'offline', '나의 첫 임파스토', '원데이 클래스 · 나이프 하나로 시작하기', '퇴근길에 들러 두 시간 반. 나이프 쥐는 법부터 차근차근 따라 하면 30×30cm 캔버스 한 점을 완성해 가져갑니다. 앞치마 · 토시와 모든 재료가 준비되어 있어 출근 복장 그대로 오셔도 돼요.', 68000, '/art/courses/matcha-oneday.webp', array['/samples/matcha-oneday-1.webp', '/samples/matcha-oneday-2.webp', '/samples/matcha-common-place.webp']::text[], '입문', 6, '로그아웃 아틀리에 2층 화실', true, 0, '2026-10-01'),
-  ('c-regular', 'texture-of-feelings', 'offline', '감정의 결을 그리다', '정규 클래스 · 4주 과정 · 주 1회', '매주 목요일 저녁, 야근 없는 하루를 정해 두는 4주. 밑칠부터 두꺼운 마무리 층까지 ''fat over lean'' 순서로 나만의 작품 한 점을 천천히 완성합니다. 작품은 화실에서 말려 두니 빈손으로 오세요.', 240000, '/art/courses/matcha-regular.webp', array['/samples/matcha-regular-1.webp', '/samples/matcha-regular-2.webp', '/samples/matcha-common-place.webp']::text[], '초급', 5, '로그아웃 아틀리에 2층 화실', true, 1, '2026-10-05'),
-  ('c-online-basic', 'knife-at-home', 'online', '집에서 시작하는 나이프 페인팅', '온라인 VOD · DIY 키트와 함께', '저녁을 먹고 치운 식탁 위에서. DIY 키트 하나와 영상 8편이면 충분합니다. 한 편 5~18분이라 하루 한두 편씩, 나이프 각도와 힘 조절을 클로즈업 영상으로 보여 드려요.', 49000, '/art/courses/matcha-online-basic.webp', array['/samples/matcha-online-1.webp', '/samples/matcha-online-2.webp']::text[], '입문', null, null, true, 2, '2026-10-10'),
-  ('c-online-color', 'color-of-today', 'online', '오늘의 색 — 감정 팔레트 만들기', '온라인 VOD · 짧은 영상 5편', '오늘 하루의 기분을 세 가지 색으로 골라 섞는 연습. 영상 5편, 한 편 15분 안쪽이라 퇴근 후 잠깐이면 충분해요. 정답 없는 색 조합을 편하게 시도해 봅니다.', 29000, '/art/courses/matcha-online-color.webp', array['/samples/matcha-online-2.webp']::text[], '입문', null, null, true, 3, '2026-10-18')
+insert into public.courses (id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, access_days, published, sort_order, created_at) values
+  ('c-oneday', 'first-impasto', 'offline', '나의 첫 임파스토', '원데이 클래스 · 나이프 하나로 시작하기', '퇴근길에 들러 두 시간 반. 나이프 쥐는 법부터 차근차근 따라 하면 30×30cm 캔버스 한 점을 완성해 가져갑니다. 앞치마 · 토시와 모든 재료가 준비되어 있어 출근 복장 그대로 오셔도 돼요.', 68000, '/art/courses/matcha-oneday.webp', array['/samples/matcha-oneday-1.webp', '/samples/matcha-oneday-2.webp', '/samples/matcha-common-place.webp']::text[], '입문', 6, '로그아웃 아틀리에 2층 화실', null, true, 0, '2026-10-01'),
+  ('c-regular', 'texture-of-feelings', 'offline', '감정의 결을 그리다', '정규 클래스 · 4주 과정 · 주 1회', '매주 목요일 저녁, 야근 없는 하루를 정해 두는 4주. 밑칠부터 두꺼운 마무리 층까지 ''fat over lean'' 순서로 나만의 작품 한 점을 천천히 완성합니다. 작품은 화실에서 말려 두니 빈손으로 오세요.', 240000, '/art/courses/matcha-regular.webp', array['/samples/matcha-regular-1.webp', '/samples/matcha-regular-2.webp', '/samples/matcha-common-place.webp']::text[], '초급', 5, '로그아웃 아틀리에 2층 화실', null, true, 1, '2026-10-05'),
+  ('c-online-basic', 'knife-at-home', 'online', '집에서 시작하는 나이프 페인팅', '온라인 VOD · DIY 키트와 함께', '저녁을 먹고 치운 식탁 위에서. DIY 키트 하나와 영상 8편이면 충분합니다. 한 편 5~18분이라 하루 한두 편씩, 나이프 각도와 힘 조절을 클로즈업 영상으로 보여 드려요.', 49000, '/art/courses/matcha-online-basic.webp', array['/samples/matcha-online-1.webp', '/samples/matcha-online-2.webp']::text[], '입문', null, null, 365, true, 2, '2026-10-10'),
+  ('c-online-color', 'color-of-today', 'online', '오늘의 색 — 감정 팔레트 만들기', '온라인 VOD · 짧은 영상 5편', '오늘 하루의 기분을 세 가지 색으로 골라 섞는 연습. 영상 5편, 한 편 15분 안쪽이라 퇴근 후 잠깐이면 충분해요. 정답 없는 색 조합을 편하게 시도해 봅니다.', 29000, '/art/courses/matcha-online-color.webp', array['/samples/matcha-online-2.webp']::text[], '입문', null, null, 365, true, 3, '2026-10-18')
 on conflict (id) do update set slug = excluded.slug, type = excluded.type, title = excluded.title,
   subtitle = excluded.subtitle, summary = excluded.summary, price = excluded.price, thumbnail = excluded.thumbnail,
   detail_images = excluded.detail_images, level = excluded.level, capacity = excluded.capacity,
-  place = excluded.place, published = excluded.published, sort_order = excluded.sort_order;
+  place = excluded.place, access_days = excluded.access_days, published = excluded.published, sort_order = excluded.sort_order;
 
 insert into public.sections (id, course_id, title, sort_order) values
   ('s-oneday', 'c-oneday', '12월 회차', 0),

@@ -7,6 +7,7 @@ import type { Course, Kit, StudentWork } from "@/data/types";
 import { DEFAULT_ARTWORKS, type Artwork } from "@/scene/artworks";
 import { supabaseConfigured } from "@/lib/env/public";
 import { createPublicClient } from "@/lib/supabase/public";
+import { toSeatMap, type SeatMap } from "@/lib/courseStatus";
 
 // 공개 페이지용 서버 데이터 (anon 권한 · RLS 적용 → 공개된 것만 읽힘).
 // 모두 `use cache` + 태그로 캐시하고, 관리자가 저장하거나 회원이 댓글을 달면 해당 태그만 무효화한다.
@@ -18,6 +19,8 @@ export const TAG = {
   community: "community",
   artworks: "artworks",
   settings: "settings",
+  /** 오프라인 신청 인원 (결제 · 환불 · 수강권 부여/회수 · 회원 삭제 때 만료) */
+  seats: "seats",
 } as const;
 
 export type CacheTag = (typeof TAG)[keyof typeof TAG];
@@ -58,6 +61,21 @@ export async function getCourse(slug: string): Promise<Course | null> {
     .maybeSingle();
   if (error) fail("클래스", error);
   return data ? toCourse(data as unknown as Row) : null;
+}
+
+/** 공개 오프라인 클래스의 신청 인원 (숫자만 — DB 함수 offline_seat_counts). 목업 모드는 빈 값(브라우저가 목업 DB 로 계산) */
+export async function getSeatCounts(): Promise<SeatMap> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(TAG.seats);
+  if (!supabaseConfigured) return {};
+  const { data, error } = await createPublicClient().rpc("offline_seat_counts");
+  if (error) {
+    // 마이그레이션 전(함수 없음)이어도 페이지는 그린다 — 인원 표시만 빠짐
+    console.error("[queries] 신청 인원 조회 실패", error);
+    return {};
+  }
+  return toSeatMap((data ?? []) as { course_id: string; lesson_id: string | null; taken: number }[]);
 }
 
 // ── DIY 키트 ──
