@@ -638,3 +638,308 @@
   border-radius: 8px;
   overflow: hidden;
 }
+
+/* 주문: 환불 방식 · 버튼 */
+.refundTag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  background: var(--paper-3);
+  color: var(--ink-2);
+}
+
+.refundManual {
+  background: #fff4e0;
+  color: #8a5a12;
+}
+
+.refundBtns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+/* 클래스: 수강 기간 · 종료 */
+.accessRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.rowEnded td {
+  color: var(--muted);
+}
+
+.rowEnded img {
+  filter: grayscale(0.7);
+}
+
+.endTag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: rgb(40 40 40 / 0.78);
+  color: #fff;
+}
+
+/* ── 회원관리 ── */
+.statHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.stat {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.stat span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.stat strong {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stat small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.memberTable td {
+  vertical-align: top;
+}
+
+.memberName {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.memberName img,
+.avatarDot {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.avatarDot {
+  display: inline-grid;
+  place-items: center;
+  background: var(--paper-3);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.rowOpen td {
+  background: var(--paper-3);
+}
+
+.grantTag {
+  background: #e9f1dc;
+  color: var(--accent-ink);
+}
+
+/* 회원 상세: 오른쪽 패널 — 패널 안에서만 스크롤 (페이지는 그대로) */
+.drawerBack {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(20 20 20 / 0.28);
+}
+
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(620px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper, #fff);
+  box-shadow: -8px 0 30px rgb(0 0 0 / 0.12);
+}
+
+.drawerHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawerHead h3 {
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drawerBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 18px 40px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.drawerBody section {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  min-width: 0;
+}
+
+.drawerBody h4 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.drawerMsg {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #e9f1dc;
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+
+.dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  font-size: 13.5px;
+}
+
+.dl dt {
+  color: var(--muted);
+}
+
+.dl dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contactBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.enrollList {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.enrollList li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.enrollList li > div:first-child {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.enrollList .kindTag {
+  margin-left: 6px;
+}
+
+.enrollDone {
+  opacity: 0.65;
+}
+
+.enrollBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.enrollBtns :global(.input) {
+  width: 150px;
+  font-size: 13px;
+}
+
+.grantBox {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--paper-3);
+}
+
+.grantBox :global(.select) {
+  max-width: 100%;
+}
+
+.orderMini {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.orderMini li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.orderMini li span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dangerZone button {
+  justify-self: start;
+  color: #b3261e;
+  border-color: #e6b8b4;
+}

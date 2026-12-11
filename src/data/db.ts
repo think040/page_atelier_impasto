@@ -5,7 +5,6 @@
 import { useSyncExternalStore } from "react";
 import { SEED_COURSES, SEED_KITS, SEED_WORKS } from "./seed";
 import type { CartItem, Comment, Course, Enrollment, Kit, LessonProgress, Order, StudentWork } from "./types";
-
 export interface DbState {
   version: number;
   courses: Course[];
@@ -183,12 +182,61 @@ export function completeMockOrder(userId: string): Order | null {
     status: "paid",
     createdAt: new Date().toISOString(),
   };
-  const enroll = s.cart
-    .filter((c) => c.kind === "course" && !s.enrollments.some((e) => e.userId === userId && e.courseId === c.id))
-    .map((c) => ({ userId, courseId: c.id, createdAt: order.createdAt }));
-  commit({ ...s, orders: [order, ...s.orders], enrollments: [...s.enrollments, ...enroll], cart: [] });
+  const now = Date.now();
+  const active = (e: Enrollment) => !e.expiresAt || new Date(e.expiresAt).getTime() > now;
+  const fresh = s.cart.filter((c) => c.kind === "course" && !s.enrollments.some((e) => e.userId === userId && e.courseId === c.id && active(e)));
+  const enroll: Enrollment[] = fresh.map((c) => {
+    const course = s.courses.find((x) => x.id === c.id);
+    const days = course?.type === "online" ? course.accessDays : undefined;
+    return {
+      userId,
+      courseId: c.id,
+      createdAt: order.createdAt,
+      lessonId: c.scheduleId,
+      expiresAt: days ? new Date(now + days * 86_400_000).toISOString() : null,
+      source: "order",
+      orderId: order.id,
+    };
+  });
+  // 만료된 수강은 새 결제로 다시 연다
+  const kept = s.enrollments.filter((e) => !(e.userId === userId && fresh.some((c) => c.id === e.courseId)));
+  commit({ ...s, orders: [order, ...s.orders], enrollments: [...kept, ...enroll], cart: [] });
   return order;
 }
+
+// ── 관리자 (목업): 수강권 부여·회수 · 직접 환불 · 회원 삭제 ──
+export const mockAdmin = {
+  grant(e: Enrollment) {
+    update((s) => ({ ...s, enrollments: [...s.enrollments.filter((x) => !(x.userId === e.userId && x.courseId === e.courseId)), e] }));
+  },
+  revoke(userId: string, courseId: string) {
+    update((s) => ({ ...s, enrollments: s.enrollments.filter((x) => !(x.userId === userId && x.courseId === courseId)) }));
+  },
+  refund(orderId: string, reason: string, method: "toss" | "manual") {
+    update((s) => {
+      const o = s.orders.find((x) => x.id === orderId);
+      if (!o || o.status !== "paid") return s;
+      const kitBack = new Map<string, number>();
+      for (const i of o.items) if (i.kind === "kit") kitBack.set(i.id, (kitBack.get(i.id) ?? 0) + i.qty);
+      return {
+        ...s,
+        orders: s.orders.map((x) => (x.id === orderId ? { ...x, status: "canceled" as const, refundMethod: method, cancelReason: reason, canceledAt: new Date().toISOString() } : x)),
+        // 목업 주문은 수강 등록에 주문 id 가 없던 예전 데이터도 있어, 같은 회원 · 같은 클래스로 지운다
+        enrollments: s.enrollments.filter((e) => !(e.userId === o.userId && (e.orderId ? e.orderId === orderId : o.items.some((i) => i.kind === "course" && i.id === e.courseId)))),
+        kits: s.kits.map((k) => (kitBack.has(k.id) ? { ...k, stock: k.stock + kitBack.get(k.id)! } : k)),
+      };
+    });
+  },
+  removeMember(userId: string) {
+    update((s) => ({
+      ...s,
+      enrollments: s.enrollments.filter((e) => e.userId !== userId),
+      progress: s.progress.filter((p) => p.userId !== userId),
+      works: s.works.map((w) => ({ ...w, likedBy: w.likedBy.filter((u) => u !== userId), likes: w.likes - (w.likedBy.includes(userId) ? 1 : 0), comments: w.comments.filter((c) => c.userId !== userId) })),
+      orders: s.orders.map((o) => (o.userId === userId ? { ...o, userId: "" } : o)),
+    }));
+  },
+};
 
 export function setLessonDone(userId: string, lessonId: string, done: boolean) {
   update((s) => ({

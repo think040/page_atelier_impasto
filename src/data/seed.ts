@@ -75,6 +75,7 @@ export const SEED_COURSES: Course[] = [
     id: "c-online-basic",
     slug: "knife-at-home",
     type: "online",
+    accessDays: 365,
     title: "집에서 시작하는 나이프 페인팅",
     subtitle: "온라인 VOD · DIY 키트와 함께",
     summary:
@@ -119,6 +120,7 @@ export const SEED_COURSES: Course[] = [
     id: "c-online-color",
     slug: "color-of-today",
     type: "online",
+    accessDays: 365,
     title: "오늘의 색 — 감정 팔레트 만들기",
     subtitle: "온라인 VOD · 짧은 영상 5편",
     summary: "오늘 하루의 기분을 세 가지 색으로 골라 섞는 연습. 영상 5편, 한 편 15분 안쪽이라 퇴근 후 잠깐이면 충분해요. 정답 없는 색 조합을 편하게 시도해 봅니다.",

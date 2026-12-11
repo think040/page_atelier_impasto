@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import type { Course, Kit } from "@/data/types";
+import type { SeatMap } from "@/lib/courseStatus";
 import { won } from "@/lib/format";
 import Reveal from "@/components/site/Reveal";
 import ClassCard from "./ClassCard";
@@ -12,7 +13,7 @@ import styles from "./class.module.css";
 type Filter = "all" | "offline" | "online";
 
 /** 클래스 목록. 데이터는 서버가 넘겨준다 (첫 HTML 에 모든 클래스가 들어감) — 탭 필터만 브라우저에서 */
-export default function ClassList({ courses, kits }: { courses: Course[]; kits: Kit[] }) {
+export default function ClassList({ courses, kits, seats }: { courses: Course[]; kits: Kit[]; seats?: SeatMap }) {
   const [filter, setFilter] = useState<Filter>("all");
   const list = courses.filter((c) => filter === "all" || c.type === filter);
 
@@ -45,10 +46,10 @@ export default function ClassList({ courses, kits }: { courses: Course[]; kits: 
         {/* 첫 줄(3개)은 바로 보이게 — 가장 먼저 그려지는 사진을 늦추지 않는다. 그 아래는 스크롤하면 떠오른다 */}
         {list.map((c, i) =>
           i < 3 ? (
-            <ClassCard key={c.id} course={c} priority />
+            <ClassCard key={c.id} course={c} seats={seats} priority />
           ) : (
             <Reveal key={c.id} index={i % 3}>
-              <ClassCard course={c} />
+              <ClassCard course={c} seats={seats} />
             </Reveal>
           ),
         )}

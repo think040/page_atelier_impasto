@@ -28,7 +28,10 @@ export async function GET(request: NextRequest) {
   try {
     const outcome = await processOrderPayment({ orderNo: orderId, paymentKey, amount, userId: user.id });
     if (outcome === "not_found") return NextResponse.redirect(new URL("/my?error=payment", request.url));
-    if (outcome === "paid") revalidateTag(TAG.kits, "max"); // 키트 재고 표시
+    if (outcome === "paid") {
+      revalidateTag(TAG.kits, "max"); // 키트 재고 표시
+      revalidateTag(TAG.seats, "max"); // 오프라인 신청 인원
+    }
   } catch (error) {
     console.error("[payments/success] 처리 실패", { orderId, error });
   }

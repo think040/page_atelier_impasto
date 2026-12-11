@@ -4,10 +4,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as actions from "@/app/admin/actions";
-import { courses as mockCourses, kits as mockKits, useDb, works as mockWorks } from "./db";
+import { courseEnded, todayKst } from "@/lib/courseStatus";
+import * as memberActions from "@/app/admin/member-actions";
+import type { MemberRow } from "@/app/admin/member-actions";
+import { manualRefundOrder, refundOrder } from "@/app/admin/order-actions";
+import { courses as mockCourses, getDb, kits as mockKits, mockAdmin, useDb, works as mockWorks } from "./db";
 import { COURSE_SELECT, KIT_SELECT, WORK_SELECT, toCourse, toKit, toWork, type Row } from "./mappers";
 import { authMode } from "./session";
-import type { Course, Kit, Order, StudentWork } from "./types";
+import type { Course, Enrollment, Kit, Order, StudentWork } from "./types";
 import { reportRemote } from "./remoteSync";
 import type { RemoteSync } from "@/lib/cacheSync";
 
@@ -74,7 +78,7 @@ async function loadOrders(): Promise<Order[]> {
   for (let from = 0; from < ORDER_MAX; from += ORDER_PAGE) {
     const { data, error } = await client
       .from("orders")
-      .select("id, order_no, user_id, items, amount, status, created_at, order_name, shipping, method, failure_message, profiles(name)")
+      .select("id, order_no, user_id, items, amount, status, created_at, order_name, shipping, method, failure_message, buyer_name, refund_method, cancel_reason, canceled_at, profiles(name)")
       .order("created_at", { ascending: false })
       .order("id", { ascending: false }) // 같은 시각 주문이 페이지 경계에서 겹치거나 빠지지 않게
       .range(from, from + ORDER_PAGE - 1);
@@ -84,7 +88,7 @@ async function loadOrders(): Promise<Order[]> {
   }
   return rows.map((o) => ({
     id: String(o.order_no ?? o.id),
-    userId: String(o.user_id),
+    userId: o.user_id ? String(o.user_id) : "",
     items: (o.items as Order["items"]) ?? [],
     amount: Number(o.amount),
     status: (["paid", "canceled", "failed"].includes(String(o.status)) ? o.status : "ready") as Order["status"],
@@ -93,7 +97,11 @@ async function loadOrders(): Promise<Order[]> {
     shipping: (o.shipping as Order["shipping"]) ?? null,
     method: (o.method as string | null) ?? null,
     failureMessage: (o.failure_message as string | null) ?? null,
-    buyerName: String((o.profiles as Row | null)?.name ?? ""),
+    // 지금 이름(회원) → 주문 당시 이름(탈퇴·삭제한 회원)
+    buyerName: String((o.profiles as Row | null)?.name ?? o.buyer_name ?? ""),
+    refundMethod: o.refund_method === "manual" ? "manual" : o.refund_method === "toss" ? "toss" : null,
+    cancelReason: (o.cancel_reason as string | null) ?? null,
+    canceledAt: (o.canceled_at as string | null) ?? null,
   }));
 }
 
@@ -110,6 +118,43 @@ export function useAdminOrders() {
   return useRemote<Order[]>([], loadOrders, useDb((s) => s.orders));
 }
 
+async function loadMembers(): Promise<MemberRow[]> {
+  const r = await memberActions.listMembers();
+  if (!r.ok) throw new Error(r.error);
+  return r.data ?? [];
+}
+
+/** 목업 회원: 체험 계정 2개 + 주문·수강에만 있는 회원 */
+function mockMembers(s: ReturnType<typeof getDb>): MemberRow[] {
+  const base: Record<string, { name: string; role: MemberRow["role"] }> = {
+    "u-student": { name: "체험 수강생", role: "student" },
+    "u-instructor": { name: "JSB (강사)", role: "instructor" },
+  };
+  const ids = new Set([...Object.keys(base), ...s.orders.map((o) => o.userId).filter(Boolean), ...s.enrollments.map((e) => e.userId)]);
+  return [...ids].map((id) => ({
+    id,
+    name: base[id]?.name ?? s.orders.find((o) => o.userId === id)?.buyerName ?? id,
+    role: base[id]?.role ?? "student",
+    provider: "mock",
+    createdAt: "2026-12-01T00:00:00Z",
+    lastSeenAt: null,
+    lastSignInAt: null,
+    likes: s.works.filter((w) => w.likedBy.includes(id)).length,
+    comments: s.works.reduce((n, w) => n + w.comments.filter((c) => c.userId === id).length, 0),
+    lessonsDone: s.progress.filter((p) => p.userId === id && p.done).length,
+    enrollments: s.enrollments.filter((e) => e.userId === id),
+  }));
+}
+
+export function useAdminMembers() {
+  const db = useDb((s) => s);
+  return useRemote<MemberRow[]>([], loadMembers, mockMembers(db));
+}
+export type { MemberRow };
+
+/** 「그날 끝까지」 (한국 시간) — 목업용 */
+const endOfDayKst = (d: string) => new Date(`${d}T23:59:59+09:00`).toISOString();
+
 // ── 쓰기 ──
 const res = (r: { ok: boolean; error?: string; remote?: RemoteSync }): Result => (r.ok ? (reportRemote(r.remote), OK) : { ok: false, error: r.error ?? "저장하지 못했어요." });
 const mock = (fn: () => void): Result => (fn(), OK);
@@ -118,11 +163,64 @@ export const adminApi = {
   saveCourse: async (c: Course) => (live() ? res(await actions.saveCourse(c)) : mock(() => mockCourses.upsert(c))),
   setCoursePublished: async (c: Course, on: boolean) =>
     live() ? res(await actions.setCoursePublished(c.id, on)) : mock(() => mockCourses.upsert({ ...c, published: on })),
-  deleteCourse: async (c: Course) => (live() ? res(await actions.deleteCourse(c.id)) : mock(() => mockCourses.remove(c.id))),
+  /** 삭제를 막는 수강 등록 수 (목업: 목업 DB 기준) */
+  checkCourseDelete: async (c: Course): Promise<{ ok: true; data: actions.CourseBlockers } | { ok: false; error: string }> => {
+    if (live()) {
+      const r = await actions.checkCourseDelete(c.id);
+      return r.ok ? { ok: true, data: r.data! } : r;
+    }
+    // 서버(courseBlockers)와 같은 규칙: 끝남 → 관리자 부여 → 결제 수강 순으로 한 번만 센다
+    const now = Date.now();
+    const offlineDone = courseEnded(c, todayKst(now));
+    const b = { active: 0, granted: 0, done: 0 };
+    for (const e of getDb().enrollments.filter((x) => x.courseId === c.id)) {
+      if (offlineDone || (e.expiresAt && new Date(e.expiresAt).getTime() <= now)) b.done++;
+      else if (e.source === "admin" || !e.orderId) b.granted++;
+      else b.active++;
+    }
+    return { ok: true, data: b };
+  },
+  deleteCourse: async (c: Course, clear = false) =>
+    live()
+      ? res(await actions.deleteCourse(c.id, clear))
+      : mock(() => {
+          if (clear) for (const e of getDb().enrollments.filter((x) => x.courseId === c.id)) mockAdmin.revoke(e.userId, c.id);
+          mockCourses.remove(c.id);
+        }),
 
   saveKit: async (k: Kit) => (live() ? res(await actions.saveKit(k)) : mock(() => mockKits.upsert(k))),
   setKitPublished: async (k: Kit, on: boolean) => (live() ? res(await actions.setKitPublished(k.id, on)) : mock(() => mockKits.upsert({ ...k, published: on }))),
-  deleteKit: async (k: Kit) => (live() ? res(await actions.deleteKit(k.id)) : mock(() => mockKits.remove(k.id))),
+  checkKitDelete: async (k: Kit): Promise<{ ok: true; data: { paid: number } } | { ok: false; error: string }> => {
+    if (live()) {
+      const r = await actions.checkKitDelete(k.id);
+      return r.ok ? { ok: true, data: r.data! } : r;
+    }
+    return { ok: true, data: { paid: getDb().orders.filter((o) => o.status === "paid" && o.items.some((i) => i.kind === "kit" && i.id === k.id)).length } };
+  },
+  deleteKit: async (k: Kit, force = false) => (live() ? res(await actions.deleteKit(k.id, force)) : mock(() => mockKits.remove(k.id))),
+
+  // ── 회원 · 수강권 · 환불 ──
+  grantEnrollment: async (g: { userId: string; courseId: string; lessonId?: string; until: string | null; note?: string }, course: Course) => {
+    if (live()) return res(await memberActions.grantEnrollment(g));
+    const cur = getDb().enrollments.find((e) => e.userId === g.userId && e.courseId === g.courseId);
+    const e: Enrollment = {
+      userId: g.userId,
+      courseId: g.courseId,
+      createdAt: cur?.createdAt ?? new Date().toISOString(),
+      lessonId: course.type === "offline" ? g.lessonId : undefined,
+      expiresAt: course.type === "online" && g.until ? endOfDayKst(g.until) : null,
+      source: cur?.source ?? "admin",
+      orderId: cur?.orderId ?? null,
+      note: g.note?.trim() || null,
+    };
+    return mock(() => mockAdmin.grant(e));
+  },
+  revokeEnrollment: async (userId: string, courseId: string) =>
+    live() ? res(await memberActions.revokeEnrollment(userId, courseId)) : mock(() => mockAdmin.revoke(userId, courseId)),
+  deleteMember: async (userId: string) => (live() ? res(await memberActions.deleteMember(userId)) : mock(() => mockAdmin.removeMember(userId))),
+  refundOrder: async (orderNo: string, reason: string) => (live() ? res(await refundOrder(orderNo, reason)) : mock(() => mockAdmin.refund(orderNo, reason, "toss"))),
+  manualRefundOrder: async (orderNo: string, reason: string) =>
+    live() ? res(await manualRefundOrder(orderNo, reason)) : mock(() => mockAdmin.refund(orderNo, reason, "manual")),
 
   saveWork: async (w: StudentWork) => (live() ? res(await actions.saveWork(w)) : mock(() => mockWorks.upsert(w))),
   setWorkPublished: async (w: StudentWork, on: boolean) =>

@@ -24,11 +24,36 @@ export async function refundOrder(orderNo: string, reason: string): Promise<{ ok
     const check = await getPayment(o.payment_key as string);
     if (!(check.ok && check.payment.status === "CANCELED")) return { ok: false, error: `토스 취소 실패: ${r.message}` };
   }
-  const { error: dbErr } = await admin.rpc("cancel_order_payment", { p_order_no: orderNo, p_reason: why });
+  const { error: dbErr } = await admin.rpc("cancel_order_payment", { p_order_no: orderNo, p_reason: why, p_method: "toss" });
   if (dbErr) {
     console.error("[refund] DB 반영 실패 — 토스는 취소됨, 다시 눌러 주세요", dbErr);
     return { ok: false, error: "결제는 취소됐지만 주문 정리에 실패했어요. 한 번 더 눌러 주세요." };
   }
-  expireTags(TAG.kits);
+  expireTags(TAG.kits, TAG.seats);
+  return { ok: true };
+}
+
+/**
+ * 직접 환불: 관리자가 계좌이체·현금 등으로 직접 돌려준 경우. 토스는 호출하지 않는다(토스 결제는 그대로).
+ * 주문 취소 + 수강 등록 삭제 + 키트 재고 복구는 토스 환불과 같다 (한 트랜잭션).
+ */
+export async function manualRefundOrder(orderNo: string, reason: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "instructor") return { ok: false, error: "강사 계정만 환불할 수 있어요." };
+  if (typeof orderNo !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(orderNo)) return { ok: false, error: "잘못된 주문번호예요." };
+  const why = (reason ?? "").trim().slice(0, 200) || "관리자 직접 환불";
+
+  const admin = createAdminClient();
+  const { data: o, error } = await admin.from("orders").select("status").eq("order_no", orderNo).maybeSingle();
+  if (error || !o) return { ok: false, error: "주문을 찾을 수 없어요." };
+  if (o.status === "canceled") return { ok: true };
+  if (o.status !== "paid") return { ok: false, error: "결제 완료된 주문만 환불할 수 있어요." };
+
+  const { error: dbErr } = await admin.rpc("cancel_order_payment", { p_order_no: orderNo, p_reason: why, p_method: "manual" });
+  if (dbErr) {
+    console.error("[refund] 직접 환불 반영 실패", dbErr);
+    return { ok: false, error: dbErr.code === "PGRST202" ? "DB 함수가 예전 버전이에요. 20261211000000_members.sql 을 실행해 주세요." : "주문을 정리하지 못했어요." };
+  }
+  expireTags(TAG.kits, TAG.seats);
   return { ok: true };
 }

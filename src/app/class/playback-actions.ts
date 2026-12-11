@@ -10,7 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export type PlaybackResult =
   | { ok: true; playbackId: string; tokens: PlaybackTokens }
-  | { ok: false; reason: "login" | "locked" | "not-ready" | "not-configured" | "error"; message: string };
+  | { ok: false; reason: "login" | "locked" | "expired" | "not-ready" | "not-configured" | "error"; message: string };
 
 export async function getLessonPlayback(lessonId: string): Promise<PlaybackResult> {
   if (typeof lessonId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(lessonId)) {
@@ -36,8 +36,12 @@ export async function getLessonPlayback(lessonId: string): Promise<PlaybackResul
     if (!user) return { ok: false, reason: "login", message: "로그인 후 볼 수 있어요." };
     if (user.role === "instructor") allowed = true;
     else {
-      const { data: e } = await admin.from("enrollments").select("course_id").eq("user_id", user.id).eq("course_id", l.course_id).maybeSingle();
-      allowed = Boolean(e); // 결제한 수강생은 클래스가 비공개로 바뀌어도 볼 수 있어야 한다
+      const { data: e } = await admin.from("enrollments").select("expires_at").eq("user_id", user.id).eq("course_id", l.course_id).maybeSingle();
+      // 결제한 수강생은 클래스가 비공개로 바뀌어도 볼 수 있어야 한다 — 단, 수강 기간이 끝나면 못 봄
+      if (e?.expires_at && new Date(e.expires_at as string).getTime() <= Date.now()) {
+        return { ok: false, reason: "expired", message: "수강 기간이 끝났어요. 다시 신청하면 볼 수 있어요." };
+      }
+      allowed = Boolean(e);
     }
   }
   if (!allowed) return { ok: false, reason: "locked", message: "수강 신청 후 볼 수 있는 영상이에요." };

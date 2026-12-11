@@ -1,11 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { adminApi, useAdminCourses, useAdminWorks, type Result } from "@/data/adminRepo";
 import { uid } from "@/data/db";
 import type { StudentWork } from "@/data/types";
 import { ImageInput } from "./ImageInput";
+import { Chips, ListTools, matchAll } from "./ListTools";
 import styles from "./admin.module.css";
+
+type PubF = "all" | "on" | "off";
+type Sort = "new" | "old" | "likes" | "comments" | "title";
+const SORTS: [Sort, string][] = [
+  ["new", "최신순"],
+  ["old", "오래된순"],
+  ["likes", "좋아요 많은순"],
+  ["comments", "댓글 많은순"],
+  ["title", "제목순"],
+];
 
 /** 수강생 작품: 강사가 선정해 올린다. 공개 여부 · 댓글 관리 */
 export default function WorksManager() {
@@ -15,6 +26,29 @@ export default function WorksManager() {
   const [openComments, setOpenComments] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+  const [pub, setPub] = useState<PubF>("all");
+  const [course, setCourse] = useState("");
+  const [sort, setSort] = useState<Sort>("new");
+  const dq = useDeferredValue(q);
+  const courseTitles = useMemo(() => [...new Set(list.map((w) => w.courseTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko")), [list]);
+
+  const shown = useMemo(() => {
+    const out = list.filter((w) => {
+      if (pub !== "all" && w.published !== (pub === "on")) return false;
+      if (course && w.courseTitle !== course) return false;
+      return matchAll(dq, w.title, w.studentName, w.courseTitle, w.caption, ...w.comments.map((c) => `${c.userName} ${c.body}`));
+    });
+    const by: Record<Sort, (a: StudentWork, b: StudentWork) => number> = {
+      new: (a, b) => b.createdAt.localeCompare(a.createdAt),
+      old: (a, b) => a.createdAt.localeCompare(b.createdAt),
+      likes: (a, b) => b.likes - a.likes || b.createdAt.localeCompare(a.createdAt),
+      comments: (a, b) => b.comments.length - a.comments.length || b.createdAt.localeCompare(a.createdAt),
+      title: (a, b) => a.title.localeCompare(b.title, "ko"),
+    };
+    return out.slice().sort(by[sort]);
+  }, [list, dq, pub, course, sort]);
+  const filtered = q || pub !== "all" || course;
 
   const run = async (fn: () => Promise<Result>, ok: string) => {
     setBusy(true);
@@ -48,6 +82,28 @@ export default function WorksManager() {
           + 작품 올리기
         </button>
       </div>
+      <ListTools
+        q={q}
+        onQ={setQ}
+        placeholder="검색: 제목 · 수강생 · 클래스 · 캡션 · 댓글"
+        sort={sort}
+        sorts={SORTS}
+        onSort={(v) => setSort(v as Sort)}
+        shown={shown.length}
+        total={list.length}
+        onReset={filtered ? () => (setQ(""), setPub("all"), setCourse("")) : undefined}
+      >
+        <Chips g={{ label: "공개", value: pub, onChange: setPub, options: [["all", "공개 전체"], ["on", "공개"], ["off", "비공개"]] }} />
+        <label className={styles.filterField}>
+          <span>클래스</span>
+          <select className="select" value={course} onChange={(e) => setCourse(e.target.value)}>
+            <option value="">전체</option>
+            {courseTitles.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+      </ListTools>
       <div className={styles.statusBar} role="status">
         {loading && <span>불러오는 중…</span>}
         {error && <span className={styles.errText}>{error}</span>}
@@ -98,7 +154,7 @@ export default function WorksManager() {
       )}
 
       <div className={styles.worksGrid}>
-        {list.map((w) => (
+        {shown.map((w) => (
           <div key={w.id} className={`card ${styles.workCard} ${!w.published ? styles.unpub : ""}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={w.image} alt="" />
@@ -139,6 +195,7 @@ export default function WorksManager() {
           </div>
         ))}
       </div>
+      {!loading && list.length > 0 && shown.length === 0 && <p className={styles.muted}>조건에 맞는 작품이 없어요.</p>}
     </div>
   );
 }

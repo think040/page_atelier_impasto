@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEnrolled } from "@/data/enrollment";
+import { useEnrollment } from "@/data/enrollment";
+import { dateDots } from "@/lib/courseStatus";
 import { useLessonProgress } from "@/data/progress";
 import { useSession } from "@/data/session";
 import type { Course } from "@/data/types";
@@ -14,7 +15,8 @@ import styles from "./learn.module.css";
  */
 export default function LessonPlayer({ course, lessonId }: { course: Course; lessonId: string }) {
   const { user } = useSession();
-  const enrolled = useEnrolled(course.id);
+  const mine = useEnrollment(course.id);
+  const enrolled = mine.active;
   const lessons = course.sections.flatMap((s) => s.lessons);
   const idx = lessons.findIndex((l) => l.id === lessonId);
   const lesson = lessons[idx];
@@ -57,6 +59,12 @@ export default function LessonPlayer({ course, lessonId }: { course: Course; les
             )}
           </div>
         </div>
+        {mine.expired && user?.role !== "instructor" && (
+          <p role="status" style={{ fontSize: 13, color: "var(--ink-2)" }}>
+            수강 기간이 {mine.expiresAt ? `${dateDots(mine.expiresAt)}에 ` : ""}끝났어요. 미리보기 영상만 볼 수 있어요 —{" "}
+            <Link href={`/class/${course.slug}`}>다시 신청하기</Link>
+          </p>
+        )}
         {progress.error && (
           <p role="alert" style={{ color: "#b3261e", fontSize: 13 }}>
             {progress.error}

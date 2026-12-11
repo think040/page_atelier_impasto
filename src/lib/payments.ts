@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { shippingFee } from "@/lib/pricing";
+import { todayKst } from "@/lib/courseStatus";
 import { cancelPayment, confirmPayment, getPayment, type TossPayment } from "@/lib/toss";
 
 // 결제 처리 (orders · enrollments 쓰기는 service role 전용 — 브라우저는 결제 완료를 만들 수 없다)
@@ -41,7 +42,7 @@ export async function priceCart(items: CartInput[], userId: string): Promise<{ o
       ? admin.from("courses").select("id, title, price, type, capacity, published, lessons(id, title, schedule_date, section_id)").in("id", courseIds)
       : Promise.resolve({ data: [], error: null }),
     kitIds.length ? admin.from("kits").select("id, name, price, stock, published").in("id", kitIds) : Promise.resolve({ data: [], error: null }),
-    courseIds.length ? admin.from("enrollments").select("course_id").eq("user_id", userId).in("course_id", courseIds) : Promise.resolve({ data: [], error: null }),
+    courseIds.length ? admin.from("enrollments").select("course_id, expires_at").eq("user_id", userId).in("course_id", courseIds) : Promise.resolve({ data: [], error: null }),
   ]);
   const err = cs.error ?? ks.error ?? en.error;
   if (err) {
@@ -50,7 +51,12 @@ export async function priceCart(items: CartInput[], userId: string): Promise<{ o
   }
   const courses = new Map((cs.data ?? []).map((c) => [c.id as string, c]));
   const kits = new Map((ks.data ?? []).map((k) => [k.id as string, k]));
-  const enrolled = new Set((en.data ?? []).map((e) => e.course_id as string));
+  // 만료된 수강은 다시 결제할 수 있다 (결제 완료 함수가 새 기간으로 다시 연다)
+  const now = Date.now();
+  const enrolled = new Set(
+    (en.data ?? []).filter((e) => !e.expires_at || new Date(e.expires_at as string).getTime() > now).map((e) => e.course_id as string),
+  );
+  const today = todayKst(now);
 
   const lines: OrderLine[] = [];
   const seenCourse = new Set<string>();
@@ -61,8 +67,15 @@ export async function priceCart(items: CartInput[], userId: string): Promise<{ o
       if (enrolled.has(c.id as string)) return { ok: false, error: `「${c.title}」은(는) 이미 신청한 클래스예요.` };
       if (seenCourse.has(c.id as string)) continue; // 같은 클래스는 한 번만
       seenCourse.add(c.id as string);
-      const lessons = (c.lessons as { id: string; title: string }[]) ?? [];
+      const lessons = (c.lessons as { id: string; title: string; schedule_date: string | null }[]) ?? [];
       if (it.scheduleId && !lessons.some((l) => l.id === it.scheduleId)) return { ok: false, error: `「${c.title}」의 회차 정보가 바뀌었어요. 다시 담아 주세요.` };
+      // 지난 회차 (회차를 고르지 않은 클래스는 모든 회차가 지났을 때) — 결제 완료 함수도 한 번 더 확인
+      if (c.type === "offline") {
+        const picked = it.scheduleId ? lessons.find((l) => l.id === it.scheduleId) : undefined;
+        const dated = lessons.filter((l) => l.schedule_date);
+        const past = picked ? Boolean(picked.schedule_date && picked.schedule_date < today) : dated.length > 0 && dated.every((l) => l.schedule_date! < today);
+        if (past) return { ok: false, error: `「${c.title}」${picked ? " 선택한 회차" : ""}는 이미 끝났어요. 장바구니에서 빼 주세요.` };
+      }
       if (c.type === "offline" && c.capacity) {
         let q = admin.from("enrollments").select("user_id", { count: "exact", head: true }).eq("course_id", c.id as string);
         if (it.scheduleId) q = q.eq("lesson_id", it.scheduleId);
@@ -116,6 +129,7 @@ async function closeOrder(order: Pick<Order, "id">, status: "failed" | "canceled
 const DB_FAIL: Record<string, string> = {
   SOLD_OUT: "결제하는 사이 정원이 찼어요. 결제는 자동으로 취소됐어요.",
   OUT_OF_STOCK: "결제하는 사이 키트 재고가 부족해졌어요. 결제는 자동으로 취소됐어요.",
+  SESSION_ENDED: "결제하는 사이 수업 날짜가 지났어요. 결제는 자동으로 취소됐어요.",
 };
 
 function validDone(p: TossPayment, order: Order, paymentKey: string) {
@@ -172,7 +186,7 @@ export async function processOrderPayment(input: { orderNo: string; paymentKey: 
     const code = Object.keys(DB_FAIL).find((k) => error.message?.includes(k));
     if (code) {
       // 정원·재고 문제 → 돈만 빠져나가지 않게 승인된 결제를 바로 취소
-      const c = await cancelPayment({ paymentKey: input.paymentKey, orderId: order.order_no, reason: code === "SOLD_OUT" ? "정원 마감" : "재고 부족" });
+      const c = await cancelPayment({ paymentKey: input.paymentKey, orderId: order.order_no, reason: code === "SOLD_OUT" ? "정원 마감" : code === "SESSION_ENDED" ? "지난 회차" : "재고 부족" });
       if (!c.ok) {
         console.error("[payments] 자동 취소 실패 — 관리자 확인 필요", { orderNo: order.order_no, c });
         return "pending";

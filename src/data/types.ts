@@ -58,6 +58,8 @@ export interface Course {
   capacity?: number;
   /** 오프라인 기본 장소 */
   place?: string;
+  /** 온라인 수강 기간(일). 없으면 제한 없음 — 결제·수강권 부여 시점부터 */
+  accessDays?: number;
   kitIds: string[];
   sections: Section[];
   published: boolean;
@@ -125,12 +127,24 @@ export interface Order {
   method?: string | null;
   failureMessage?: string | null;
   buyerName?: string;
+  /** 환불 방식: toss = 토스 결제 취소, manual = 관리자 직접 환불 */
+  refundMethod?: "toss" | "manual" | null;
+  cancelReason?: string | null;
+  canceledAt?: string | null;
 }
 
 export interface Enrollment {
   userId: string;
   courseId: string;
   createdAt: string;
+  /** 오프라인 회차 */
+  lessonId?: string;
+  /** 수강 만료 (없으면 제한 없음) */
+  expiresAt?: string | null;
+  /** order = 결제, admin = 관리자 부여 */
+  source?: "order" | "admin";
+  orderId?: string | null;
+  note?: string | null;
 }
 
 export interface LessonProgress {

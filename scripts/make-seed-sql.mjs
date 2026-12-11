@@ -24,17 +24,17 @@ out.push("-- 자동 생성 파일: scripts/make-seed-sql.mjs (직접 고치지 �
 out.push("begin;");
 
 // courses
-out.push(`insert into public.courses (id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, published, sort_order, created_at) values
+out.push(`insert into public.courses (id, slug, type, title, subtitle, summary, price, thumbnail, detail_images, level, capacity, place, access_days, published, sort_order, created_at) values
 ${values(
   SEED_COURSES.map((c, i) => [
     q(c.id), q(c.slug), q(c.type), q(c.title), q(c.subtitle), q(c.summary), q(c.price), q(c.thumbnail),
-    arr(c.detailImages), q(c.level), q(c.capacity), q(c.place), q(c.published), q(i), q(c.createdAt),
+    arr(c.detailImages), q(c.level), q(c.capacity), q(c.place), q(c.accessDays), q(c.published), q(i), q(c.createdAt),
   ]),
 )}
 on conflict (id) do update set slug = excluded.slug, type = excluded.type, title = excluded.title,
   subtitle = excluded.subtitle, summary = excluded.summary, price = excluded.price, thumbnail = excluded.thumbnail,
   detail_images = excluded.detail_images, level = excluded.level, capacity = excluded.capacity,
-  place = excluded.place, published = excluded.published, sort_order = excluded.sort_order;`);
+  place = excluded.place, access_days = excluded.access_days, published = excluded.published, sort_order = excluded.sort_order;`);
 
 // sections · lessons
 const sections = [];
