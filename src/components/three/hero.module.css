@@ -510,3 +510,19 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* 재생 컨트롤 기호 (SVG) */
+.pBtn {
+  display: inline-grid;
+  place-items: center;
+}
+
+.pIcon {
+  width: 11px;
+  height: 11px;
+}
+
+.playerMobile .pIcon {
+  width: 14px;
+  height: 14px;
+}

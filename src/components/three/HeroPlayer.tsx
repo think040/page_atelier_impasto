@@ -14,6 +14,23 @@ import styles from "./hero.module.css";
 
 export type HeroPlayState = "playing" | "paused" | "stopped";
 
+// 기호는 글자(⏸ 등) 대신 SVG — 휴대폰은 ⏮ ⏸ ⏭ ▶ 를 컬러 이모지(주황 바탕)로 그리기 때문. 색은 버튼 글자색(currentColor)을 따른다
+type IconName = "prev" | "next" | "play" | "stop" | "pause";
+const ICON_PATHS: Record<IconName, string> = {
+  prev: "M3 3h2v10H3zM13 3v10L6 8z",
+  next: "M11 3h2v10h-2zM3 3v10l7-5z",
+  play: "M4 2.5v11L13.5 8z",
+  stop: "M3.5 3.5h9v9h-9z",
+  pause: "M4 3h3v10H4zM9 3h3v10H9z",
+};
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg className={styles.pIcon} viewBox="0 0 16 16" aria-hidden focusable="false">
+      <path d={ICON_PATHS[name]} fill="currentColor" />
+    </svg>
+  );
+}
+
 export function HeroPlayer({ api, state, onState, mobile = false }: { api: HeroPlayerApi; state: HeroPlayState; onState: (s: HeroPlayState) => void; mobile?: boolean }) {
   // 진행 막대: 재생 중일 때만 프레임마다 너비를 바꾼다 (React 렌더 없이)
   const barRef = useRef<HTMLSpanElement>(null);
@@ -36,7 +53,7 @@ export function HeroPlayer({ api, state, onState, mobile = false }: { api: HeroP
   return (
     <div className={`${styles.player} ${mobile ? styles.playerMobile : ""}`} role="group" aria-label="작품 재생 컨트롤">
       <button type="button" className={styles.pBtn} onClick={() => api.step(-1)} disabled={busy} aria-label="이전 작품" title="이전 작품">
-        ⏮
+        <Icon name="prev" />
       </button>
       <button
         type="button"
@@ -51,7 +68,7 @@ export function HeroPlayer({ api, state, onState, mobile = false }: { api: HeroP
         aria-label={state === "stopped" ? "재생 (자동 전환 시작)" : "정지 (대표 작품으로)"}
         title={state === "stopped" ? "재생 — 차례대로 자동 전환" : "정지 — 대표 작품으로 돌아감"}
       >
-        {state === "stopped" ? "▶" : "■"}
+        <Icon name={state === "stopped" ? "play" : "stop"} />
       </button>
       <button
         type="button"
@@ -62,10 +79,10 @@ export function HeroPlayer({ api, state, onState, mobile = false }: { api: HeroP
         aria-label={state === "paused" ? "재개" : "일시정지"}
         title={state === "paused" ? "재개 — 남은 시간부터" : "일시정지 — 지금 작품에서 멈춤"}
       >
-        ⏸
+        <Icon name="pause" />
       </button>
       <button type="button" className={styles.pBtn} onClick={() => api.step(1)} disabled={busy} aria-label="다음 작품" title="다음 작품">
-        ⏭
+        <Icon name="next" />
       </button>
       <span className={styles.pCount} aria-live="polite">
         {api.index + 1} / {api.count}
