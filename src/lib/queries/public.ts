@@ -8,6 +8,7 @@ import { DEFAULT_ARTWORKS, type Artwork } from "@/scene/artworks";
 import { supabaseConfigured } from "@/lib/env/public";
 import { createPublicClient } from "@/lib/supabase/public";
 import { toSeatMap, type SeatMap } from "@/lib/courseStatus";
+import { DEFAULT_SITE_INFO, normalizeSiteInfo, type SiteInfo } from "@/lib/siteInfo";
 
 // 공개 페이지용 서버 데이터 (anon 권한 · RLS 적용 → 공개된 것만 읽힘).
 // 모두 `use cache` + 태그로 캐시하고, 관리자가 저장하거나 회원이 댓글을 달면 해당 태그만 무효화한다.
@@ -149,6 +150,21 @@ export interface SiteSettingsRows {
   presets: { hero: unknown | null; gallery: unknown | null };
   /** 아틀리에 작품 목록 · 재생 목록 (없으면 기본 작품 한 점) */
   heroArtworks: unknown | null;
+}
+
+/** 사이트 정보 (상호 · 대표/작가 · 주소 · 운영 시간 · 사업자 정보 · 히어로 설정) — 관리자 「사이트 설정」 저장 시 settings 태그로 갱신.
+ *  조회에 실패해도 페이지(푸터 포함)가 깨지지 않게 기본값으로 */
+export async function getSiteInfo(): Promise<SiteInfo> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(TAG.settings);
+  if (!supabaseConfigured) return DEFAULT_SITE_INFO;
+  const { data, error } = await createPublicClient().from("site_settings").select("value").eq("key", "site.info").maybeSingle();
+  if (error) {
+    console.error("[queries] 사이트 정보 조회 실패 — 기본값 사용", error);
+    return DEFAULT_SITE_INFO;
+  }
+  return normalizeSiteInfo(data?.value);
 }
 
 export async function getSiteSettings(): Promise<SiteSettingsRows> {

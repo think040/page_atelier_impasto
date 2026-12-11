@@ -48,10 +48,12 @@ export function setCurrentHeroFit(k: number) {
   currentFit = k;
 }
 
-export function heroFitScale(c: Pick<CameraSettings, "fitArtwork">, size: readonly [number, number], aspect: number, shiftX = 0): number {
+/** @param fracY 작품에 쓸 수 있는 세로 비율 (모바일 히어로: 글이 위로 올라가면 아래 남은 칸만) */
+export function heroFitScale(c: Pick<CameraSettings, "fitArtwork">, size: readonly [number, number], aspect: number, shiftX = 0, fracY = 1): number {
   if (c.fitArtwork === false) return 1;
   const a = Math.max(0.2, aspect * (1 - Math.min(0.9, Math.abs(shiftX))));
-  const need = (w: number, h: number) => Math.max(h, w / a);
+  const fy = Math.min(1, Math.max(0.25, fracY));
+  const need = (w: number, h: number) => Math.max(h / fy, w / a);
   return need(size[0], size[1]) / need(HERO.paintW, HERO.paintH);
 }
 

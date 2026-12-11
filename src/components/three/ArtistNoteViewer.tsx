@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ARTIST, type Artwork } from "@/scene/artworks";
+import type { Artwork } from "@/scene/artworks";
 import ArtworkInquiry from "./ArtworkInquiry";
 import PhotoZoom from "./PhotoZoom";
 import styles from "./artistNote.module.css";
@@ -11,11 +11,14 @@ import styles from "./artistNote.module.css";
  * 문구는 관리자 페이지 "전시 작품" 탭에서 편집한다.
  */
 export default function ArtistNoteViewer({
+  artist,
   artworks,
   index,
   onClose,
   onIndex,
 }: {
+  /** 서명 (관리자 「사이트 설정」 작가 이름) */
+  artist: string;
   artworks: Artwork[];
   index: number;
   onClose: () => void;
@@ -93,7 +96,7 @@ export default function ArtistNoteViewer({
             ) : (
               <p className={styles.empty}>아직 작성된 글이 없어요.</p>
             )}
-            <p className={styles.sign}>— {ARTIST.name}</p>
+            <p className={styles.sign}>— {artist}</p>
           </div>
           {/* 문의 버튼 + 이전/다음은 카드 아래쪽에 붙인다 (글이 짧아도 작가의 한마디와 떨어져 보이게) */}
           <div className={styles.bottom}>

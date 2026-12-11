@@ -943,3 +943,45 @@
   color: #b3261e;
   border-color: #e6b8b4;
 }
+
+/* ── 사이트 설정 ── */
+.siteForm {
+  display: grid;
+  gap: 14px;
+  max-width: 880px;
+}
+
+.siteGroup {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.siteGroup h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.footerPreview {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--dark, #141210);
+  color: #cfc6b8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.footerPreview strong {
+  color: #efe8dc;
+  font-size: 15px;
+}
+
+.footerPreview small {
+  margin-top: 6px;
+  color: #8f877b;
+}

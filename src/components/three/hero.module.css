@@ -47,6 +47,9 @@
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
@@ -54,12 +57,35 @@
   background: rgb(18 16 14 / 55%);
   color: #e9e2d7;
   font-size: 12px;
+  white-space: nowrap;
   backdrop-filter: blur(6px);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
+/* 켜고 끄는 버튼: 글자는 그대로 두고 테두리 링 + 점으로 상태 표시 (너비가 변하지 않아 넘치지 않는다) */
 .chipOn {
-  background: #efe8dc;
-  color: #1d1a16;
+  border-color: var(--key);
+  box-shadow: 0 0 0 1px rgb(183 207 143 / 45%);
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgb(241 235 225 / 45%);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.chipOn .dot {
+  background: var(--key);
+  border-color: var(--key);
+  box-shadow: 0 0 6px rgb(183 207 143 / 80%);
 }
 
 .touchOnly {
@@ -132,8 +158,57 @@
 }
 
 @media (max-width: 900px) {
+  /* 모바일: 처음엔 글이 아래(작품 위에 겹침, 아래쪽 그라데이션) → 나누면 글은 위로, 그라데이션도 위쪽으로 */
   .overlay {
+    background: none;
+  }
+
+  .overlay::before,
+  .overlay::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    transition: opacity 0.8s ease;
+  }
+
+  .overlay::before {
     background: linear-gradient(180deg, rgb(18 16 14 / 0%) 34%, rgb(18 16 14 / 72%) 58%, rgb(18 16 14 / 92%) 100%);
+  }
+
+  .overlay::after {
+    background: linear-gradient(
+      180deg,
+      rgb(18 16 14 / 90%) 0,
+      rgb(18 16 14 / 72%) var(--split-h, 45%),
+      rgb(18 16 14 / 0%) calc(var(--split-h, 45%) + 70px)
+    );
+    opacity: 0;
+  }
+
+  .overlaySplit::before {
+    opacity: 0;
+  }
+
+  .overlaySplit::after {
+    opacity: 1;
+  }
+
+  .overlay > * {
+    transition: transform 0.8s cubic-bezier(0.22, 0.7, 0.2, 1);
+  }
+
+  .overlaySplit > * {
+    transform: translateY(var(--split-dy, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay > *,
+  .overlay::before,
+  .overlay::after {
+    transition: none;
   }
 }
 

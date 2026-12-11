@@ -4,7 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import { Suspense } from "react";
 import Header, { HeaderShell } from "@/components/site/Header";
-import Footer from "@/components/site/Footer";
+import FooterData from "@/components/site/FooterData";
 import MockModeBanner from "@/components/site/MockModeBanner";
 import { siteUrl } from "@/lib/env/public";
 import { allowIndexing, SITE } from "@/lib/seo";
@@ -51,7 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </Suspense>
         <main>{children}</main>
         <Suspense>
-          <Footer />
+          <FooterData />
         </Suspense>
         <MockModeBanner />
       </body>
