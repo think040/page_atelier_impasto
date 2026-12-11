@@ -436,3 +436,213 @@
     transform: none;
   }
 }
+
+/* ════════════════════════════════════════════════
+   마이크로 인터랙션 (투명도 · 작은 크기 변화 · 가운데에서 퍼지는 선 · 작은 위치 변화 — 회전 없음)
+   transform · opacity · scale · translate 만 쓴다. Reveal 이 붙이는 .is-in 으로 시작, 한 번만 재생.
+   선 · 글자를 처음에 숨기는 것은 스크립트가 있을 때만 (없으면 처음부터 보임)
+   ════════════════════════════════════════════════ */
+/* ── 2. 누르는 힘 · 미는 방향 · 멈춘 자리: 카드 위쪽 녹차색 선이 가운데에서 좌우로, 번호는 뒤따라 ── */
+.flow article {
+  position: relative;
+  /* Reveal 의 등장(opacity · transform)은 카드 순서만큼 늦게, 호버(translate) · 누름(scale) · 그림자는 바로 */
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    translate 0.3s ease,
+    scale 0.18s ease,
+    box-shadow 0.3s ease;
+  transition-delay: calc(var(--reveal-i, 0) * 70ms), calc(var(--reveal-i, 0) * 70ms), 0s, 0s, 0s;
+}
+
+.flow article::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 22px;
+  right: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: center;
+  transition:
+    transform 0.8s cubic-bezier(0.25, 0.75, 0.2, 1) calc(var(--reveal-i, 0) * 120ms + 280ms),
+    opacity 0.3s ease;
+  opacity: 0.75;
+}
+
+.flowNo {
+  transition: opacity 0.6s ease calc(var(--reveal-i, 0) * 120ms + 520ms);
+}
+
+@media (scripting: enabled) {
+  .flow article::before {
+    transform: scaleX(0);
+  }
+
+  .flow article .flowNo {
+    opacity: 0;
+  }
+}
+
+.flow article:global(.is-in)::before {
+  transform: scaleX(1);
+}
+
+.flow article:global(.is-in) .flowNo {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .flow article:hover {
+    translate: 0 -3px;
+    box-shadow: 0 10px 26px -14px rgb(29 26 22 / 22%);
+  }
+
+  .flow article:hover::before {
+    opacity: 1;
+  }
+}
+
+.flow article:active {
+  scale: 0.985;
+}
+
+/* ── 4. 입체감 · 빛 · 흔적: 위 선이 가운데에서 좌우로 그어진 뒤 단어가 작게 → 제자리 크기로 ── */
+.facts li {
+  position: relative;
+  border-top: none;
+}
+
+.facts li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--ink);
+  transform-origin: center;
+  /* 선은 칸 순서만큼 늦게(--fd), 호버 색 변화는 바로 */
+  transition:
+    transform 0.8s cubic-bezier(0.25, 0.75, 0.2, 1) var(--fd, 0s),
+    background-color 0.25s ease;
+}
+
+.facts strong {
+  justify-self: center;
+  transform-origin: center;
+  transition:
+    scale 0.6s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.6s ease;
+}
+
+.facts span {
+  transition: translate 0.25s ease;
+}
+
+/* 칸 순서: 선 → (선이 반쯤 그어졌을 때) 단어 */
+.facts li strong {
+  transition-delay: calc(0.35s + var(--fd, 0s));
+}
+
+.facts li:nth-child(2) {
+  --fd: 0.14s;
+}
+
+.facts li:nth-child(3) {
+  --fd: 0.28s;
+}
+
+@media (scripting: enabled) {
+  .facts li::before {
+    transform: scaleX(0);
+  }
+
+  .facts strong {
+    opacity: 0.35;
+    scale: 0.94;
+  }
+}
+
+.facts:global(.is-in) li::before {
+  transform: scaleX(1);
+}
+
+.facts:global(.is-in) strong {
+  opacity: 1;
+  scale: 1;
+}
+
+@media (hover: hover) {
+  .facts li:hover::before {
+    background-color: var(--accent);
+  }
+
+  .facts li:hover span {
+    translate: 0 -2px;
+  }
+}
+
+/* ── 5. 잘 그릴 필요는 없어요: 글자 아래 연한 녹차색 띠가 가운데에서 좌우로 칠해진다 ── */
+.noGrade strong {
+  justify-self: center;
+  position: relative;
+  isolation: isolate;
+  padding-inline: 4px;
+}
+
+.noGrade strong::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: 0.08em;
+  height: 0.42em;
+  border-radius: 3px;
+  background: rgb(183 207 143 / 55%);
+  transform-origin: center;
+  transition: transform 0.9s cubic-bezier(0.25, 0.75, 0.2, 1) 0.55s;
+}
+
+@media (scripting: enabled) {
+  .noGrade strong::after {
+    transform: scaleX(0);
+  }
+}
+
+.noGrade:global(.is-in) strong::after {
+  transform: scaleX(1);
+}
+
+/* 동작 줄이기: 선 · 띠 · 글자 모두 처음부터 제자리 */
+@media (prefers-reduced-motion: reduce) {
+  .flow article,
+  .flow article::before,
+  .flowNo,
+  .facts li::before,
+  .facts strong,
+  .facts span,
+  .noGrade strong::after {
+    transition: none !important;
+  }
+
+  .flow article::before,
+  .facts li::before,
+  .noGrade strong::after {
+    transform: none !important;
+  }
+
+  .flow article .flowNo,
+  .facts strong {
+    opacity: 1 !important;
+    scale: 1 !important;
+  }
+
+  .flow article:hover,
+  .flow article:active {
+    translate: none;
+    scale: none;
+  }
+}

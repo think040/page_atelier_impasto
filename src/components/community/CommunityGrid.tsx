@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { addComment, deleteComment, toggleLike } from "@/app/community/actions";
 import PhotoZoom from "@/components/three/PhotoZoom";
 import { authMode, useSession } from "@/data/session";
@@ -13,12 +13,54 @@ import styles from "./community.module.css";
  * 소규모 인스타그램 형식의 수강생 작품 갤러리. 게시는 강사만(관리자 페이지), 댓글은 로그인한 수강생.
  * 작품·좋아요 수·댓글은 서버가 넘겨준다(첫 HTML 에 포함). 좋아요·댓글 쓰기는 Server Action → 캐시 갱신.
  */
+/**
+ * 카드 등장: 화면에 들어온 카드가 흐리고 조금 작은 상태에서 제자리로 (처음 · 새로고침 · 스크롤).
+ * 한 번에 들어온 카드들은 순서대로 60ms 씩(최대 0.48초) 늦게 — 처음 화면은 줄 순서대로, 스크롤은 그 줄만.
+ * 감시자 하나 · 카드마다 한 번만 (나타난 카드는 감시를 끊는다). 움직임은 opacity · scale 만.
+ */
+const STEP_MS = 60;
+const MAX_STEPS = 8;
+function useTileReveal(count: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const grid = ref.current;
+    if (!grid) return;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tiles = [...grid.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains(styles.tileIn));
+    const show = (el: HTMLElement, delay: number) => {
+      el.style.setProperty("--d", `${delay}ms`);
+      el.classList.add(styles.tileIn);
+      // 등장이 끝나면 누름 반응이 늦지 않게 지연을 없앤다
+      window.setTimeout(() => el.classList.add(styles.tileDone), delay + 650);
+    };
+    if (reduce || typeof IntersectionObserver === "undefined") {
+      tiles.forEach((el) => (el.classList.add(styles.tileIn), el.classList.add(styles.tileDone)));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hits = entries.filter((e) => e.isIntersecting).map((e) => e.target as HTMLElement);
+        hits.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+        hits.forEach((el, k) => {
+          io.unobserve(el);
+          show(el, Math.min(k, MAX_STEPS) * STEP_MS);
+        });
+      },
+      { rootMargin: "0px 0px -6% 0px", threshold: 0.05 },
+    );
+    tiles.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [count]);
+  return ref;
+}
+
 export default function CommunityGrid({ works: list }: { works: StudentWork[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const myLikes = useMyLikes();
   const current = list.find((w) => w.id === open) ?? null;
   const idx = current ? list.indexOf(current) : -1;
   const totalComments = list.reduce((n, w) => n + w.comments.length, 0);
+  const gridRef = useTileReveal(list.length);
 
   return (
     <div className={`container ${styles.wrap}`}>
@@ -38,7 +80,7 @@ export default function CommunityGrid({ works: list }: { works: StudentWork[] })
         </div>
       </header>
 
-      <div className={styles.grid}>
+      <div className={styles.grid} ref={gridRef}>
         {list.map((w) => (
           <button key={w.id} className={styles.tile} onClick={() => setOpen(w.id)} aria-label={`${w.title} 열기`}>
             <Image src={w.image} alt={`${w.studentName} 수강생 작품 「${w.title}」`} fill sizes="(max-width: 640px) 33vw, 300px" />

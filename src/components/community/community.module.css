@@ -370,3 +370,63 @@
     transform: none;
   }
 }
+
+/* ── 카드 등장 (처음 · 새로고침 · 스크롤) — opacity · scale 만. 스크립트가 없으면 숨기지 않는다 ──
+   --d: 같은 순간 들어온 카드끼리의 순서 지연 (CommunityGrid 가 정함) */
+.tile {
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.35s ease,
+    opacity 0.6s ease var(--d, 0ms),
+    scale 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms);
+}
+
+@media (scripting: enabled) {
+  .grid .tile {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+.grid .tile.tileIn {
+  opacity: 1;
+  scale: 1;
+}
+
+/* 등장이 끝난 뒤: 누르면 살짝 작아졌다 돌아온다 */
+.grid .tile.tileDone {
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.35s ease,
+    opacity 0.2s ease,
+    scale 0.18s ease;
+}
+
+.grid .tile.tileDone:active {
+  scale: 0.98;
+}
+
+/* 호버: ♥ · 💬 숫자가 아래에서 살짝 올라오며 나타난다 */
+.hover > span {
+  translate: 0 4px;
+  transition: translate 0.25s ease;
+}
+
+.tile:hover .hover > span,
+.tile:focus-visible .hover > span {
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid .tile,
+  .grid .tile.tileDone {
+    opacity: 1;
+    scale: 1;
+    transition: none;
+  }
+
+  .hover > span {
+    translate: none;
+    transition: none;
+  }
+}
