@@ -49,7 +49,7 @@ export interface HeroGallery {
   /** 전환 주기 (초) */
   intervalSec: number;
   order: HeroOrder;
-  /** 히어로 재생 컨트롤(Play 버튼, PC) 표시 — 켜면 순서는 「차례대로」 (무작위면 늘 끔). 없음 = 끔 */
+  /** 히어로 재생 컨트롤(Play 버튼 — PC · 모바일 3D 조작 중) 표시 — 켜면 순서는 「차례대로」 (무작위면 늘 끔). 없음 = 끔 */
   player?: boolean;
   /** 히어로에 「작품 설명」 버튼 표시 (없음 = 켬) */
   showInfo?: boolean;

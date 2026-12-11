@@ -54,7 +54,7 @@ export default function HeroView({ children, info: serverInfo = DEFAULT_SITE_INF
   );
   const showInfo = gallery.showInfo !== false;
   const showNotice = gallery.showNotice !== false;
-  // 재생 컨트롤 (PC, 관리자 「Play 버튼」) — 방문자가 누른 상태는 저장하지 않음
+  // 재생 컨트롤 (관리자 「Play 버튼」 — PC 는 늘, 모바일은 3D 조작을 켰을 때) — 방문자가 누른 상태는 저장하지 않음
   const playerOn = !!gallery.player && gallery.autoplay && gallery.order !== "shuffle";
   const [playState, setPlayState] = useState<HeroPlayState>("playing");
   const playerApi = useRef<HeroPlayerApi | null>(null);
@@ -199,6 +199,15 @@ export default function HeroView({ children, info: serverInfo = DEFAULT_SITE_INF
     if (touch3d) setSplit(true);
   }, [touch3d]);
 
+  // 모바일: 3D 조작을 켜면 소개글 자리(위쪽)에 재생 컨트롤 — 끄면 소개글로 돌아오고 자동 재생으로 되돌린다
+  // (끄면 버튼이 없어 다시 재생할 방법이 없으므로)
+  const mobilePlayer = mobile && touch3d;
+  const wasMobilePlayer = useRef(false);
+  useEffect(() => {
+    if (wasMobilePlayer.current && !mobilePlayer) setPlayState("playing");
+    wasMobilePlayer.current = mobilePlayer;
+  }, [mobilePlayer]);
+
   // 나눈 배치 계산 (글 높이 · 버튼 줄 위치는 화면 · 글꼴에 따라 달라서 잰다 — transform 과 무관한 offset 값으로)
   useEffect(() => {
     const stage = stageRef.current;
@@ -278,7 +287,7 @@ export default function HeroView({ children, info: serverInfo = DEFAULT_SITE_INF
   };
 
   return (
-    <div ref={stageRef} className={styles.stage}>
+    <div ref={stageRef} className={`${styles.stage} ${mobilePlayer ? styles.stage3d : ""}`}>
       <canvas
         ref={canvasRef}
         className={styles.canvas}
@@ -358,6 +367,12 @@ export default function HeroView({ children, info: serverInfo = DEFAULT_SITE_INF
             )}
             {playerOn && playerApi.current && playerApi.current.count > 1 && <HeroPlayer api={playerApi.current} state={playState} onState={setPlayState} />}
           </div>
+        </div>
+      )}
+      {h.status === "ready" && mobilePlayer && playerOn && playerApi.current && playerApi.current.count > 1 && (
+        // 관리자 FPS 표시(왼쪽 위)와 겹치지 않게 그때는 조금 아래로
+        <div className={styles.mobilePlayer} style={site.render.showFps && isAdmin ? { top: 46 } : undefined}>
+          <HeroPlayer api={playerApi.current} state={playState} onState={setPlayState} mobile />
         </div>
       )}
       {h.status === "ready" && showInfo && infoOpen && <HeroInfoCard art={art} onClose={() => setInfoOpen(false)} />}

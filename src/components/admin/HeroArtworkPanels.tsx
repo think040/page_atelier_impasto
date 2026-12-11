@@ -127,7 +127,7 @@ export function HeroPlaylistInspector({ onSelect }: { onSelect: (id: string) => 
   const auto = (
     <Panel title="재생 설정" icon="⟳">
       <Toggle label="자동 전환" value={g.autoplay} onChange={(autoplay) => heroArtworkStore.setPlayback({ autoplay })} />
-      <Toggle label="Play 버튼 (PC)" value={!!g.player} onChange={(player) => heroArtworkStore.setPlayback({ player })} />
+      <Toggle label="Play 버튼" value={!!g.player} onChange={(player) => heroArtworkStore.setPlayback({ player })} />
       <Row label="주기" hint={`최소 ${HERO_MIN_INTERVAL}초`}>
         <NumberBox
           value={unit === "m" ? sec / 60 : sec}
@@ -160,7 +160,7 @@ export function HeroPlaylistInspector({ onSelect }: { onSelect: (id: string) => 
         전환마다 방문자가 작품 사진(Color + Height)을 내려받으므로 주기는 {HERO_MIN_INTERVAL}초 이상입니다.
       </p>
       <p className={styles.note}>
-        Play 버튼: 켜면 PC 히어로 오른쪽 아래에 재생 컨트롤(⏮ 이전 · ▶ 재생 / ■ 정지 · ⏸ 일시정지 / 재개 · ⏭ 다음)이 나타나고, 차례대로 자동 전환하면서 방문자가 직접 넘길 수도 있어요. 정지 = 대표 작품으로 돌아감. 켜면 순서는 「차례대로」로 바뀌고, 「무작위」를 고르면 꺼집니다.{" "}
+        Play 버튼: 켜면 재생 컨트롤(⏮ 이전 · ▶ 재생 / ■ 정지 · ⏸ 일시정지 / 재개 · ⏭ 다음)이 PC 는 히어로 오른쪽 아래에, 모바일은 「3D 조작」을 켰을 때 위쪽에 나타나고, 차례대로 자동 전환하면서 방문자가 직접 넘길 수도 있어요. 정지 = 대표 작품으로 돌아감. 켜면 순서는 「차례대로」로 바뀌고, 「무작위」를 고르면 꺼집니다.{" "}
         {!g.autoplay && g.player ? "자동 전환이 꺼져 있으면 Play 버튼도 보이지 않아요." : ""}
       </p>
     </Panel>
