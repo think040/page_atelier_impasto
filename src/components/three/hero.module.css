@@ -468,3 +468,45 @@
 .pBarIdle {
   opacity: 0.45;
 }
+
+/* ── 모바일: 3D 조작을 켜면 위쪽(소개글이 비운 자리) 가운데에 재생 컨트롤 — 손가락 크기 버튼 ── */
+.mobilePlayer {
+  position: absolute;
+  z-index: 4;
+  top: 16px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: infoIn 0.22s ease-out;
+}
+
+.playerMobile {
+  display: inline-flex;
+  margin-left: 0;
+  height: 44px;
+  pointer-events: auto;
+}
+
+.playerMobile .pBtn {
+  width: 46px;
+  font-size: 15px;
+}
+
+.playerMobile .pCount {
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobilePlayer {
+    animation: none;
+  }
+}
+
+/* 재생 컨트롤과 겹치지 않게 그동안 사이트 안내 배너는 숨김 */
+.stage3d .notice {
+  opacity: 0;
+  pointer-events: none;
+}
