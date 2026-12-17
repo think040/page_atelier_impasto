@@ -28,7 +28,14 @@
 - **2026-12-12**: `fix/player-icons` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 재생 컨트롤 기호를 SVG 로 (휴대폰 이모지 표시) · PC 푸터 링크 밑줄 간격 — 6장 42 · 43번
 - **2026-12-12**: `feature/micro-interactions` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 홈 3곳 · 수강생 갤러리 카드 마이크로 인터랙션 — 6장 44번
 - **2026-12-12**: `feature/gallery-modal-top` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 수강생 갤러리 팝업 사진 버튼(모바일) · 푸터 도달 시 Top 버튼 — 6장 45번
-- **2026-12-18**: `feature/admin-analytics` → **커밋 · push 완료, `main` 병합 안 함 · 브랜치 유지(사용자 요청)** — 다른 PC 에서는 `git fetch` → `git switch feature/admin-analytics` 로 이어서 — **GA 설정 진행 상황: 사용자가 `docs/GA-SETUP.md` 1단계(속성 · 웹 스트림 `atelier-web`) 완료, 1-1 추가 설정 진행 중**(「태그 설정 구성」이 Tag Manager 화면으로 열려 1-1 을 그 화면 기준으로 전면 수정, 다음: 1-1 → 2단계 Cloud 서비스 계정 → 3단계 GA 권한 → 4단계 키 4개 · Redeploy → 5단계 확인 → 그 뒤 실제 GA 로 대시보드 확인 · main 병합 여부 결정) — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) 만들기 · `/privacy` — 6장 46번. **사용자 할 일: `docs/GA-SETUP.md` 대로 GA 속성 · Cloud 서비스 계정 → `.env.local` · Vercel 에 GA 키 4개 + Redeploy**. 키가 없으면 방문 숫자는 샘플(표시), 매출 · 회원은 실제 DB
+- **2026-12-18**: `feature/admin-analytics` → **커밋 · push 완료, `main` 병합 안 함 · 브랜치 유지(사용자 요청)** (다른 PC 에서 이어받는 법은 바로 아래) — **GA 설정 진행 상황: 사용자가 `docs/GA-SETUP.md` 1단계(속성 · 웹 스트림 `atelier-web`) 완료, 1-1 추가 설정 진행 중**(「태그 설정 구성」이 Tag Manager 화면으로 열려 1-1 을 그 화면 기준으로 전면 수정, 다음: 1-1 → 2단계 Cloud 서비스 계정 → 3단계 GA 권한 → 4단계 키 4개 · Redeploy → 5단계 확인 → 그 뒤 실제 GA 로 대시보드 확인 · main 병합 여부 결정) — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) 만들기 · `/privacy` — 6장 46번. **사용자 할 일: `docs/GA-SETUP.md` 대로 GA 속성 · Cloud 서비스 계정 → `.env.local` · Vercel 에 GA 키 4개 + Redeploy**. 키가 없으면 방문 숫자는 샘플(표시), 매출 · 회원은 실제 DB
+  - **집 PC 에서 이어서 작업할 때** (브랜치 `feature/admin-analytics`, `main` 아님):
+    ```
+    git fetch
+    git switch feature/admin-analytics
+    npm install
+    ```
+    `.env.local` 은 git 에 없음 → 그 PC 의 `.env.local` 그대로 사용. GA 키 4개를 만들면 **두 PC 의 `.env.local` 모두**에 넣을 것
 - 3단계 진행·설정은 **`docs/STAGE3-SETUP.md`** 가 정리본 (SQL 실행 순서·환경 변수·문제 해결·검증)
 - (이전) 14~19 작업은 `feature/pbr-presets-camera` 에서 커밋(`ce11c91`) 후 **`main` 에 병합·push 완료**(로컬 `--no-ff` 병합, PR 없음 — 이 PC에 GitHub CLI 없음). 작업 브랜치는 원격·로컬 모두 삭제함
 - 이전 작업은 모두 `main` 에 병합·push 완료 (작업 브랜치 `feature/dq-camera-culling` 은 삭제됨)
