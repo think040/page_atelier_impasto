@@ -36,6 +36,7 @@ export default function Footer({ info: server }: { info: SiteInfo }) {
           <Link href="/class">클래스 예약</Link>
           <Link href="/class#kits">DIY 키트</Link>
           <Link href="/community">수강생 갤러리</Link>
+          <Link href="/privacy">개인정보처리방침</Link>
           <Link href="/admin">관리자</Link>
         </div>
       </div>

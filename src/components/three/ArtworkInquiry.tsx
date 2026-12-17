@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics/gtag";
 import { kakaoChannelChatUrl } from "@/lib/env/public";
 import type { Artwork } from "@/scene/artworks";
 import styles from "./artworkInquiry.module.css";
@@ -26,6 +27,8 @@ export default function ArtworkInquiry({ artwork, no }: { artwork: Artwork; no: 
     `이 작품의 구매(소장)를 문의드립니다.`;
 
   const onClick = () => {
+    // GA 주요 행동: 작품 문의
+    track("inquiry_click", { artwork_no: no, artwork_title: artwork.title });
     // 링크 이동(새 창)은 그대로 두고, 같은 사용자 동작 안에서 복사만 시도
     const done = (r: "ok" | "fail") => {
       setCopied(r);

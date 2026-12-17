@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import OrderResultActions from "@/components/payment/OrderResultActions";
+import TrackPurchase from "@/components/payment/TrackPurchase";
 import { requireUser } from "@/lib/auth/server";
 import { won } from "@/lib/format";
 import { getMyOrder } from "@/lib/orders";
@@ -34,6 +35,7 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNo:
         {o.method && ` · ${o.method}`}
       </p>
       {o.failureMessage && o.status !== "paid" && <p style={{ color: "#b3261e" }}>{o.failureMessage}</p>}
+      {o.status === "paid" && <TrackPurchase orderNo={o.orderNo} amount={o.amount} items={o.items} />}
       {o.status === "paid" && (
         <p style={{ color: "var(--ink-2)" }}>
           {hasCourse && "내 강의실에서 신청한 클래스와 온라인 영상을 볼 수 있어요. "}
