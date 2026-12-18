@@ -28,8 +28,8 @@
 - **2026-12-12**: `fix/player-icons` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 재생 컨트롤 기호를 SVG 로 (휴대폰 이모지 표시) · PC 푸터 링크 밑줄 간격 — 6장 42 · 43번
 - **2026-12-12**: `feature/micro-interactions` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 홈 3곳 · 수강생 갤러리 카드 마이크로 인터랙션 — 6장 44번
 - **2026-12-12**: `feature/gallery-modal-top` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 수강생 갤러리 팝업 사진 버튼(모바일) · 푸터 도달 시 Top 버튼 — 6장 45번
-- **2026-12-18**: `feature/admin-analytics` → **`main` 병합 · push 완료 (작업 브랜치는 로컬 · 원격에 남겨 둠)** — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) · `/privacy` — 6장 46번. **GA 설정 진행: 1~3단계 완료, 개발 PC `.env.local` 에 GA 키 4개 + DEBUG → 대시보드가 실제 GA 에 연결됨 확인.** 남은 일(사용자): **Vercel 에 `NEXT_PUBLIC_GA_ID` · `GA_PROPERTY_ID` · `GA_CLIENT_EMAIL` · `GA_PRIVATE_KEY` 추가 + Redeploy**(없으면 배포 사이트는 GA 미수집 · 대시보드 샘플), 다른 PC `.env.local` 에도 같은 4개, 시험 끝나면 `NEXT_PUBLIC_GA_DEBUG` 삭제. 자세한 단계 · 겪은 문제는 `docs/GA-SETUP.md`. ⚠ 서비스 계정 JSON 키 파일은 git 에 올리지 않음(.gitignore) — `docs/` 에 둔 키 파일은 저장소 밖 안전한 곳으로 옮길 것
-  - **집 PC 에서 이어서 작업할 때** (브랜치 `feature/admin-analytics`, `main` 아님):
+- **2026-12-18**: `feature/admin-analytics` → **`main` 병합 · push 완료 (작업 브랜치는 로컬 · 원격에 남겨 둠)** — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) · `/privacy` — 6장 46번. **GA 설정 진행: 1~3단계 완료, 개발 PC `.env.local` 에 GA 키 4개 + DEBUG → 대시보드가 실제 GA 에 연결됨 확인.** 남은 일(사용자): **Vercel 에 `NEXT_PUBLIC_GA_ID` · `GA_PROPERTY_ID` · `GA_CLIENT_EMAIL` · `GA_PRIVATE_KEY` 추가 + Redeploy**(없으면 배포 사이트는 GA 미수집 · 대시보드 샘플), 다른 PC `.env.local` 에도 같은 4개, 시험 끝나면 `NEXT_PUBLIC_GA_DEBUG` 삭제. 자세한 단계 · 겪은 문제는 `docs/GA-SETUP.md`(맨 앞 「쉽게 이해하기 — 아틀리에 학교」에 원리를 비유로 정리). ⚠ 서비스 계정 JSON 키 파일은 git 에 올리지 않음(.gitignore) — `docs/` 에 둔 키 파일은 저장소 밖 안전한 곳으로 옮길 것
+  - **집 PC 에서 이어서 작업할 때** (2026-12-18 `main` 병합 완료 → `main` 에서 `git pull` 만 해도 됨. 작업 브랜치에서 이어 갈 때는 아래):
     ```
     git fetch
     git switch feature/admin-analytics
