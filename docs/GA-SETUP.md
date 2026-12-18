@@ -5,7 +5,7 @@
 > 키가 없어도 사이트는 그대로 동작하고, 대시보드는 방문 숫자를 **샘플**(표시됨)로, 매출 · 회원은 실제 DB 값으로 보여 줍니다.
 > 비용: 모두 무료 (GA4 표준 · Google Cloud 프로젝트 · Analytics Data API 무료 한도).
 >
-> **진행 상황 (2026-12-18)**: 1단계 완료(속성 · 웹 스트림 `atelier-web`) · **1-1 추가 설정 진행 중** · 2~5단계 남음
+> **진행 상황 (2026-12-18)**: 1단계 완료 · 1-1 일부(필요 시 이어서) · 2단계 완료(조직 없음 프로젝트 `atelier-analytics-518110` · 서비스 계정 `atelier-dashboard`) · 3단계 완료(화면 거부 → 3-1 API 로 뷰어 추가) · **4단계 개발 PC `.env.local` 완료 — 관리자 대시보드가 실제 GA 에 연결됨(샘플 표시 사라짐, 실시간 접속자 표시)** · 남은 일: Vercel 에 키 4개 + Redeploy(`NEXT_PUBLIC_GA_DEBUG` 는 넣지 않음) → 5단계 배포 확인 · 개발 PC 의 `NEXT_PUBLIC_GA_DEBUG=true` 는 시험 끝나면 삭제
 
 ## 무엇이 어떻게 연결되나
 
@@ -95,8 +95,11 @@
 
 관리자 대시보드가 GA 숫자를 **읽기** 위한 전용 계정입니다. 사람이 로그인하는 계정이 아니라 서버가 쓰는 열쇠입니다.
 
-1. https://console.cloud.google.com 접속 (1단계와 같은 Google 계정 권장) → 처음이면 약관 동의 (결제 수단 등록 필요 없음)
-2. 위쪽 프로젝트 선택 › **새 프로젝트** → 이름 `atelier-analytics` → 만들기 → 만든 프로젝트 선택
+1. https://console.cloud.google.com 접속 — **개인 `@gmail.com` 계정 권장** (1단계 GA 계정과 달라도 됨, 3단계에서 권한만 주면 됨) → 처음이면 약관 동의 (결제 수단 등록 필요 없음)
+2. 위쪽 프로젝트 선택 › **새 프로젝트** → 이름 `atelier-analytics` → **위치(조직): 「조직 없음」** 확인 → 만들기 → 만든 프로젝트 선택
+   - ⚠ **반드시 「조직 없음」으로 만들 것.** 위치에 조직(회사 · 내 도메인)이 잡혀 있으면 5번 JSON 키 만들기가 조직 정책으로 막힙니다 (2-1)
+   - 「조직 없음」이 안 보이면 지금 로그인한 계정이 회사 · Workspace 계정이라서 → 오른쪽 위에서 **개인 `@gmail.com` 계정**으로 바꾼 뒤 다시 만들기
+   - 이미 조직 안에 만든 프로젝트는 「조직 없음」으로 옮길 수 없음 → 새로 만들기 (2-1 해결 A)
 3. 왼쪽 메뉴 › **API 및 서비스 › 라이브러리** → `Google Analytics Data API` 검색 → **사용**
    - ⚠ 비슷한 이름의 「Google Analytics API」(구버전)나 「Admin API」가 아니라 **Data API**
 4. **API 및 서비스 › 사용자 인증 정보** → **＋ 사용자 인증 정보 만들기 › 서비스 계정**
@@ -104,10 +107,63 @@
    - 역할(권한): **비워 둠** (GA 권한은 3단계에서 GA 쪽에 줌) → 계속 → 완료
 5. 만든 서비스 계정 클릭 → **키** 탭 → **키 추가 › 새 키 만들기 › JSON** → 만들기 → `.json` 파일이 내려받아짐
    - 이 파일이 **비밀번호와 같습니다.** 메일 · 메신저 · git 에 올리지 말고, 값을 옮긴 뒤에는 안전한 곳에 보관하거나 지우세요
-   - 「조직 정책으로 키 생성이 차단됨」(`iam.disableServiceAccountKeyCreation`)이 뜨면 회사 · 조직 계정이라서입니다 → 개인 Gmail 계정으로 프로젝트를 만들거나 조직 관리자에게 예외 요청
+   - 「조직 정책으로 키 생성이 차단됨」(`iam.disableServiceAccountKeyCreation`)이 뜨면 → 아래 **2-1** 참고 (회사 · 조직 계정이라 막힌 것, 개인 Gmail 프로젝트면 해결)
 6. JSON 파일을 메모장으로 열어 두 값을 확인
    - `"client_email"`: `atelier-dashboard@atelier-analytics.iam.gserviceaccount.com` 같은 값 → `GA_CLIENT_EMAIL`
    - `"private_key"`: `"-----BEGIN PRIVATE KEY-----\nMIIE…\n-----END PRIVATE KEY-----\n"` → `GA_PRIVATE_KEY`
+
+### 2-1. 「키 생성이 차단됨」이 뜰 때 (`iam.disableServiceAccountKeyCreation`)
+
+**왜 막히나**
+- Google Cloud 는 **조직(Organization)** 단위로 보안 규칙(조직 정책)을 겁니다. **2024-05-03 이후 만들어진 조직**에는 「서비스 계정 키 만들기 금지」가 **기본으로 켜져** 있습니다 (키 파일이 유출되면 누구나 그 권한을 쓸 수 있어서)
+- 조직은 **Google Workspace · Cloud Identity**(회사 · 학교 · 내 도메인 메일, 예: `me@mycompany.com`)로 로그인하면 생깁니다. **개인 `@gmail.com` 계정의 프로젝트는 조직이 없어서**(「조직 없음」) 이 규칙이 적용되지 않습니다
+- 확인: Cloud 콘솔 위쪽 **프로젝트 선택** 창 → 프로젝트 옆/위에 조직(도메인 이름)이 보이면 조직 소속, 「조직 없음(No organization)」이면 해당 없음
+- 새 이름으로 `iam.managed.disableServiceAccountKeyCreation` 이 보일 수도 있음 (같은 규칙)
+
+**해결 A (추천) · 개인 Gmail 로 프로젝트 만들기**
+1. 브라우저에서 **개인 `@gmail.com` 계정**으로 https://console.cloud.google.com 접속 (오른쪽 위 계정 확인)
+2. 새 프로젝트 → 위치(조직)가 **「조직 없음」**인지 확인 → 만들기
+3. 2단계 3~6 그대로 (Data API 사용 · 서비스 계정 · JSON 키)
+- ⚠ **이미 조직에 속한 프로젝트를 「조직 없음」으로 옮기는 건 직접 할 수 없습니다** (Google 은 조직 없음 → 조직 방향만 지원, 되돌리려면 Cloud 고객지원 문의). → 기존 프로젝트는 두고 **개인 Gmail 로 새 프로젝트**를 만드는 게 가장 빠름. 프로젝트 ID 는 전 세계에서 하나라 예전 ID 는 못 쓰므로 새 ID(예: `atelier-analytics-2`)로. 안 쓰는 옛 프로젝트는 그대로 둬도 비용 없음(지우려면 IAM 및 관리자 › 설정 › 종료 — 30일 뒤 완전 삭제)
+- GA 속성이 회사 계정에 있어도 괜찮습니다. 3단계에서 **서비스 계정 이메일을 GA 속성에 뷰어로 추가**만 하면 계정이 달라도 읽을 수 있습니다
+
+**해결 B · 내가 조직 관리자일 때 (내 도메인 Workspace 등) — 이 프로젝트만 예외**
+1. 조직 관리자라도 정책을 바꾸려면 **「조직 정책 관리자」(Organization Policy Administrator) 역할**이 따로 필요 → IAM 및 관리자 › **IAM** › 위쪽 선택을 **조직**으로 → 내 계정에 역할 추가
+2. 위쪽 선택을 **이 프로젝트**로 → IAM 및 관리자 › **조직 정책** → `disableServiceAccountKeyCreation` 검색 → 「서비스 계정 키 생성 사용 중지」 클릭 → **정책 관리**
+3. 「상위 정책 재정의(Override parent's policy)」 → 규칙 추가 → 시행 **사용 안함(Off)** → **정책 설정** (반영까지 몇 분)
+4. 2단계 5번으로 돌아가 JSON 키 만들기
+5. (권장) 키를 만든 뒤 정책을 다시 **상위 상속**으로 되돌림 — 이미 만든 키는 계속 동작하고, 앞으로의 키 생성만 다시 막힘
+- 그래도 막히면 조직과 프로젝트 사이 **폴더**에 같은 정책이 걸려 있을 수 있음 → 폴더에서도 확인
+
+**해결 C · 회사 관리자에게 예외 요청할 때 보낼 내용**
+- 프로젝트 ID: `atelier-analytics`(실제 ID) · 요청: 「이 프로젝트에만 `constraints/iam.disableServiceAccountKeyCreation` 시행 해제(또는 `disableServiceAccountKeyCreation: not_enforced` 태그 적용)」
+- 용도: 사이트 관리자 대시보드가 GA4 Data API 를 **읽기 전용**(GA 뷰어)으로 조회 · 키는 서버 환경 변수(Vercel)에만 저장 · 서비스 계정에 Cloud 역할 없음
+
+**참고 · 키 없이 하는 방법 (지금 코드는 미지원)**
+- Vercel 의 OIDC 토큰을 Google 의 **워크로드 아이덴티티 제휴(Workload Identity Federation)**로 바꿔 쓰면 키 파일 없이도 됩니다(더 안전). 다만 코드 수정과 Cloud 설정이 더 필요해서, 조직 정책을 풀 수 없을 때 별도 작업으로 검토
+
+### 2-2. 옛 프로젝트 삭제 (조직 안에 잘못 만든 경우)
+
+2-1 때문에 개인 Gmail 로 새 프로젝트를 만들었다면, 조직 안에 먼저 만든 옛 프로젝트는 지워도 됩니다 (그대로 둬도 비용 없음).
+
+1. https://console.cloud.google.com 에 **옛 프로젝트를 만든 계정**(회사 · 조직 계정)으로 로그인
+2. 위쪽 **프로젝트 선택** → **옛 프로젝트** 선택
+   - ⚠ 새로 만든 프로젝트(`atelier-analytics-518110`, 조직 없음)를 지우지 않도록 **프로젝트 ID · 조직 이름** 확인
+3. 왼쪽 메뉴 › **IAM 및 관리자 › 설정**
+4. 위쪽 **종료(SHUT DOWN)**
+5. 확인 창에 표시된 **프로젝트 ID** 를 그대로 입력 → **종료**
+
+**종료 후**
+- 바로 사라지지 않고 **30일 동안 「삭제 대기」** → 그 뒤 완전히 삭제
+- 실수했으면 30일 안에 **IAM 및 관리자 › 리소스 관리** › 「삭제 대기 중인 리소스」 → 해당 프로젝트 **복원**
+- 그 프로젝트 안의 서비스 계정 · JSON 키도 함께 멈춤 → 옛 키를 `.env.local` 에 넣어 둔 적이 있으면 새 프로젝트 키로 교체
+
+**같이 정리**
+- 옛 프로젝트의 서비스 계정을 GA **속성 액세스 관리**에 추가해 두었다면 그 줄도 삭제 (오른쪽 ⋮ › 액세스 권한 삭제)
+- 받아 둔 옛 JSON 키 파일은 PC 에서 삭제
+
+**「종료」가 안 보이거나 안 눌리면**
+- 회사 · 조직 프로젝트라 삭제 권한(프로젝트 소유자)이 없는 것 → 그대로 둬도 비용 없음. 꼭 지워야 하면 조직 관리자에게 삭제 요청
 
 ---
 
@@ -116,7 +172,40 @@
 1. https://analytics.google.com → ⚙ **관리** → (속성 열) **속성 액세스 관리**
 2. 오른쪽 위 **＋ › 사용자 추가**
 3. 이메일: 2단계의 `client_email` 붙여 넣기 · **「새 사용자에게 이메일로 알림」 끄기** (서비스 계정은 메일을 못 받음)
+   - ⚠ 빨간 칩 + 「이메일이 Google 계정과 일치하지 않습니다」(2026-12-18 실제로 겪음): 대부분 **서비스 계정을 막 만들어 Google 계정 목록에 아직 반영 안 된 것** → 10~30분 뒤 다시 추가. 그 전에 확인: ① JSON 의 `client_email` 을 앞뒤 공백 없이 그대로 복사했는지 (프로젝트 ID 뒤 숫자 포함, 예: `…@atelier-analytics-518110.iam.gserviceaccount.com`) ② Cloud 콘솔 › IAM 및 관리자 › **서비스 계정**에 그 계정이 있고 「사용 설정됨」인지 ③ 그래도 안 되면 속성 대신 **계정 액세스 관리**(관리 › 계정 열)에 뷰어로 추가 — 아래 속성에 그대로 상속됨 ④ **30분이 지나도 안 되면 기다려도 안 풀리는 경우** → 아래 **3-1 (API 로 직접 추가)**
 4. 역할: **뷰어** → **추가**
+
+### 3-1. 화면에서 계속 거부될 때 — API 로 직접 추가 (2026-12-18 실제로 해결한 방법)
+
+새로 만든 서비스 계정을 GA 화면이 「이메일이 Google 계정과 일치하지 않습니다」로 거부하는 사례가 여럿 보고됨(오래된 서비스 계정은 정상, 기다려도 안 풀림 — 이 사이트도 30분 넘게 안 풀림). Google 공식 해결책은 없고, 화면을 거치지 않고 **Analytics Admin API** 로 추가하는 커뮤니티 우회법으로 해결함 (코드 수정 없음, 약 5분).
+
+**3-1 전에 먼저 확인 (2분)** — 셋 다 같은 오류면 화면 쪽 문제로 보고 아래 API 로
+- GA 오른쪽 위 로그인 계정이 속성을 만든 **관리자 계정**인지 (크롬에 여러 계정이 로그인돼 있으면 다른 계정으로 동작할 수 있음)
+- 관리 › (계정 열) **계정 액세스 관리**에 같은 이메일을 뷰어로 추가
+- **시크릿 창**에서 GA 다시 로그인 후 추가
+
+**API 로 추가하기**
+
+1. 구글에서 `Analytics Admin API accessBindings create` 검색 → Google 개발자 문서 **`properties.accessBindings.create`** 페이지
+2. 오른쪽 **Try this method(이 메서드 사용해 보기)**
+   - `parent`: `properties/속성ID` (1-1 의 12, 이 사이트는 `properties/570819103`)
+   - Request body:
+     ```json
+     {
+       "user": "서비스계정 client_email",
+       "roles": ["predefinedRoles/viewer"]
+     }
+     ```
+3. **Execute** → 로그인 창에서 **GA 속성 관리자 계정**으로 로그인 · 허용
+4. 응답 200 + `"name": "properties/…/accessBindings/…"` · `"roles": ["predefinedRoles/viewer"]` 가 오면 성공 → GA › 속성 액세스 관리 목록에서 확인
+   - 403: 로그인한 계정이 그 속성 관리자가 아님 · 400: `parent` 숫자 · 이메일 오타
+
+**이 사이트 실제 값 (2026-12-18 성공)**
+- `parent`: `properties/570819103`
+- `user`: `atelier-dashboard@atelier-analytics-518110.iam.gserviceaccount.com` · `roles`: `predefinedRoles/viewer`
+- 응답에 `name: properties/570819103/accessBindings/…` 가 와서 성공
+
+**API 로도 안 될 때 (코드 수정 필요, 아직 안 함)**: 서비스 계정 대신 GA 관리자 본인 Google 계정 권한(OAuth 리프레시 토큰)으로 읽도록 `ga-server.ts` 변경 — GA 에 사람을 추가할 필요가 없음. Cloud 에서 OAuth 동의 화면 설정 필요, 「테스트」 상태면 토큰이 7일마다 만료되므로 「프로덕션」으로 전환
 
 ---
 
@@ -133,7 +222,57 @@ GA_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...여러 줄이 \n 으로 이�
 
 - `GA_PRIVATE_KEY` 는 JSON 의 값을 **큰따옴표째 그대로** 붙여 넣습니다 (`\n` 글자 포함 한 줄)
 - 넣은 뒤 **개발 서버 재시작**
-- 개발 서버에서는 방문 기록을 보내지 않습니다. 태그 동작을 시험하려면 `NEXT_PUBLIC_GA_DEBUG=true` 도 넣고 재시작 → GA 관리 › **DebugView** 에서 실시간 확인 (끝나면 지우기)
+- 개발 서버에서는 방문 기록을 보내지 않습니다. 태그 동작을 시험하려면 `NEXT_PUBLIC_GA_DEBUG=true` 도 넣고 재시작 → GA 관리 › **DebugView** 에서 실시간 확인 (끝나면 지우기) — 자세한 순서는 아래 **4-1**
+
+### 4-1. 개발 서버에서 태그 시험하기 (DebugView)
+
+배포 전에 「사이트가 GA 로 제대로 보내는지」를 개발 서버에서 바로 보는 방법. 평소에는 개발 서버가 GA 로 아무것도 보내지 않으므로(개발 중 방문이 통계에 섞이지 않게) 시험할 때만 잠깐 켭니다.
+
+**DebugView 란**: GA 가 `debug_mode` 표시가 붙은 이벤트만 **몇 초 안에** 시간순으로 보여 주는 화면. 일반 보고서는 반영까지 몇 시간~하루 걸리지만 DebugView 는 거의 즉시라, 페이지 이동 · 버튼 클릭이 어떤 이벤트 · 값으로 갔는지 하나씩 확인할 수 있음
+
+**켜기**
+1. `.env.local` 에 `NEXT_PUBLIC_GA_ID=G-…`(측정 ID)가 있는지 확인하고 한 줄 추가: `NEXT_PUBLIC_GA_DEBUG=true`
+2. 개발 서버 **재시작** (`NEXT_PUBLIC_` 값은 시작할 때 코드에 박히므로 재시작 필수)
+3. 코드가 하는 일: 개발 서버에서도 gtag.js 를 불러오고 `gtag("config", 측정ID, { debug_mode: true })` 로 설정 → 모든 이벤트에 디버그 표시가 붙어 DebugView 에 나타남
+
+**시험하기**
+4. **시크릿 창**(로그아웃 상태)에서 `http://localhost:3000` 열기
+   - ⚠ **강사로 로그인한 창 · `/admin` 페이지는 코드가 집계에서 빼므로 DebugView 에도 안 나옴** — 꼭 로그아웃 상태로
+   - ⚠ 광고 차단 확장(uBlock · AdBlock 등)이 있으면 gtag 가 막힘 → 시크릿 창은 보통 확장이 꺼져 있어 편함
+5. 다른 창에서 GA › ⚙ 관리 › 데이터 표시 › **DebugView**
+   - 왼쪽 위 **디버그 기기** 목록에 내 브라우저가 1대 잡히는지 (안 보이면 30초 정도 기다리거나 드롭다운에서 선택)
+6. 시크릿 창에서 차례로 해 보고, DebugView 가운데 타임라인에 이벤트가 생기는지 확인
+
+| 사이트에서 한 동작 | DebugView 에 나와야 할 이벤트 | 눌러서 볼 값 |
+|---|---|---|
+| 처음 접속 | `first_visit` · `session_start` · `page_view` | `page_location` |
+| 메뉴로 다른 페이지 이동 | `page_view` (새로고침 없이 이동해도 매번) | `page_location` 이 바뀐 주소 |
+| 클래스 상세 열기 | `view_class` | `course_id` · `course_title` · `course_type` |
+| 전시실 작품 카드 「작품 문의하기」 | `inquiry_click` (카카오 채널 창이 열림) | `artwork_no` · `artwork_title` |
+| 스크롤 끝까지 · 외부 링크 | `scroll` · `click` (향상된 측정) | — |
+
+   - 이벤트 이름을 누르면 오른쪽에 보낸 값(매개변수)이 펼쳐짐
+   - `purchase`(결제 완료)는 개발 서버에서 시험하려면 실제 DB 에 테스트 주문이 생기므로 여기서는 생략 → 배포 후 5단계에서 확인
+7. 보조 확인: 시크릿 창 F12 › **Network** 탭 › 검색칸에 `collect` → `google-analytics.com/g/collect?…` 요청이 **상태 204** 로 생기고 주소의 `en=`(이벤트 이름) · `dl=`(페이지 주소)가 맞으면 **GA 로 전송은 정상**
+   - ⚠ (2026-12-18 확인) 이 사이트의 Google 태그는 `config` 의 `debug_mode` 를 전송에 붙이지 않음 → 요청 주소에 `_dbg=1` · `ep.debug_mode` 가 없고 **DebugView 가 비어 있을 수 있음**(전송 자체는 정상). 이벤트에 직접 `debug_mode: true` 를 넣을 때만 `ep.debug_mode=true` 가 붙음
+   - 그래서 DebugView 로 보려면 아래 **Tag Assistant** 방법을 쓰거나, 대신 GA › 보고서 › **실시간**(1분 안팎)으로 확인
+   - **Tag Assistant 로 DebugView 켜기**: https://tagassistant.google.com → **도메인 추가** → `http://localhost:3000` → 연결 → 새로 열린 창(디버그 연결됨, 로그아웃 상태여야 함)에서 사이트를 돌아다님 → GA DebugView · Tag Assistant 화면 양쪽에 이벤트가 보임. Tag Assistant 로 연 창은 `NEXT_PUBLIC_GA_DEBUG=true` 가 켜져 있어야 태그가 실림(개발 서버)
+
+**끄기 (시험이 끝나면 꼭)**
+8. `.env.local` 에서 `NEXT_PUBLIC_GA_DEBUG=true` 줄을 지우거나 `false` 로 → 개발 서버 재시작
+   - 켜 둔 채 두면 개발 중 방문이 GA 실시간 · 보고서에 계속 섞임
+   - Vercel 에는 이 값을 **넣지 않음** (배포 사이트는 원래 보냄, 디버그 표시가 필요 없음)
+
+**DebugView 에 아무것도 안 나올 때**
+
+| 확인할 것 | 고치는 법 |
+|---|---|
+| 강사로 로그인돼 있음 · `/admin` 을 보고 있음 | 시크릿 창에서 로그아웃 상태로 공개 페이지 |
+| 개발 서버를 재시작하지 않음 | `.env.local` 수정 후 재시작 |
+| `NEXT_PUBLIC_GA_ID` 가 `GTM-…` 이거나 오타 | 웹 스트림의 측정 ID `G-…` 로 |
+| 광고 차단 확장 | 확장을 끈 창 · 시크릿 창 |
+| Network 에 `collect` 요청은 있는데 DebugView 가 비어 있음 | 1~2분 기다리기 · 왼쪽 위 디버그 기기 드롭다운에서 선택 · GA 화면 새로고침 |
+| Network 에 `collect` 요청 자체가 없음 | 측정 ID · 재시작 · 로그인 상태 다시 확인 (콘솔 오류도 확인) |
 
 ### 배포 — Vercel
 
