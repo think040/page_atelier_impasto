@@ -13,6 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absUrl("/class"), lastModified: latest(courses.map((c) => c.updatedAt)), changeFrequency: "weekly", priority: 0.9 },
     { url: absUrl("/exhibition"), changeFrequency: "monthly", priority: 0.7 },
     { url: absUrl("/community"), changeFrequency: "weekly", priority: 0.6 },
+    { url: absUrl("/privacy"), changeFrequency: "yearly", priority: 0.2 },
     ...courses.map((c) => ({
       url: absUrl(`/class/${c.slug}`),
       lastModified: c.updatedAt,

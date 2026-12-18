@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { authMode, useSession } from "@/data/session";
+import Dashboard from "./dashboard/Dashboard";
 import SceneInspector from "./SceneInspector";
 import CourseManager from "./CourseManager";
 import KitManager from "./KitManager";
@@ -13,9 +14,10 @@ import WorksManager from "./WorksManager";
 import RemoteSyncStatus from "./RemoteSyncStatus";
 import styles from "./admin.module.css";
 
-type Tab = "scene" | "courses" | "kits" | "works" | "orders" | "members" | "site";
+type Tab = "dashboard" | "scene" | "courses" | "kits" | "works" | "orders" | "members" | "site";
 
 const TABS: [Tab, string][] = [
+  ["dashboard", "대시보드"],
   ["scene", "렌더링"],
   ["courses", "클래스"],
   ["kits", "DIY 키트"],
@@ -27,7 +29,7 @@ const TABS: [Tab, string][] = [
 
 export default function AdminPage() {
   const { user, ready } = useSession();
-  const [tab, setTab] = useState<Tab>("scene");
+  const [tab, setTab] = useState<Tab>("dashboard");
   /** 회원관리 → 주문 탭으로 갈 때 그 회원의 주문만 (탭을 직접 누르면 해제) */
   const [orderBuyer, setOrderBuyer] = useState("");
   const go = (k: Tab) => {
@@ -74,6 +76,7 @@ export default function AdminPage() {
           <RemoteSyncStatus />
         </span>
       </nav>
+      {tab === "dashboard" && <Dashboard />}
       {tab === "scene" && <SceneInspector />}
       {tab === "courses" && <CourseManager />}
       {tab === "kits" && <KitManager />}

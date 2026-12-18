@@ -3,12 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cart } from "@/data/db";
 import { useEnrollment } from "@/data/enrollment";
 import { useSeats } from "@/data/seats";
 import type { Course, Kit, Lesson, Schedule } from "@/data/types";
 import { accessLabel, courseEnded, dateDots, lessonEnded, seatsTaken, type SeatMap } from "@/lib/courseStatus";
+import { track } from "@/lib/analytics/gtag";
 import { won } from "@/lib/format";
 import { useTodayKst } from "@/lib/useToday";
 import { lessonCount } from "./ClassCard";
@@ -31,6 +32,10 @@ export default function CourseDetail({ course, kits, seats }: { course: Course; 
   const today = useTodayKst();
   const seatMap = useSeats(seats);
   const offline = course.type === "offline";
+  // GA 주요 행동: 클래스 상세 보기
+  useEffect(() => {
+    track("view_class", { course_id: course.id, course_title: course.title, course_type: course.type });
+  }, [course.id, course.title, course.type]);
   const ended = today !== null && courseEnded(course, today);
   const cap = course.capacity;
   /** 회차별 상태: 지남 · 정원 참 */

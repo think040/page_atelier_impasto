@@ -43,3 +43,8 @@ next-env.d.ts
 
 # dev render snapshots
 /.snapshots/
+
+# Google Cloud 서비스 계정 키 (GA 대시보드) — 절대 커밋 금지
+*.iam.gserviceaccount.com.json
+atelier-analytics-*.json
+**/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json

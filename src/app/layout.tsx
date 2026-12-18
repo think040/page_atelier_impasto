@@ -5,6 +5,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import { Suspense } from "react";
 import Header, { HeaderShell } from "@/components/site/Header";
 import FooterData from "@/components/site/FooterData";
+import GoogleAnalytics from "@/components/site/GoogleAnalytics";
 import MockModeBanner from "@/components/site/MockModeBanner";
 import { siteUrl } from "@/lib/env/public";
 import { allowIndexing, SITE } from "@/lib/seo";
@@ -54,6 +55,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <FooterData />
         </Suspense>
         <MockModeBanner />
+        {/* GA4 — 현재 경로·로그인 상태를 읽으므로 Suspense 안에 (NEXT_PUBLIC_GA_ID 없으면 아무것도 안 그림) */}
+        <Suspense>
+          <GoogleAnalytics />
+        </Suspense>
       </body>
     </html>
   );
