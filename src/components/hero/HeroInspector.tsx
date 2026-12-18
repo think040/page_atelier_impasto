@@ -1,13 +1,26 @@
 "use client";
-// 히어로 감상실 인스펙터 (<참고1> 형식 · Directional Light / Render 탭)
+// 히어로 감상실 인스펙터 (<참고1> 형식 · Directional / Point / Spot Light · Render 탭)
 // 방문자용 체험 패널: 바꾼 값은 저장되지 않는다. 사이트에 반영되는 값은 관리자 페이지에서 저장한다.
 
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { lightDebug } from "@/scene/lightDebug";
 import type { EngineStats } from "@/gpu/engine";
 import type { QualityProfile } from "@/scene/quality";
 import {
+  aimRotation,
+  clampAxis,
+  clampOrbit,
   cssColorOfLight,
+  isFrontAxis,
+  ORBIT_FREE_LIMITS,
+  orbitAxisVector,
+  SPOT_ANGLE_LIMITS,
+  orbitMaxRadius,
+  orbitPosition,
+  ORBIT_LIMITS,
+  ORBIT_ORIGIN,
   REFLECTION_SCALES,
+  type LightOrbit,
   type LightSettings,
   type ReflectionScale,
   type QualitySetting,
@@ -17,10 +30,12 @@ import {
   type WireframeMode,
 } from "@/scene/settings";
 import { animActive } from "@/scene/lightCurve";
-import { ColorField, Section, Select, Slider, Toggle } from "./fields";
+import { ColorField, Section, Select, Slider, Toggle, Vec3Field } from "./fields";
 import styles from "./inspector.module.css";
 
-type Tab = "directional" | "render";
+type LightKind = "directional" | "point" | "spot";
+type Tab = LightKind | "render";
+const KIND_LABEL: Record<LightKind, string> = { directional: "Directional", point: "Point", spot: "Spot" };
 
 const SHADOW_TYPES: { value: ShadowType; label: string }[] = [
   { value: "none", label: "No Shadows" },
@@ -56,13 +71,42 @@ export function HeroInspector({
   onAnimationToggle?: (on: boolean) => void;
 }) {
   const [tab, setTab] = useState<Tab>("directional");
-  const li = settings.lights.findIndex((l) => l.kind === "directional");
-  const light = settings.lights[li];
+  const lightKind: LightKind | null = tab === "render" ? null : tab;
+  const li = lightKind ? settings.lights.findIndex((l) => l.kind === lightKind) : -1;
+  const light = li >= 0 ? settings.lights[li] : undefined;
   const r = settings.render;
   const refl = settings.reflection;
+  const tabs: [Tab, string][] = [
+    ...(["directional", "point", "spot"] as LightKind[]).filter((k) => settings.lights.some((l) => l.kind === k)).map((k) => [k, KIND_LABEL[k]] as [Tab, string]),
+    ["render", "Render"],
+  ];
 
   const patchLight = (p: Partial<LightSettings>) =>
     onChange({ ...settings, lights: settings.lights.map((l, i) => (i === li ? { ...l, ...p } : l)) });
+  const orbit = light?.orbit;
+  const spot = light?.kind === "spot";
+  const aimed = spot && !!light?.aim;
+  // 디버그: 벽 통과 (저장하지 않음) · 기즈모는 지금 탭의 조명을 진하게
+  const lightId = light?.id ?? null;
+  const free = useSyncExternalStore(
+    lightDebug.subscribe,
+    () => (lightId ? lightDebug.wallPass(lightId) : false),
+    () => false,
+  );
+  useEffect(() => {
+    lightDebug.setSelected(lightId);
+    return () => lightDebug.setSelected(null);
+  }, [lightId]);
+  const thetaMax = free ? ORBIT_FREE_LIMITS.thetaMax : ORBIT_LIMITS.thetaMax;
+  const setOrbit = (patch: Partial<LightOrbit>) => {
+    if (!orbit) return;
+    const o = clampOrbit({ ...orbit, ...patch }, free);
+    const pos = orbitPosition(o, free);
+    patchLight(aimed ? { orbit: o, position: pos, rotation: aimRotation(pos, ORBIT_ORIGIN) } : { orbit: o, position: pos });
+  };
+  const maxR = orbit ? orbitMaxRadius(orbit.theta, orbit.phi, orbit.axis, free) : 0;
+  const axisNow = orbit?.axis ? clampAxis(orbit.axis) : { theta: 0, phi: 0 };
+  const animOn = !!light && animActive(light.animation, lightKind ?? "directional");
   const patchRender = (p: Partial<SceneSettings["render"]>) => onChange({ ...settings, render: { ...r, ...p } });
   const patchRefl = (p: Partial<SceneSettings["reflection"]>) => onChange({ ...settings, reflection: { ...refl, ...p } });
   const patchCanvas = (p: Partial<SceneSettings["materials"]["canvas"]>) =>
@@ -77,12 +121,7 @@ export function HeroInspector({
         </button>
       </div>
       <nav className={styles.tabs} role="tablist">
-        {(
-          [
-            ["directional", "Directional Light"],
-            ["render", "Render"],
-          ] as [Tab, string][]
-        ).map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={styles.tab} data-active={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
@@ -90,12 +129,13 @@ export function HeroInspector({
       </nav>
 
       <div className={styles.scroll}>
-        {tab === "directional" && light && (
+        {lightKind && light && (
           <>
             <label className={styles.componentHeader}>
               <input type="checkbox" className={styles.checkbox} checked={light.enabled} onChange={(e) => patchLight({ enabled: e.target.checked })} />
-              <span>Directional Light</span>
+              <span>{KIND_LABEL[lightKind]} Light</span>
             </label>
+            {!light.enabled && lightKind !== "directional" && <p className={styles.note} style={{ padding: "0 12px" }}>꺼져 있어요 — 위 체크박스로 켜 보세요.</p>}
             <Section title="Transform">
               {light.animation && (
                 <Toggle
@@ -107,9 +147,36 @@ export function HeroInspector({
                   }}
                 />
               )}
-              {animActive(light.animation) ? (
-                <p className={styles.note}>빛이 정해진 곡선을 따라 천천히 움직이고 있어요. 끄면 아래 각도로 고정됩니다.</p>
-              ) : (
+              {spot && orbit && (
+                <>
+                  <Slider label="Axis θ" value={axisNow.theta} min={0} max={ORBIT_LIMITS.thetaMax} step={0.5} unit="°" onChange={(theta) => setOrbit({ axis: { ...axisNow, theta } })} />
+                  <Slider label="Axis φ" value={axisNow.phi} min={-180} max={180} step={0.5} unit="°" onChange={(phi) => setOrbit({ axis: { ...axisNow, phi } })} />
+                  <Vec3Field label="Axis XYZ" value={orbitAxisVector(orbit.axis)} step={0.001} readOnly />
+                  <p className={styles.note}>
+                    임의 축 — 기준축(작품 평면에 수직)에서 Axis θ 만큼 기울이고(원뿔면) Axis φ 방향으로(0 위 · 90 오른쪽). (0°, 0°) = 기준축
+                    {isFrontAxis(orbit.axis) ? " (지금)" : ""}. XYZ 는 표시만 (길이 1 · +Z 작품 정면).
+                  </p>
+                </>
+              )}
+              {animOn ? (
+                <p className={styles.note}>빛이 정해진 곡선을 따라 천천히 움직이고 있어요. 끄면 아래 값으로 고정됩니다.</p>
+              ) : orbit ? (
+                <>
+                  <Slider label="Radius" value={Math.min(orbit.radius, maxR)} min={ORBIT_LIMITS.radiusMin} max={Math.round(maxR * 100) / 100} step={0.01} unit="m" onChange={(radius) => setOrbit({ radius })} />
+                  <Slider label="Theta θ" value={Math.min(orbit.theta, thetaMax)} min={0} max={thetaMax} step={0.5} unit="°" onChange={(theta) => setOrbit({ theta })} />
+                  <Slider label="Phi φ" value={orbit.phi} min={-180} max={180} step={0.5} unit="°" onChange={(phi) => setOrbit({ phi })} />
+                  <p className={styles.note}>작품 중심 기준 구좌표 — θ 는 {spot ? "기준 축" : "정면 축"}에서 벌어진 각(원뿔), φ 는 그 축을 도는 각(0 위 · 90 오른쪽). {free ? `벽 통과 중 — 제한 없이 ${maxR}m · θ ${thetaMax}° 까지 (미리보기 전용, 저장 안 됨).` : `벽·바닥·천장과 작품 뒤는 넘지 않아요 (이 방향 최대 ${maxR.toFixed(2)}m).`}</p>
+                </>
+              ) : null}
+              {orbit && light && <Toggle label="벽 통과 (디버그)" checked={free} onChange={(v) => lightDebug.setWallPass(light.id, v)} />}
+              {spot && orbit && (
+                <Toggle
+                  label="작품 향하기"
+                  checked={aimed}
+                  onChange={(aim) => patchLight({ aim, rotation: aimRotation(orbitPosition(orbit, free), ORBIT_ORIGIN) })}
+                />
+              )}
+              {!animOn && (lightKind === "directional" || (spot && !aimed)) && (
                 <>
                   <Slider label="Rotation X" value={light.rotation.x} min={-10} max={90} step={0.5} unit="°" onChange={(x) => patchLight({ rotation: { ...light.rotation, x } })} />
                   <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} unit="°" onChange={(y) => patchLight({ rotation: { ...light.rotation, y } })} />
@@ -119,26 +186,35 @@ export function HeroInspector({
             <Section title="Light">
               <div className={styles.row}>
                 <span className={styles.label}>Type</span>
-                <span className={styles.readonly}>Directional</span>
+                <span className={styles.readonly}>{KIND_LABEL[lightKind]}</span>
               </div>
               <ColorField label="Color" value={light.color} preview={cssColorOfLight(light)} onChange={(color) => patchLight({ color })} />
               <Toggle label="Use Color Temperature" checked={light.useTemperature} onChange={(useTemperature) => patchLight({ useTemperature })} />
               {light.useTemperature && (
                 <Slider label="Temperature" value={light.temperature} min={1500} max={12000} step={50} unit="K" onChange={(temperature) => patchLight({ temperature })} />
               )}
-              <Slider label="Intensity" value={light.intensity} min={0} max={6} step={0.05} onChange={(intensity) => patchLight({ intensity })} />
+              <Slider label="Intensity" value={light.intensity} min={0} max={lightKind === "directional" ? 6 : 8} step={0.05} onChange={(intensity) => patchLight({ intensity })} />
+              {lightKind !== "directional" && <Slider label="Range" value={light.range} min={0.3} max={12} step={0.05} unit="m" onChange={(range) => patchLight({ range })} />}
+              {spot && (
+                <>
+                  <Slider label="Spot Angle" value={light.spotAngle} min={orbit ? SPOT_ANGLE_LIMITS.min : 1} max={orbit ? SPOT_ANGLE_LIMITS.max : 150} step={0.5} unit="°" onChange={(spotAngle) => patchLight({ spotAngle, innerSpotAngle: Math.min(light.innerSpotAngle, spotAngle - 0.5) })} />
+                  <Slider label="Inner Spot Angle" value={light.innerSpotAngle} min={0} max={light.spotAngle} step={0.5} unit="°" onChange={(innerSpotAngle) => patchLight({ innerSpotAngle })} />
+                </>
+              )}
               <Select label="Shadow Type" value={light.shadowType} options={SHADOW_TYPES} onChange={(shadowType) => patchLight({ shadowType })} />
               {light.shadowType !== "none" && (
                 <div className={styles.indent}>
                   <Slider label="Strength" value={light.shadowStrength} min={0} max={1} step={0.01} onChange={(shadowStrength) => patchLight({ shadowStrength })} />
                   <Select
                     label="Resolution"
-                    value={settings.shadows.resolution}
+                    value={Math.min(light.shadowResolution ?? settings.shadows.resolution, profile.maxShadowResolution) as ShadowResolution}
                     options={RESOLUTIONS.filter((o) => o.value <= profile.maxShadowResolution)}
-                    onChange={(resolution) => onChange({ ...settings, shadows: { ...settings.shadows, resolution } })}
+                    onChange={(shadowResolution) => patchLight({ shadowResolution })}
                   />
+                  {lightKind === "point" && <p className={styles.note}>Point 그림자는 6방향(큐브)이라 해상도를 올리면 메모리가 6배로 늘어요.</p>}
                   <Slider label="Bias" value={light.bias} min={0} max={5} step={0.05} onChange={(bias) => patchLight({ bias })} />
                   <Slider label="Normal Bias" value={light.normalBias} min={0} max={5} step={0.05} onChange={(normalBias) => patchLight({ normalBias })} />
+                  {lightKind !== "directional" && <Slider label="Near Plane" value={light.nearPlane} min={0.02} max={1} step={0.01} unit="m" onChange={(nearPlane) => patchLight({ nearPlane })} />}
                   <Slider label="Softness (각도)" value={light.softness} min={0} max={1} step={0.01} onChange={(softness) => patchLight({ softness })} />
                 </div>
               )}

@@ -119,7 +119,8 @@ export function applyPreset(slot: PresetSlot, def: SceneSettings, keep: SceneSet
   return {
     ...s,
     // 설정 v10 이전에 저장한 프리셋: Auto Rotate → 회전 애니메이션 (기본 곡선은 코드 기본값에서 채워진다)
-    lights: s.lights.map((l) => migrateLightAnimation(l)),
+    // 설정 v11 이전에 저장한 프리셋: 그 뒤에 생긴 조명(히어로 Point · Spot)은 코드 기본값으로 채운다
+    lights: [...s.lights, ...def.lights.filter((d) => !s.lights.some((l) => l.id === d.id))].map((l) => migrateLightAnimation(l)),
     render: { ...s.render, showFps: keep.render.showFps },
     tour: { ...s.tour, debugPanel: keep.tour.debugPanel },
   };
@@ -127,7 +128,8 @@ export function applyPreset(slot: PresetSlot, def: SceneSettings, keep: SceneSet
 
 /** 지금 설정이 이 슬롯과 같은가 (개인·디버그 항목 제외) */
 export function matchesPreset(slot: PresetSlot, cur: SceneSettings, def: SceneSettings): boolean {
-  return same(makePreset("", cur, def).data, slot.data);
+  // 슬롯도 한 번 적용한 모양으로 비교 (예전 슬롯에 없는 새 조명이 채워진 상태와 같으면 같은 프리셋)
+  return same(makePreset("", cur, def).data, makePreset("", applyPreset(slot, def, cur), def).data);
 }
 
 // ── 런타임 상태 (관리자 화면에서 저장하면 바로 갱신) ──────────────

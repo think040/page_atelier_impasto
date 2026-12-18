@@ -130,11 +130,14 @@ export function Vec3Field({
   value,
   step = 0.01,
   onChange,
+  readOnly = false,
 }: {
   label: string;
   value: [number, number, number];
   step?: number;
-  onChange: (v: [number, number, number]) => void;
+  onChange?: (v: [number, number, number]) => void;
+  /** 표시만 (입력 금지) */
+  readOnly?: boolean;
 }) {
   const d = decimals(step);
   return (
@@ -151,10 +154,12 @@ export function Vec3Field({
               step={step}
               digits={d}
               value={value[i]}
+              disabled={readOnly}
+              readOnly={readOnly}
               onChange={(v) => {
                 const next = [...value] as [number, number, number];
                 next[i] = v;
-                onChange(next);
+                onChange?.(next);
               }}
             />
           </label>
