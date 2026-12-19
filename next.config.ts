@@ -41,6 +41,12 @@ const nextConfig: NextConfig = {
     config.module.rules.push({ test: /\.wgsl$/, type: "asset/source" });
     return config;
   },
+  async redirects() {
+    return [
+      // 예전 공유 이미지 주소(2026-12-19 하루 사용) — 이미 공유된 미리보기가 다시 받으러 오면 새 주소(/og)로
+      { source: "/opengraph-image", destination: "/og", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

@@ -3,13 +3,16 @@ import SiteData from "@/components/site/SiteData";
 import GalleryView from "@/components/three/GalleryView";
 import { getExhibitionArtworks, getSiteInfo, getSiteSettings } from "@/lib/queries/public";
 import { og } from "@/lib/seo";
+import { ogDefaultImage } from "@/lib/og-default";
 
-export const metadata: Metadata = {
-  title: "전시실",
-  description: "긴 복도를 따라 걸으며 감상하는 3D 전시실 — 손끝의 기록. 임파스토 유화 아홉 점",
-  alternates: { canonical: "/exhibition" },
-  openGraph: og({ url: "/exhibition" }),
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "전시실",
+    description: "긴 복도를 따라 걸으며 감상하는 3D 전시실 — 손끝의 기록. 임파스토 유화 아홉 점",
+    alternates: { canonical: "/exhibition" },
+    openGraph: og({ url: "/exhibition" }, await ogDefaultImage()),
+  };
+}
 
 export default async function ExhibitionPage() {
   const [artworks, settings, info] = await Promise.all([getExhibitionArtworks(), getSiteSettings(), getSiteInfo()]);
