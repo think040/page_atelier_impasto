@@ -150,18 +150,43 @@ fn biasedPos(light: Light, P: float3, Ng: float3, L: float3, texelAtP: f32) -> f
   return P + Ng * (light.normalBias * texelAtP * sinT) + L * (light.bias * texelAtP);
 }
 
+// Point: 광원 → P 방향의 가장 큰 축이 큐브 면 (0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z — packing.ts CUBE_FACES)
+fn pointFace(light: Light, P: float3) -> i32 {
+  let d = P - light.position;
+  let a = abs(d);
+  if (a.x >= a.y && a.x >= a.z) { return select(1, 0, d.x > 0.0); }
+  if (a.y >= a.z) { return select(3, 2, d.y > 0.0); }
+  return select(5, 4, d.z > 0.0);
+}
+
+fn pointFaceMatrix(light: Light, face: i32) -> float4x4 {
+  if (face == 0) { return light.viewProj; }
+  return lights[u32(light.cosInner) + u32(face - 1)].viewProj;
+}
+
 fn shadowFactor(light: Light, P: float3, Ng: float3, L: float3, noise: f32) -> f32 {
-  let layer = i32(light.shadowLayer);
+  var layer = i32(light.shadowLayer);
+  var m = light.viewProj;
   var texelAtP = light.texelWorld;
-  if (light.kind > 0.5) {
+  if (light.kind > 1.5) {
+    let face = pointFace(light, P);
+    layer = layer + face;
+    m = pointFaceMatrix(light, face);
+    let a = abs(P - light.position);
+    texelAtP = light.texelWorld * max(max(a.x, a.y), max(a.z, 0.01));
+  } else if (light.kind > 0.5) {
     texelAtP = light.texelWorld * max(dot(P - light.position, light.direction), 0.01);
   }
-  let sc = projectShadow(light.viewProj, biasedPos(light, P, Ng, L, texelAtP));
+  let sc = projectShadow(m, biasedPos(light, P, Ng, L, texelAtP));
   if (outsideShadow(sc)) { return 1.0; }
-  if (light.shadowType < 1.5) {
-    return textureSampleCompareLevel(shadowMaps, shadowSampler, sc.xy, layer, sc.z);
-  }
+  // 조명마다 해상도가 달라 레이어의 왼쪽 위 size × size 영역만 쓴다 → 텍스처 uv = 영역 uv × k (영역 밖은 읽지 않게 clamp)
   let size = light.shadowMapSize;
+  let k = size / f32(textureDimensions(shadowMaps).x);
+  let lo = float2(0.5 / size);
+  let hi = float2(1.0 - 0.5 / size);
+  if (light.shadowType < 1.5) {
+    return textureSampleCompareLevel(shadowMaps, shadowSampler, clamp(sc.xy, lo, hi) * k, layer, sc.z);
+  }
   let a = noise * TAU;
   let cs = float2(cos(a), sin(a));
   // 1) 차폐물 탐색
@@ -179,7 +204,7 @@ fn shadowFactor(light: Light, P: float3, Ng: float3, L: float3, noise: f32) -> f
   let r = clamp(penumbraTexels(light, sc.z, sum / cnt, texelAtP), 1.0, 32.0) / size;
   var lit = 0.0;
   for (var i = 0; i < PCF_SAMPLES; i++) {
-    lit += textureSampleCompareLevel(shadowMaps, shadowSampler, sc.xy + rot2(POISSON[i], cs) * r, layer, sc.z);
+    lit += textureSampleCompareLevel(shadowMaps, shadowSampler, clamp(sc.xy + rot2(POISSON[i], cs) * r, lo, hi) * k, layer, sc.z);
   }
   return lit / f32(PCF_SAMPLES);
 }
@@ -545,4 +570,10 @@ fn vsGizmo(@location(0) pos: float3, @location(1) color: float3) -> WireOut {
 @fragment
 fn fsGizmo(in: WireOut) -> @location(0) float4 {
   return float4(in.color * 3.0, 1.0);
+}
+
+// 가려진 부분 (깊이 greater) — 옅게
+@fragment
+fn fsGizmoHidden(in: WireOut) -> @location(0) float4 {
+  return float4(in.color * 0.55, 1.0);
 }

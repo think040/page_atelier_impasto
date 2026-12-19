@@ -4,7 +4,8 @@
 // ─────────────────────────────────────────────────────────────
 
 struct Light {
-  position: float3, kind: f32,               // kind: 0 directional, 1 spot
+  position: float3, kind: f32,               // kind: 0 directional, 1 spot, 2 point
+                                             // point: cosInner = 큐브 면 1~5 행렬이 담긴 lights[] 첫 자리 (packing.ts packLights)
   direction: float3, range: f32,             // direction = 빛이 진행하는 방향
   color: float3, intensity: f32,             // color: linear RGB
   cosInner: f32, cosOuter: f32, shadowLayer: f32, shadowType: f32, // shadowLayer < 0 → 그림자 없음
@@ -205,8 +206,11 @@ fn evalLight(light: Light, P: float3) -> LightSample {
   let toL = light.position - P;
   let d = max(length(toL), 1e-4);
   s.L = toL / d;
-  let cd = dot(-s.L, light.direction);
-  s.radiance = base * rangeAtten(d, light.range) * smoothstep(light.cosOuter, light.cosInner, cd);
+  var cone = 1.0;
+  if (light.kind < 1.5) {
+    cone = smoothstep(light.cosOuter, light.cosInner, dot(-s.L, light.direction));
+  }
+  s.radiance = base * rangeAtten(d, light.range) * cone;
   return s;
 }
 

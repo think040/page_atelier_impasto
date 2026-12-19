@@ -7,8 +7,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { OrbitController } from "@/gpu/controllers/orbit";
 import { TourController } from "@/gpu/controllers/tour";
 import type { Controller, Engine } from "@/gpu/engine";
-import { animActive, defaultAnimation, type LightAnimation } from "@/scene/lightCurve";
+import { ANIM_AXES, animActive, defaultAnimation, defaultOrbitAnimation, type CurveAxis, type LightAnimation } from "@/scene/lightCurve";
+import type { LiveLightPose } from "@/gpu/engine";
 import { CurveEditor } from "./CurveEditor";
+import { lightDebug } from "@/scene/lightDebug";
 import { PanelSplitter, usePanelWidths } from "./PanelSplitter";
 import { HeroArtworkInspector, HeroPlaylistInspector, playlistBadge, useHeroGallery, useHeroPreviewId } from "./HeroArtworkPanels";
 import { useHeroArtwork, useHeroHomeFit } from "@/components/three/useHeroArtwork";
@@ -24,7 +26,21 @@ import { GalleryArtworkInspector } from "./GalleryArtworkPanels";
 import { useSiteSettings } from "@/scene/useSiteSettings";
 import {
   aimRotation,
+  clampAxis,
+  clampOrbit,
+  isFrontAxis,
+  orbitAxisVector,
+  orbitWallRadius,
+  ORBIT_FREE_LIMITS,
+  SPOT_ANGLE_LIMITS,
   cssColorOfLight,
+  orbitMaxRadius,
+  orbitPosition,
+  ORBIT_LIMITS,
+  ORBIT_ORIGIN,
+  SHADOW_RESOLUTIONS,
+  type LightOrbit,
+  type ShadowResolution,
   defaultGallerySettings,
   defaultHeroSettings,
   defaultMaterials,
@@ -221,7 +237,7 @@ export default function SceneInspector() {
       <div className={styles.toolbar}>
         <div className={styles.seg}>
           <button className={scene === "hero" ? styles.segOn : ""} onClick={() => setScene("hero")}>
-            아틀리에 (Directional){dirty.hero && <span className={styles.dirtyDot} title="저장 안 된 변경" />}
+            아틀리에 (Dir · Point · Spot){dirty.hero && <span className={styles.dirtyDot} title="저장 안 된 변경" />}
           </button>
           <button className={scene === "gallery" ? styles.segOn : ""} onClick={() => setScene("gallery")}>
             전시실 (Spot · Forward+){dirty.gallery && <span className={styles.dirtyDot} title="저장 안 된 변경" />}
@@ -315,7 +331,7 @@ export default function SceneInspector() {
                           >
                             <span className={styles.dot} style={{ background: cssColorOfLight(l) }} />
                             {l.name}
-                            <small>{l.kind === "spot" ? "Spot" : "Dir"}</small>
+                            <small>{l.kind === "spot" ? "Spot" : l.kind === "point" ? "Point" : "Dir"}</small>
                           </button>
                         );
                       }}
@@ -490,12 +506,36 @@ function useLiveLightRotation(engineRef: EngineRef, index: number, on: boolean):
   return rot;
 }
 
+/** 애니메이션 · 작품 향하기 중인 Point · Spot 의 지금 값 (미리보기 엔진). 초당 10회. 끄면 null */
+function useLivePoseOf(engineRef: EngineRef, index: number, on: boolean): LiveLightPose | null {
+  const [pose, setPose] = useState<LiveLightPose | null>(null);
+  useEffect(() => {
+    if (!on) {
+      setPose(null);
+      return;
+    }
+    let last = "";
+    const read = () => {
+      const p = engineRef.current?.getLightPose(index) ?? null;
+      const key = p ? [p.radius, p.theta, p.phi, p.rotation.x, p.rotation.y, p.spotAngle].map((v) => v.toFixed(2)).join(",") : "";
+      if (key !== last) {
+        last = key;
+        setPose(p);
+      }
+    };
+    read();
+    const id = window.setInterval(read, 100);
+    return () => window.clearInterval(id);
+  }, [engineRef, index, on]);
+  return pose;
+}
+
 /** 읽기 전용 슬라이더 (애니메이션이 값을 정하는 동안) */
-function LiveSlider({ label, value, min, max, hint }: { label: string; value: number; min: number; max: number; hint?: string }) {
+function LiveSlider({ label, value, min, max, hint, digits = 1 }: { label: string; value: number; min: number; max: number; hint?: string; digits?: number }) {
   return (
     <Row label={label} hint={hint}>
-      <input className={`${styles.range} ${styles.rangeLive}`} type="range" min={min} max={max} step={0.1} value={Math.min(max, Math.max(min, value))} disabled readOnly />
-      <span className={`${styles.num} ${styles.numLive}`}>{value.toFixed(1)}</span>
+      <input className={`${styles.range} ${styles.rangeLive}`} type="range" min={min} max={max} step={0.01} value={Math.min(max, Math.max(min, value))} disabled readOnly />
+      <span className={`${styles.num} ${styles.numLive}`}>{value.toFixed(digits)}</span>
     </Row>
   );
 }
@@ -514,8 +554,36 @@ function LightInspector({
   engineRef: EngineRef;
 }) {
   const spot = light.kind === "spot";
-  const animOn = !spot && light.enabled && animActive(light.animation);
-  const live = useLiveLightRotation(engineRef, index, animOn);
+  const point = light.kind === "point";
+  const kind = spot ? "spot" : point ? "point" : "directional";
+  const orbit = light.orbit;
+  const animOn = light.enabled && animActive(light.animation, kind);
+  const live = useLiveLightRotation(engineRef, index, animOn && kind === "directional");
+  const livePose = useLivePoseOf(engineRef, index, !!orbit && animOn);
+  // 디버그: 벽 통과 (저장하지 않음) · 기즈모는 지금 고른 조명을 진하게
+  const free = useSyncExternalStore(
+    lightDebug.subscribe,
+    () => lightDebug.wallPass(light.id),
+    () => false,
+  );
+  useEffect(() => {
+    lightDebug.setSelected(light.id);
+    return () => lightDebug.setSelected(null);
+  }, [light.id]);
+  const thetaMax = free ? ORBIT_FREE_LIMITS.thetaMax : ORBIT_LIMITS.thetaMax;
+  // 구좌표: 고치면 범위 안으로 제한하고 위치(·작품 향하기면 회전)도 같이 적어 둔다
+  const setOrbit = (patch: Partial<LightOrbit>) => {
+    if (!orbit) return;
+    const o = clampOrbit({ ...orbit, ...patch }, free);
+    const r2o: LightOrbit = { radius: r2(o.radius), theta: r1(o.theta), phi: r1(o.phi), ...(o.axis ? { axis: { theta: r1(o.axis.theta), phi: r1(o.axis.phi) } } : {}) };
+    const pos = orbitPosition(r2o, free);
+    set(spot && light.aim ? { orbit: r2o, position: pos, rotation: aimRotation(pos, ORBIT_ORIGIN) } : { orbit: r2o, position: pos });
+  };
+  const maxR = orbit ? orbitMaxRadius(orbit.theta, orbit.phi, orbit.axis, free) : 0;
+  const wallR = orbit ? orbitWallRadius(Math.min(orbit.theta, thetaMax), orbit.phi, orbit.axis, free) : 0;
+  const frontAxis = isFrontAxis(orbit?.axis);
+  const axisNow = orbit?.axis ? clampAxis(orbit.axis) : { theta: 0, phi: 0 };
+  const axisWord = spot ? "기준 축" : "작품 정면 축";
   const [bigCurve, setBigCurve] = useState(false);
   const setAnim = (a: LightAnimation) => set({ animation: a });
   // 크게 편집 창: 어디에 포커스가 있든 Esc 로 닫는다
@@ -543,7 +611,128 @@ function LightInspector({
   };
   // 코드 초기값 (작품 위치에 맞춘 기본 배치)
   const def = (scene === "gallery" ? defaultGallerySettings() : defaultHeroSettings()).lights.find((l) => l.id === light.id);
-  const transform = (
+  const aimedSpot = spot && !!light.aim;
+  const orbitTransform = orbit && (
+    <Panel title="Transform (구좌표)" icon="✥">
+      <Toggle label="벽 통과 (디버그)" value={free} onChange={(v) => lightDebug.setWallPass(light.id, v)} />
+      {free ? (
+        <p className={styles.note}>
+          미리보기 전용 — 벽·바닥·천장·작품 뒤 제한 없이 반지름 {ORBIT_FREE_LIMITS.radiusMax}m · θ {ORBIT_FREE_LIMITS.thetaMax}° 까지 움직입니다. 저장되지 않고(새로고침하면 꺼짐), 저장해도 사이트에서는 벽 안쪽으로 당겨서
+          보입니다. 방 밖의 조명은 벽이 그림자로 막아요(그림자를 끄면 뚫고 비춤). 기즈모의 빨간 십자 = 이 방향의 벽 한계.
+        </p>
+      ) : null}
+      <p className={styles.note}>기즈모: 「그림자 · 반사 · 렌더」의 Light Gizmos 를 켜면 원뿔·Range 구·φ 궤도·벽 한계가 보입니다 (고른 조명은 진하게, 가려진 선은 옅게).</p>
+      {spot && (
+        <>
+          <Slider
+            label="Axis θ (축 기울기 °)"
+            value={axisNow.theta}
+            min={0}
+            max={ORBIT_LIMITS.thetaMax}
+            step={0.5}
+            onChange={(v) => setOrbit({ axis: { ...axisNow, theta: v } })}
+            hint={`임의 축이 기준축(작품 평면에 수직인 정면 축)에서 기울어진 각 (원뿔면). 0 = 기준축, ${ORBIT_LIMITS.thetaMax}° 까지`}
+          />
+          <Slider
+            label="Axis φ (축 방향 °)"
+            value={axisNow.phi}
+            min={-180}
+            max={180}
+            step={0.5}
+            onChange={(v) => setOrbit({ axis: { ...axisNow, phi: v } })}
+            hint="기준축을 도는 각 (평면). 0 = 위 · 90 = 오른쪽 · ±180 = 아래 · −90 = 왼쪽. Axis θ 가 0 이면 쓰이지 않음"
+          />
+          <Vec3Field label="Axis (X·Y·Z)" value={orbitAxisVector(orbit.axis)} step={0.001} readOnly hint="표시만 — Axis θ · φ 로 계산한 길이 1 벡터. +X 오른쪽 · +Y 위 · +Z 작품 정면(관람자 쪽)" />
+          <p className={styles.note}>
+            아래 Theta θ · Phi φ 는 이 임의 축 기준입니다{frontAxis ? " (지금: 기준축)" : ""}. 작품 뒤로 가는 방향은 벽면에서 {ORBIT_LIMITS.frontMin}° 앞쪽으로 밀어냅니다.
+          </p>
+          {!frontAxis && (
+            <div className={styles.rowBtn}>
+              <button className="btn btn-sm btn-ghost" onClick={() => setOrbit({ axis: { theta: 0, phi: 0 } })}>
+                기준축으로 (0°, 0°)
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {animOn && livePose ? (
+        <>
+          <LiveSlider label="Radius (m)" value={livePose.radius} min={ORBIT_LIMITS.radiusMin} max={Math.max(livePose.maxRadius, ORBIT_LIMITS.radiusMin + 0.01)} digits={2} hint={`애니메이션이 정하는 값 · 이 방향 최대 ${livePose.maxRadius.toFixed(2)}m`} />
+          <LiveSlider label="Theta θ (°)" value={livePose.theta} min={0} max={thetaMax} hint="애니메이션이 정하는 값" />
+          <LiveSlider label="Phi φ (°)" value={livePose.phi} min={-180} max={180} hint="애니메이션이 정하는 값" />
+        </>
+      ) : (
+        <>
+          <Slider
+            label="Radius (m)"
+            value={Math.min(orbit.radius, maxR)}
+            min={ORBIT_LIMITS.radiusMin}
+            max={Math.round(maxR * 100) / 100}
+            step={0.01}
+            onChange={(v) => setOrbit({ radius: v })}
+            hint={
+              free
+                ? `작품 중심 → 조명 거리. 벽 통과 중 — ${maxR}m 까지 (이 방향 벽은 ${wallR.toFixed(2)}m)`
+                : `작품 중심 → 조명 거리. 이 방향(θ·φ)으로는 ${maxR.toFixed(2)}m 까지 — 벽·바닥·천장에서 ${ORBIT_LIMITS.wallMargin * 100}cm 안쪽`
+            }
+          />
+          <Slider
+            label="Theta θ (°)"
+            value={Math.min(orbit.theta, thetaMax)}
+            min={0}
+            max={thetaMax}
+            step={0.5}
+            onChange={(v) => setOrbit({ theta: v })}
+            hint={free ? `${axisWord}에서 벌어진 각 (원뿔면). 벽 통과 중 — ${thetaMax}° 까지 (작품 뒤 포함)` : `${axisWord}에서 벌어진 각 (원뿔면). 0 = 축 위, ${thetaMax}° 까지 — 작품 벽 뒤로는 못 감`}
+          />
+          <Slider label="Phi φ (°)" value={orbit.phi} min={-180} max={180} step={0.5} onChange={(v) => setOrbit({ phi: v })} hint={`${axisWord}을 도는 각 (반원). 0 = 위 · 90 = 오른쪽 · ±180 = 아래 · −90 = 왼쪽`} />
+        </>
+      )}
+      {spot && (
+        <>
+          <Toggle
+            label="작품 향하기"
+            value={aimedSpot}
+            onChange={(v) => {
+              // 끌 때는 지금 겨눈 방향을 회전 값으로 남긴다
+              const pos = orbitPosition(orbit, free);
+              set(v ? { aim: true, rotation: aimRotation(pos, ORBIT_ORIGIN) } : { aim: false, rotation: aimRotation(pos, ORBIT_ORIGIN) });
+            }}
+          />
+          {aimedSpot ? (
+            <p className={styles.note}>위치가 바뀌어도(애니메이션 포함) 작품 중심을 비춥니다. 끄면 그때 방향이 Rotation X · Y 로 남고 직접 돌릴 수 있어요.</p>
+          ) : animOn && livePose ? (
+            <>
+              <LiveSlider label="Rotation X" value={livePose.rotation.x} min={-90} max={90} hint="애니메이션이 정하는 값" />
+              <LiveSlider label="Rotation Y" value={livePose.rotation.y} min={-180} max={180} hint="애니메이션이 정하는 값" />
+            </>
+          ) : (
+            <>
+              <Slider label="Rotation X" value={light.rotation.x} min={-90} max={90} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, x: v } })} hint="pitch (아래 방향이 +)" />
+              <Slider label="Rotation Y" value={light.rotation.y} min={-180} max={180} step={0.5} onChange={(v) => set({ rotation: { ...light.rotation, y: v } })} hint="yaw (0 = 작품 벽 쪽)" />
+            </>
+          )}
+        </>
+      )}
+      <div className={styles.rowBtn}>
+        {spot && !aimedSpot && (
+          <button className="btn btn-sm btn-ghost" onClick={() => set({ rotation: aimRotation(orbitPosition(orbit, free), ORBIT_ORIGIN) })}>
+            작품 쪽으로 조준
+          </button>
+        )}
+        {def?.orbit && (
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => set({ orbit: { ...def.orbit! }, position: [...def.position], rotation: { ...def.rotation }, aim: def.aim })}
+            title="코드 초기값의 위치·방향으로. 색·세기·그림자는 그대로"
+          >
+            기본 위치·방향으로
+          </button>
+        )}
+      </div>
+    </Panel>
+  );
+  const transform = orbitTransform || (
       <Panel title="Transform" icon="✥">
         {rail && (
           <>
@@ -597,12 +786,29 @@ function LightInspector({
         <ColorField label="Color" value={light.color} onChange={(v) => set({ color: v })} preview={cssColorOfLight(light)} />
         <Toggle label="Use Temperature" value={light.useTemperature} onChange={(v) => set({ useTemperature: v })} />
         {light.useTemperature && <Slider label="Temperature (K)" value={light.temperature} min={1500} max={12000} step={50} onChange={(v) => set({ temperature: v })} />}
-        <Slider label="Intensity" value={light.intensity} min={0} max={spot ? 8 : 4} step={0.01} onChange={(v) => set({ intensity: v })} />
+        <Slider label="Intensity" value={light.intensity} min={0} max={spot || point ? 8 : 4} step={0.01} onChange={(v) => set({ intensity: v })} />
+        {point && <Slider label="Range" value={light.range} min={0.3} max={12} step={0.05} onChange={(v) => set({ range: v })} hint="빛이 닿는 거리 (m). 이 거리에서 0 으로 줄어듦" />}
         {spot && (
           <>
-            <Slider label="Range" value={light.range} min={0.5} max={12} step={0.05} onChange={(v) => set({ range: v })} />
-            <Slider label="Spot Angle" value={light.spotAngle} min={1} max={150} step={0.5} onChange={(v) => set({ spotAngle: v, innerSpotAngle: Math.min(light.innerSpotAngle, v - 0.5) })} />
-            <Slider label="Inner Spot Angle" value={light.innerSpotAngle} min={0} max={light.spotAngle} step={0.5} onChange={(v) => set({ innerSpotAngle: v })} />
+            <Slider label="Range" value={light.range} min={0.5} max={12} step={0.05} onChange={(v) => set({ range: v })} hint="Spot 이 닿는 거리 (m)" />
+            {animOn && livePose && orbit && curveOn(light.animation, "angle") ? (
+              <>
+                <LiveSlider label="Spot Angle" value={livePose.spotAngle} min={SPOT_ANGLE_LIMITS.min} max={SPOT_ANGLE_LIMITS.max} hint="애니메이션이 정하는 값" />
+                <LiveSlider label="Inner Spot Angle" value={livePose.innerSpotAngle} min={0} max={SPOT_ANGLE_LIMITS.max} hint="Spot Angle 과의 비율 유지" />
+              </>
+            ) : (
+              <>
+                <Slider
+                  label="Spot Angle"
+                  value={light.spotAngle}
+                  min={orbit ? SPOT_ANGLE_LIMITS.min : 1}
+                  max={orbit ? SPOT_ANGLE_LIMITS.max : 150}
+                  step={0.5}
+                  onChange={(v) => set({ spotAngle: v, innerSpotAngle: Math.min(light.innerSpotAngle, v - 0.5) })}
+                />
+                <Slider label="Inner Spot Angle" value={light.innerSpotAngle} min={0} max={light.spotAngle} step={0.5} onChange={(v) => set({ innerSpotAngle: v })} />
+              </>
+            )}
           </>
         )}
       </Panel>
@@ -625,12 +831,31 @@ function LightInspector({
             <Slider label="Bias" value={light.bias} min={0} max={4} step={0.05} onChange={(v) => set({ bias: v })} hint="섀도우맵 텍셀 단위" />
             <Slider label="Normal Bias" value={light.normalBias} min={0} max={4} step={0.05} onChange={(v) => set({ normalBias: v })} />
             <Slider label="Near Plane" value={light.nearPlane} min={0.02} max={1} step={0.01} onChange={(v) => set({ nearPlane: v })} />
+            {scene === "hero" && (
+              <Select<string>
+                label="Resolution"
+                value={String(light.shadowResolution ?? "scene")}
+                options={[["scene", "장면 공통 (렌더 설정)"], ...SHADOW_RESOLUTIONS.map((r) => [String(r), `${r} × ${r}`] as [string, string])]}
+                onChange={(v) => set({ shadowResolution: v === "scene" ? undefined : (Number(v) as ShadowResolution) })}
+                hint={point ? "그림자 텍스처 한 변. Point 는 6면(큐브)이라 메모리가 6배 — 1024 권장. 기기 품질이 낮으면 자동으로 줄어듦" : "그림자 텍스처 한 변. 클수록 선명하지만 메모리·부하 증가. 기기 품질이 낮으면 자동으로 줄어듦"}
+              />
+            )}
             {light.shadowType === "soft" && <Slider label="Softness" value={light.softness} min={0} max={1} onChange={(v) => set({ softness: v })} hint="광원 크기 → 반그림자 폭" />}
           </>
         )}
       </Panel>
   );
   const anim = light.animation;
+  // 곡선 프리셋 중심 기본값 = 지금 Transform 값
+  const animBase: Partial<Record<CurveAxis, number>> = {
+    x: light.rotation.x,
+    y: light.rotation.y,
+    r: orbit?.radius,
+    theta: orbit?.theta,
+    phi: orbit?.phi,
+    angle: light.spotAngle,
+  };
+  const animOff: CurveAxis[] = aimedSpot ? ["x", "y"] : [];
   const animation = (
     <Panel
       title="Animation (Spline)"
@@ -645,19 +870,23 @@ function LightInspector({
         <>
           {!anim.enabled && <p className={styles.note}>꺼져 있어요 — 제목줄 체크박스로 켜면 미리보기·사이트에서 빛이 곡선을 따라 움직입니다. 꺼진 상태에서도 곡선은 편집할 수 있어요.</p>}
           {anim.enabled && !light.enabled && <p className={styles.note}>조명이 꺼져 있어 움직이지 않아요.</p>}
-          <CurveEditor anim={anim} base={light.rotation} onChange={setAnim} engineRef={engineRef} />
+          <CurveEditor anim={anim} base={animBase} axes={ANIM_AXES[kind]} disabledAxes={animOff} onChange={setAnim} engineRef={engineRef} />
           <div className={styles.rowBtn}>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBigCurve(true)}>
               ⤢ 크게 편집
             </button>
           </div>
           <p className={styles.note}>
-            곡선 값은 <b>절대 각도</b>입니다(켜진 곡선이 Transform 회전을 대신함). 그림자도 매 프레임 다시 그립니다(「계단 간격」을 주면 그 간격마다 한 번 — 부하 감소). 툴바의 「저장」을 눌러야 사이트에 반영되고, 렌더링 프리셋에도 들어갑니다. 「동작 줄이기」를 켠 방문자에게는 멈춘 상태로 보입니다.
+            곡선 값은 <b>절대값</b>입니다(켜진 곡선이 Transform 값을 대신함{orbit ? " — 반지름은 방 안쪽으로, θ 는 85° 까지 자동 제한" : ""}). 그림자도 매 프레임 다시 그립니다(「계단 간격」을 주면 그 간격마다 한 번 — 부하 감소). 툴바의 「저장」을 눌러야 사이트에 반영되고, 렌더링 프리셋에도 들어갑니다. 「동작 줄이기」를 켠 방문자에게는 멈춘 상태로 보입니다.
           </p>
         </>
       ) : (
         <div className={styles.rowBtn}>
-          <button type="button" className="btn btn-sm" onClick={() => setAnim(defaultAnimation(light.rotation))}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setAnim(orbit && kind !== "directional" ? defaultOrbitAnimation(kind, orbit, light.rotation, light.spotAngle) : defaultAnimation(light.rotation))}
+          >
             애니메이션 만들기
           </button>
         </div>
@@ -671,13 +900,13 @@ function LightInspector({
         icon="💡"
         right={<input type="checkbox" checked={light.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label="활성" />}
       >
-        <Row2 label="Type" value={spot ? "Spot" : "Directional"} />
+        <Row2 label="Type" value={spot ? "Spot" : point ? "Point" : "Directional"} />
       </Panel>
       <PanelList
         orderKey="insp.light"
         panels={[
           ["transform", "Transform", transform],
-          ...(!spot && scene === "hero" ? ([["animation", "Animation", animation]] as [string, string, ReactNode][]) : []),
+          ...(scene === "hero" && (kind === "directional" || orbit) ? ([["animation", "Animation", animation]] as [string, string, ReactNode][]) : []),
           ["light", "Light", lightPanel],
           ["shadows", "Shadows", shadows],
         ]}
@@ -694,12 +923,17 @@ function LightInspector({
                 닫기 (Esc)
               </button>
             </div>
-            <CurveEditor anim={anim} base={light.rotation} onChange={setAnim} engineRef={engineRef} big />
+            <CurveEditor anim={anim} base={animBase} axes={ANIM_AXES[kind]} disabledAxes={animOff} onChange={setAnim} engineRef={engineRef} big />
           </div>
         </div>
       )}
     </>
   );
+}
+
+function curveOn(a: LightAnimation | undefined, axis: CurveAxis): boolean {
+  const c = a?.[axis];
+  return !!a?.enabled && !!c?.enabled && c.keys.length > 0;
 }
 
 function Row2({ label, value }: { label: string; value: string }) {

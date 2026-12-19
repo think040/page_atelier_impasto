@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // Forward+ 타일 조명 컬링 (compute, math.wgsl + common.wgsl 뒤에 이어 붙인다)
-//  화면을 16x16 px 타일로 나누고, 타일 절두체와 겹치는 Spot 조명만 목록에 담는다.
+//  화면을 16x16 px 타일로 나누고, 타일 절두체와 겹치는 Spot · Point 조명만 목록에 담는다.
 //  출력: tileLights[tile * 32] = count, 이어서 조명 인덱스 최대 31개
 //  Directional 조명(lights[0 .. dirCount))은 모든 픽셀에 적용되므로 목록에 넣지 않는다.
 // ─────────────────────────────────────────────────────────────
@@ -73,10 +73,15 @@ fn cullTiles(@builtin(global_invocation_id) gid: vec3u) {
   for (var i = u32(frame.dirCount); i < lightCount; i++) {
     let L = lights[i];
     // Spot 원뿔을 감싸는 구: 중심 = 위치 + 방향 * range/2, 반경 = range * sqrt(1/4 + tan²θ)
-    let c = max(L.cosOuter, 0.2);
-    let tanA = sqrt(1.0 - c * c) / c;
-    let radius = L.range * sqrt(0.25 + tanA * tanA);
-    let centerW = L.position + L.direction * (L.range * 0.5);
+    // Point: 중심 = 위치, 반경 = range
+    var radius = L.range;
+    var centerW = L.position;
+    if (L.kind < 1.5) {
+      let c = max(L.cosOuter, 0.2);
+      let tanA = sqrt(1.0 - c * c) / c;
+      radius = L.range * sqrt(0.25 + tanA * tanA);
+      centerW = L.position + L.direction * (L.range * 0.5);
+    }
     let cv = (frame.view * float4(centerW, 1.0)).xyz;
     var inside = cv.z + radius > zMin && cv.z - radius < zMax;
     inside = inside && dot(n0, cv) > -radius && dot(n1, cv) > -radius;

@@ -1,5 +1,8 @@
-// Directional Light 스플라인 애니메이션 (Unity AnimationCurve 와 같은 방식)
-//  - 곡선은 Rotation X(pitch) · Rotation Y(yaw) 각각 하나. 값은 절대 각도(도) — 켜져 있으면 Transform 의 회전을 대신한다.
+// 조명 스플라인 애니메이션 (Unity AnimationCurve 와 같은 방식)
+//  - Directional: Rotation X(pitch) · Rotation Y(yaw)
+//  - Point (히어로): Radius · Theta · Phi (작품 중심 구좌표)
+//  - Spot (히어로): Radius · Theta · Phi + Rotation X · Y + Range
+//  - 값은 절대값(도 · m) — 켜진 곡선이 Transform 의 값을 대신한다.
 //  - 정점(key): 시간 t(초) · 값 v(도) · 들어오는/나가는 기울기 in/out(도/초) · 기울기 모드
 //  - 구간 사이는 3차 Hermite (Unity 와 같은 식). Constant 는 다음 정점까지 값을 유지(계단)
 //  - 반복: Loop(처음부터 다시) · Ping-Pong(정방향으로 갔다가 역방향으로) · Once(끝 값 유지)
@@ -52,6 +55,14 @@ export interface LightAnimation {
   x: AnimCurve;
   /** Rotation Y (yaw) */
   y: AnimCurve;
+  /** Point · Spot: 구좌표 반지름 (m, 작품 중심 → 조명) */
+  r?: AnimCurve;
+  /** Point · Spot: θ — 기준 축(Point 는 작품 정면 축)에서 벌어진 각 (도, 원뿔면) */
+  theta?: AnimCurve;
+  /** Point · Spot: φ — 기준 축을 도는 각 (도, 반원. 0 = 위, 90 = 오른쪽) */
+  phi?: AnimCurve;
+  /** Spot: Spot Angle (도, 바깥 원뿔 전체 각. Inner 는 비율 유지) */
+  angle?: AnimCurve;
   /**
    * (예전) X·Y 공통 계단 간격 (ms). 0·없음 = 계단 없음.
    * 지금은 곡선마다 stepOn·stepRate 로 정한다 — 곡선에 값이 없을 때만 이 값을 읽는다(편집하면 지움)
@@ -67,7 +78,7 @@ const clampRate = (r: number) => Math.min(ANIM_STEP_RATE[1], Math.max(ANIM_STEP_
 
 /** 곡선 하나의 계단: 사용 여부 · 초당 횟수 · 간격(초, 사용 안 하면 0) */
 export function curveStep(a: LightAnimation, axis: CurveAxis): { on: boolean; rate: number; sec: number } {
-  const c = a[axis];
+  const c = curveOf(a, axis);
   let on: boolean;
   let rate: number;
   if (c.stepOn !== undefined || c.stepRate !== undefined) {
@@ -86,19 +97,20 @@ export function curveStep(a: LightAnimation, axis: CurveAxis): { on: boolean; ra
  * 켜진 곡선들을 합친 「초당 다시 그리는 횟수」 — 계단을 안 쓰는 곡선이 하나라도 있으면 null(매 프레임).
  * X 와 Y 가 같은 순간에 바뀌는 때는 한 번으로 센다: rx + ry − gcd(rx, ry)
  */
-export function animRedrawRate(a: LightAnimation): number | null {
+export function animRedrawRate(a: LightAnimation, axes: readonly CurveAxis[] = ["x", "y"]): number | null {
   const rates: number[] = [];
-  for (const axis of ["x", "y"] as const) {
-    const c = a[axis];
+  for (const axis of axes) {
+    const c = curveOf(a, axis);
     if (!c.enabled || !c.keys.length) continue;
     const s = curveStep(a, axis);
     if (!s.on) return null;
     rates.push(s.rate);
   }
   if (rates.length === 0) return 0;
-  if (rates.length === 1) return rates[0];
-  const gcd = (p: number, q: number): number => (q ? gcd(q, p % q) : p);
-  return rates[0] + rates[1] - gcd(rates[0], rates[1]);
+  // 1초 안에서 값이 바뀌는 서로 다른 순간 (i / rate) 의 수 — 같은 순간에 바뀌는 곡선은 한 번으로 센다
+  const at = new Set<string>();
+  for (const r of new Set(rates)) for (let i = 0; i < r; i++) at.add((i / r).toFixed(9));
+  return at.size;
 }
 
 /** 계단 함수: 시간 → 그 계단의 시작 시각 (step 0 이면 그대로) */
@@ -106,7 +118,21 @@ export function quantizeTime(time: number, step: number): number {
   return step > 0 ? Math.floor(time / step + 1e-9) * step : time;
 }
 
-export type CurveAxis = "x" | "y";
+export type CurveAxis = "x" | "y" | "r" | "theta" | "phi" | "angle";
+export type AnimLightKind = "directional" | "point" | "spot";
+
+/** 조명 종류마다 쓰는 곡선 */
+export const ANIM_AXES: Record<AnimLightKind, readonly CurveAxis[]> = {
+  directional: ["x", "y"],
+  point: ["r", "theta", "phi"],
+  spot: ["r", "theta", "phi", "x", "y", "angle"],
+};
+
+/** 없는 곡선(예전 저장값)은 꺼진 정지 곡선 */
+const EMPTY_CURVE: AnimCurve = { enabled: false, wrap: "loop", keys: [{ t: 0, v: 0, in: 0, out: 0, mode: "auto" }] };
+export function curveOf(a: LightAnimation, axis: CurveAxis): AnimCurve {
+  return a[axis] ?? EMPTY_CURVE;
+}
 
 const EPS = 1e-6;
 /** 정점 사이 최소 간격 (초) */
@@ -175,9 +201,22 @@ export function evalCurve(c: AnimCurve, time: number): number {
   return evalAt(c, localTime(c, time));
 }
 
-/** 애니메이션이 실제로 회전을 바꾸는가 */
-export function animActive(a: LightAnimation | undefined): boolean {
-  return !!a && a.enabled && (a.x.enabled || a.y.enabled);
+/** 애니메이션이 실제로 값을 바꾸는가 (kind 를 주면 그 종류가 쓰는 곡선만 본다) */
+export function animActive(a: LightAnimation | undefined, kind: AnimLightKind = "directional"): boolean {
+  return (
+    !!a &&
+    a.enabled &&
+    ANIM_AXES[kind].some((ax) => {
+      const c = curveOf(a, ax);
+      return c.enabled && c.keys.length > 0;
+    })
+  );
+}
+
+/** 시간 time 의 곡선 값. 꺼진 곡선은 base 값 (계단을 쓰는 곡선은 그 계단의 시작 시각 값) */
+export function animatedValue(a: LightAnimation, axis: CurveAxis, base: number, time: number): number {
+  const c = curveOf(a, axis);
+  return c.enabled && c.keys.length ? evalCurve(c, quantizeTime(time, curveStep(a, axis).sec)) : base;
 }
 
 /** 시간 time 의 회전 (도). 꺼진 곡선 축은 base 값. 계단을 쓰는 곡선은 그 곡선 계단의 시작 시각 값 */
@@ -338,6 +377,34 @@ export function defaultAnimation(rot: { x: number; y: number }): LightAnimation 
     x: { enabled: false, wrap: "loop", keys: [key(0, rot.x)] },
     y: makePreset("range", { center: rot.y, amplitude: 20, period: 24, min: Math.min(lo, hi), max: Math.max(lo, hi), direction: 1 }),
   };
+}
+
+/** 지금 값에 고정된 곡선 (꺼짐) */
+export function holdCurve(v: number): AnimCurve {
+  return { enabled: false, wrap: "loop", keys: [key(0, round(v))] };
+}
+
+/**
+ * Point · Spot 기본 애니메이션 (꺼짐). 켜면 φ 가 지금 값 ±30° 를 20초에 걸쳐 천천히 왕복.
+ * 나머지 곡선은 지금 값에 고정(꺼짐) — 켜고 편집하면 된다.
+ */
+export function defaultOrbitAnimation(
+  kind: "point" | "spot",
+  o: { radius: number; theta: number; phi: number },
+  rot: { x: number; y: number },
+  spotAngle: number,
+): LightAnimation {
+  const hold = holdCurve;
+  const a: LightAnimation = {
+    enabled: false,
+    x: hold(rot.x),
+    y: hold(rot.y),
+    r: hold(o.radius),
+    theta: hold(o.theta),
+    phi: makePreset("range", { center: o.phi, amplitude: 30, period: 20, min: o.phi - 30, max: o.phi + 30, direction: 1 }),
+  };
+  if (kind === "spot") a.angle = hold(spotAngle);
+  return a;
 }
 
 /** Y 곡선이 작품 뒤쪽(±88° 밖)으로 넘어가는 구간이 있는가 — 편집기 경고용 */

@@ -1,3 +1,5 @@
+const DEG = Math.PI / 180;
+
 // 조명 / 그림자 / 반사 / 렌더 설정 (Unity Light · Quality 인스펙터 구조를 따름)
 // 관리자 페이지에서 수정하고, 히어로·전시실 렌더러가 구독한다.
 // 저장: Supabase 연결 시 site_settings('scene') — 모든 방문자에게 적용. 목업 모드는 이 브라우저 localStorage.
@@ -5,10 +7,10 @@
 
 import type { float3 } from "@/math/types";
 import { ARTWORK_COUNT } from "./artworks";
-import { GALLERY, HERO_TARGET, paintingCenter } from "./layout";
+import { GALLERY, HERO, HERO_TARGET, paintingCenter } from "./layout";
 import { supabaseConfigured } from "@/lib/env/public";
 import { publishedScene, stable } from "./presets";
-import { defaultAnimation, migrateLightAnimation, type LightAnimation } from "./lightCurve";
+import { defaultAnimation, defaultOrbitAnimation, holdCurve, migrateLightAnimation, type LightAnimation } from "./lightCurve";
 import { reportRemote } from "@/data/remoteSync";
 
 export type ShadowType = "none" | "hard" | "soft";
@@ -29,13 +31,13 @@ export const REFLECTION_SCALES: [ReflectionScale, string][] = [
 export interface LightSettings {
   id: string;
   name: string;
-  kind: "directional" | "spot";
+  kind: "directional" | "spot" | "point";
   enabled: boolean;
   color: string; // sRGB hex
   useTemperature: boolean;
   temperature: number; // K
   intensity: number;
-  position: float3; // spot 전용
+  position: float3; // spot · point (orbit 이 있으면 orbit 에서 계산)
   /** 오일러 회전(도). x = pitch(아래가 +), y = yaw */
   rotation: { x: number; y: number };
   range: number;
@@ -49,9 +51,201 @@ export interface LightSettings {
   softness: number; // 0..1 (광원 크기 → 반그림자 폭)
   /** 그리드(마지막 공개) 조명: reveal 에 따라 밝아진다 */
   revealOnly?: boolean;
-  /** Directional: 회전 스플라인 애니메이션 (Rotation X · Y 곡선, 절대 각도). 켜져 있으면 rotation 대신 곡선 값 */
+  /**
+   * 스플라인 애니메이션. Directional = Rotation X · Y, Point = Radius · θ · φ, Spot = Radius · θ · φ + Rotation X · Y + Range.
+   * 켜진 곡선이 Transform 값 대신 쓰인다 (lightCurve.ts)
+   */
   animation?: LightAnimation;
+  /** 히어로 Point · Spot: 작품 중심 기준 구좌표 위치. 있으면 position 대신 (벽·바닥·천장 안쪽으로 제한) */
+  orbit?: LightOrbit;
+  /** Spot: 작품 향하기 — 켜면 위치가 바뀌어도 작품 중심을 비춘다 (rotation 무시) */
+  aim?: boolean;
+  /** 이 조명의 그림자 맵 해상도. 없으면 장면 공통(shadows.resolution) */
+  shadowResolution?: ShadowResolution;
 }
+
+/**
+ * 구좌표 (원점 = 히어로 작품 앞면 중심, 기준 축 = axis. 없거나 (0°, 0°) 이면 기준축 = 작품 평면에 수직인 정면 방향(관람자 쪽))
+ *  - radius: 작품 중심 → 조명 거리 (m)
+ *  - theta: 기준 축에서 벌어진 각 (도). 같은 θ = 원뿔면. 0 = 축 위, ORBIT_LIMITS.thetaMax 까지
+ *  - phi: 기준 축을 도는 각 (도). 같은 φ = 반원. 0 = 위(+Y 를 축에 수직인 면에 투영한 쪽), 90 = 그 오른쪽, ±180 = 아래
+ *  - axis: (Spot) 임의 축 — 기준축에서 θ(원뿔면, 0 ~ ORBIT_LIMITS.thetaMax) · φ(평면, 0 위 · 90 오른쪽) 만큼 돌린 방향.
+ *    X·Y·Z 벡터는 입력받지 않고 orbitAxisVector 로 계산해 보여 주기만 한다
+ * 어느 축이든 작품 뒤(벽 속)로 가는 방향은 작품 앞쪽 경계(벽면에서 ORBIT_LIMITS.frontMin°)로 밀어낸다.
+ */
+export interface LightOrbit {
+  radius: number;
+  theta: number;
+  phi: number;
+  axis?: OrbitAxis;
+}
+
+/** 임의 축 (도) — 기준축(작품 정면) 기준 θ · φ */
+export interface OrbitAxis {
+  theta: number;
+  phi: number;
+}
+
+export const ORBIT_LIMITS = {
+  radiusMin: 0.2,
+  thetaMax: 85,
+  /** 벽·바닥·천장에서 이만큼 안쪽까지만 (m) */
+  wallMargin: 0.1,
+  /** 작품 벽면과 조명 방향 사이 최소 각 (도) — 작품 뒤로 못 감 */
+  frontMin: 5,
+} as const;
+
+/** Spot Angle 범위 (도) — 곡선·슬라이더 공통. 이보다 넓으면 그림자 품질이 크게 떨어진다 */
+export const SPOT_ANGLE_LIMITS = { min: 10, max: 120 } as const;
+
+/** 구좌표 원점 (히어로 작품 앞면 중심) */
+export const ORBIT_ORIGIN: float3 = HERO_TARGET;
+
+/** 작품 정면 (월드, 관람자 쪽) */
+const FRONT: float3 = [0, 0, -1];
+
+function normalize3(v: float3): float3 {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l < 1e-9 ? [0, 0, 0] : [v[0] / l, v[1] / l, v[2] / l];
+}
+
+/** 저장값의 축 → θ · φ. 예전(v12) X·Y·Z 배열이 프리셋 등에 남아 있어도 같은 방향으로 읽는다 */
+function asAxis(a: unknown): OrbitAxis | undefined {
+  if (Array.isArray(a)) return axisFromVector(a as float3);
+  if (!a || typeof a !== "object") return undefined;
+  const o = a as Partial<OrbitAxis>;
+  return { theta: Number.isFinite(o.theta) ? o.theta! : 0, phi: Number.isFinite(o.phi) ? o.phi! : 0 };
+}
+
+/** 임의 축 범위 안으로 (θ 0 ~ thetaMax, φ -180 ~ 180) */
+export function clampAxis(axis: OrbitAxis): OrbitAxis {
+  const a = asAxis(axis) ?? { theta: 0, phi: 0 };
+  return { theta: Math.min(Math.max(a.theta, 0), ORBIT_LIMITS.thetaMax), phi: ((((a.phi + 180) % 360) + 360) % 360) - 180 };
+}
+
+/** 임의 축이 기준축과 같은가 (없음 · θ 0) */
+export function isFrontAxis(axis?: OrbitAxis): boolean {
+  const a = asAxis(axis);
+  return !a || Math.abs(a.theta) < 1e-6;
+}
+
+/** 임의 축 θ · φ → 월드 단위 방향. 없음 · θ 0 = 작품 정면 */
+export function orbitAxisWorld(axis?: OrbitAxis): float3 {
+  if (isFrontAxis(axis)) return FRONT;
+  const c = clampAxis(axis!);
+  const t = c.theta * DEG;
+  const p = c.phi * DEG;
+  return [Math.sin(t) * Math.sin(p), Math.sin(t) * Math.cos(p), -Math.cos(t)];
+}
+
+/** 표시용: 임의 축 → 길이 1 벡터 (+X 오른쪽 · +Y 위 · +Z 작품 정면 쪽). 기준축 = (0, 0, 1) */
+export function orbitAxisVector(axis?: OrbitAxis): float3 {
+  const a = orbitAxisWorld(axis);
+  return [a[0], a[1], -a[2]];
+}
+
+/** (예전 v12) X·Y·Z 축 입력값 → 같은 방향의 θ · φ. (0,0,0) = 기준축 */
+function axisFromVector(v: float3): OrbitAxis {
+  const a = normalize3([v[0], v[1], -v[2]]);
+  if (a[0] === 0 && a[1] === 0 && a[2] === 0) return { theta: 0, phi: 0 };
+  const theta = Math.acos(Math.min(1, Math.max(-1, -a[2]))) / DEG;
+  if (theta < 1e-4) return { theta: 0, phi: 0 };
+  const r = (v: number) => Math.round(v * 10) / 10;
+  return clampAxis({ theta: r(theta), phi: r(Math.atan2(a[0], a[1]) / DEG) });
+}
+
+/** 기준 축의 φ 기준 방향: e0 = φ 0 (위), e90 = φ 90 (오른쪽) */
+function orbitFrame(a: float3): [float3, float3] {
+  // 축에 수직인 면에 +Y 를 투영. 축이 거의 위·아래면 작품 정면을 φ 0 으로
+  const ref: float3 = Math.abs(a[1]) > 0.995 ? FRONT : [0, 1, 0];
+  const k = ref[0] * a[0] + ref[1] * a[1] + ref[2] * a[2];
+  const e0 = normalize3([ref[0] - k * a[0], ref[1] - k * a[1], ref[2] - k * a[2]]);
+  // e90 = a × e0 (정면 축이면 +x = 오른쪽)
+  const e90: float3 = [a[1] * e0[2] - a[2] * e0[1], a[2] * e0[0] - a[0] * e0[2], a[0] * e0[1] - a[1] * e0[0]];
+  return [e0, e90];
+}
+
+/** 작품 뒤(벽 속)로 가는 방향을 앞쪽 경계로 */
+function keepFront(d: float3): float3 {
+  const sMin = Math.sin(ORBIT_LIMITS.frontMin * DEG);
+  if (-d[2] >= sMin) return d;
+  let h = normalize3([d[0], d[1], 0]);
+  if (h[0] === 0 && h[1] === 0) h = [0, 1, 0];
+  const c = Math.cos(ORBIT_LIMITS.frontMin * DEG);
+  return [h[0] * c, h[1] * c, -sMin];
+}
+
+/** 임의 축의 단위 방향과 φ 0 (위) · φ 90 (오른쪽) 방향 — 기즈모용 */
+export function orbitBasis(axis?: OrbitAxis): [float3, float3, float3] {
+  const a = orbitAxisWorld(axis);
+  const [e0, e90] = orbitFrame(a);
+  return [a, e0, e90];
+}
+
+/**
+ * θ · φ (도) [+ 기준 축] → 원점에서 조명 쪽 단위 방향 (작품 뒤로 가지 않게 제한).
+ * free (디버그 「벽 통과」) 면 제한 없이 그대로
+ */
+export function orbitDirection(theta: number, phi: number, axis?: OrbitAxis, free = false): float3 {
+  const t = theta * DEG;
+  const p = phi * DEG;
+  const a = orbitAxisWorld(axis);
+  const [e0, e90] = orbitFrame(a);
+  const ct = Math.cos(t);
+  const st = Math.sin(t);
+  const cp = Math.cos(p);
+  const sp = Math.sin(p);
+  const d: float3 = [
+    a[0] * ct + (e0[0] * cp + e90[0] * sp) * st,
+    a[1] * ct + (e0[1] * cp + e90[1] * sp) * st,
+    a[2] * ct + (e0[2] * cp + e90[2] * sp) * st,
+  ];
+  return free ? d : keepFront(d);
+}
+
+/** 디버그 「벽 통과」 범위: θ 0 ~ 180, 반지름 radiusMin ~ freeRadiusMax */
+export const ORBIT_FREE_LIMITS = { thetaMax: 180, radiusMax: 12 } as const;
+
+/**
+ * 이 방향으로 갈 수 있는 최대 반지름 — 히어로 방(벽 4면 · 바닥 · 천장)에서 wallMargin 안쪽까지.
+ * free (디버그 「벽 통과」) 면 ORBIT_FREE_LIMITS.radiusMax
+ */
+export function orbitMaxRadius(theta: number, phi: number, axis?: OrbitAxis, free = false): number {
+  if (free) return ORBIT_FREE_LIMITS.radiusMax;
+  return orbitWallRadius(Math.min(Math.max(theta, 0), ORBIT_LIMITS.thetaMax), phi, axis, false);
+}
+
+/** 이 방향(제한 적용 여부 free)으로 벽·바닥·천장(wallMargin 안쪽)까지 거리. 방 밖을 향하면 0 */
+export function orbitWallRadius(theta: number, phi: number, axis?: OrbitAxis, free = false): number {
+  const d = orbitDirection(theta, phi, axis, free);
+  const m = ORBIT_LIMITS.wallMargin;
+  const lo: float3 = [-HERO.wallHalfW + m, m, -HERO.floorDepth + m];
+  const hi: float3 = [HERO.wallHalfW - m, HERO.height - m, -m];
+  let t = Infinity;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(d[i]) < 1e-6) continue;
+    const bound = d[i] > 0 ? hi[i] : lo[i];
+    t = Math.min(t, (bound - ORBIT_ORIGIN[i]) / d[i]);
+  }
+  return free ? Math.max(0, t) : Math.max(ORBIT_LIMITS.radiusMin, t);
+}
+
+/** 범위 안으로 (θ 0 ~ thetaMax, φ -180 ~ 180, 반지름 radiusMin ~ 이 방향 최대). free = 디버그 「벽 통과」 */
+export function clampOrbit(o: LightOrbit, free = false): LightOrbit {
+  const theta = Math.min(Math.max(o.theta, 0), free ? ORBIT_FREE_LIMITS.thetaMax : ORBIT_LIMITS.thetaMax);
+  const phi = ((((o.phi + 180) % 360) + 360) % 360) - 180;
+  const radius = Math.min(Math.max(o.radius, ORBIT_LIMITS.radiusMin), orbitMaxRadius(theta, phi, o.axis, free));
+  return o.axis ? { radius, theta, phi, axis: clampAxis(o.axis) } : { radius, theta, phi };
+}
+
+/** 구좌표 → 월드 위치 (범위 제한 적용. free = 디버그 「벽 통과」 — 벽·작품 뒤 제한 없음) */
+export function orbitPosition(o: LightOrbit, free = false): float3 {
+  const c = clampOrbit(o, free);
+  const d = orbitDirection(c.theta, c.phi, c.axis, free);
+  return [ORBIT_ORIGIN[0] + d[0] * c.radius, ORBIT_ORIGIN[1] + d[1] * c.radius, ORBIT_ORIGIN[2] + d[2] * c.radius];
+}
+
+export const SHADOW_RESOLUTIONS: ShadowResolution[] = [512, 1024, 2048, 4096];
 
 export interface ShadowQuality {
   resolution: ShadowResolution;
@@ -215,9 +409,7 @@ export interface SiteSettings {
   gallery: SceneSettings;
 }
 
-export const SETTINGS_VERSION = 10;
-
-const DEG = Math.PI / 180;
+export const SETTINGS_VERSION = 13;
 
 /** 빛이 진행하는 방향: Unity 오일러 (pitch, yaw) → forward. EulerZXY(x, y, 0) * (0,0,1) 와 같다 */
 export function dirFromRotation(r: { x: number; y: number }): float3 {
@@ -358,6 +550,67 @@ export function defaultGallerySettings(): SceneSettings {
   };
 }
 
+/**
+ * 히어로 Point · Spot (처음엔 꺼짐 — 관리자가 켜기 전까지 화면은 그대로).
+ * Point: 왼쪽 위에서 따뜻한 빛 · Spot: 오른쪽 위에서 작품을 향함
+ */
+export function heroOrbitLights(): LightSettings[] {
+  const pointOrbit: LightOrbit = { radius: 1.2, theta: 45, phi: -55 };
+  const spotOrbit: LightOrbit = { radius: 1.7, theta: 38, phi: 35, axis: { theta: 0, phi: 0 } };
+  const spotPos = orbitPosition(spotOrbit);
+  const spotRot = aimRotation(spotPos, ORBIT_ORIGIN);
+  return [
+    baseLight({
+      id: "hero-point",
+      name: "Point Light",
+      kind: "point",
+      enabled: false,
+      color: "#ffffff",
+      useTemperature: true,
+      temperature: 3200,
+      intensity: 1.5,
+      range: 4,
+      orbit: pointOrbit,
+      position: orbitPosition(pointOrbit),
+      shadowType: "soft",
+      shadowStrength: 0.9,
+      nearPlane: 0.05,
+      softness: 0.35,
+      shadowResolution: 1024,
+      animation: defaultOrbitAnimation("point", pointOrbit, { x: 0, y: 0 }, 40),
+    }),
+    baseLight({
+      id: "hero-spot",
+      name: "Spot Light",
+      kind: "spot",
+      enabled: false,
+      color: "#ffffff",
+      useTemperature: true,
+      temperature: 4300,
+      intensity: 3,
+      range: 4,
+      spotAngle: 40,
+      innerSpotAngle: 24,
+      orbit: spotOrbit,
+      aim: true,
+      position: spotPos,
+      rotation: spotRot,
+      shadowType: "soft",
+      shadowStrength: 0.95,
+      nearPlane: 0.1,
+      softness: 0.25,
+      shadowResolution: 2048,
+      animation: defaultOrbitAnimation("spot", spotOrbit, spotRot, 40),
+    }),
+  ];
+}
+
+/** def 에 있는데 cur 에 없는 조명(id 기준)을 뒤에 채운다 — 새 조명이 생긴 뒤의 예전 저장값 · 프리셋 */
+export function fillMissingLights(cur: SceneSettings, def: SceneSettings): SceneSettings {
+  const missing = def.lights.filter((d) => !cur.lights.some((l) => l.id === d.id));
+  return missing.length ? { ...cur, lights: [...cur.lights, ...missing] } : cur;
+}
+
 export function defaultHeroSettings(): SceneSettings {
   return {
     lights: [
@@ -376,6 +629,7 @@ export function defaultHeroSettings(): SceneSettings {
         softness: 0.2,
         animation: defaultAnimation({ x: 48, y: 72 }),
       }),
+      ...heroOrbitLights(),
     ],
     shadows: { resolution: 2048, pcfSamples: 16 },
     reflection: {
@@ -503,6 +757,42 @@ function migrateV7(s: SiteSettings): SiteSettings {
  */
 function migrateV9(s: SiteSettings): SiteSettings {
   const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, lights: cur.lights.map((l) => migrateLightAnimation(l)) });
+  return { version: 10, hero: fill(s.hero), gallery: fill(s.gallery) };
+}
+
+/** v10 → v11: 히어로 Point · Spot 조명 추가 (꺼짐). 다른 값은 그대로 */
+function migrateV10(s: SiteSettings): SiteSettings {
+  return { version: 11, hero: fillMissingLights(s.hero, defaultHeroSettings()), gallery: s.gallery };
+}
+
+/**
+ * v11 → v12: Spot 구좌표에 기준 축(axis, (0,0,0) = 지금과 같은 정면 축) 추가,
+ * Spot Range 곡선 → Spot Angle 곡선(지금 각도에 고정 · 꺼짐). Range 는 고정값으로 남는다
+ */
+function migrateV11(s: SiteSettings): SiteSettings {
+  const fixLight = (l: LightSettings): LightSettings => {
+    if (l.kind !== "spot") return l;
+    const next: LightSettings = { ...l };
+    if (l.orbit && !l.orbit.axis) next.orbit = { ...l.orbit, axis: [0, 0, 0] as unknown as OrbitAxis };
+    if (l.animation) {
+      const { range: _range, ...rest } = l.animation as LightAnimation & { range?: unknown };
+      void _range;
+      next.animation = rest.angle ? rest : { ...rest, angle: holdCurve(l.spotAngle) };
+    }
+    return next;
+  };
+  const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, lights: cur.lights.map(fixLight) });
+  return { version: 12, hero: fill(s.hero), gallery: fill(s.gallery) };
+}
+
+/** v12 → v13: Spot 임의 축 X·Y·Z 입력값 → 같은 방향의 θ · φ (X·Y·Z 는 저장하지 않음 — 표시만) */
+function migrateV12(s: SiteSettings): SiteSettings {
+  const fixLight = (l: LightSettings): LightSettings => {
+    const ax = l.orbit?.axis as unknown;
+    if (!l.orbit || !Array.isArray(ax)) return l;
+    return { ...l, orbit: { ...l.orbit, axis: axisFromVector(ax as float3) } };
+  };
+  const fill = (cur: SceneSettings): SceneSettings => ({ ...cur, lights: cur.lights.map(fixLight) });
   return { version: SETTINGS_VERSION, hero: fill(s.hero), gallery: fill(s.gallery) };
 }
 
@@ -516,11 +806,14 @@ export type SaveResult = { ok: true } | { ok: false; error: string };
 function parseStored(raw: unknown): SiteSettings | null {
   if (!raw || typeof raw !== "object") return null;
   const parsed = raw as SiteSettings;
-  if (parsed.version === 4) return migrateV9(migrateV7(migrateV6(migrateV5(migrateV4(parsed)))));
-  if (parsed.version === 5) return migrateV9(migrateV7(migrateV6(migrateV5(parsed))));
-  if (parsed.version === 6) return migrateV9(migrateV7(migrateV6(parsed)));
-  if (parsed.version === 7 || parsed.version === 8) return migrateV9(migrateV7(parsed));
-  if (parsed.version === 9) return migrateV9(parsed);
+  if (parsed.version === 4) return migrateV12(migrateV11(migrateV10(migrateV9(migrateV7(migrateV6(migrateV5(migrateV4(parsed))))))));
+  if (parsed.version === 5) return migrateV12(migrateV11(migrateV10(migrateV9(migrateV7(migrateV6(migrateV5(parsed)))))));
+  if (parsed.version === 6) return migrateV12(migrateV11(migrateV10(migrateV9(migrateV7(migrateV6(parsed))))));
+  if (parsed.version === 7 || parsed.version === 8) return migrateV12(migrateV11(migrateV10(migrateV9(migrateV7(parsed)))));
+  if (parsed.version === 9) return migrateV12(migrateV11(migrateV10(migrateV9(parsed))));
+  if (parsed.version === 10) return migrateV12(migrateV11(migrateV10(parsed)));
+  if (parsed.version === 11) return migrateV12(migrateV11(parsed));
+  if (parsed.version === 12) return migrateV12(parsed);
   return parsed.version === SETTINGS_VERSION ? parsed : null;
 }
 

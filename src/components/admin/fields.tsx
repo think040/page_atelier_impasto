@@ -60,14 +60,16 @@ export function Select<T extends string | number>({
   value,
   options,
   onChange,
+  hint,
 }: {
   label: string;
   value: T;
   options: [T, string][];
   onChange: (v: T) => void;
+  hint?: string;
 }) {
   return (
-    <Row label={label}>
+    <Row label={label} hint={hint}>
       <select
         className={styles.select}
         value={String(value)}
@@ -95,9 +97,24 @@ export function ColorField({ label, value, onChange, preview }: { label: string;
   );
 }
 
-export function Vec3Field({ label, value, onChange, step = 0.05 }: { label: string; value: [number, number, number]; onChange: (v: [number, number, number]) => void; step?: number }) {
+export function Vec3Field({
+  label,
+  value,
+  onChange,
+  step = 0.05,
+  readOnly = false,
+  hint,
+}: {
+  label: string;
+  value: [number, number, number];
+  onChange?: (v: [number, number, number]) => void;
+  step?: number;
+  /** 표시만 (입력 금지) */
+  readOnly?: boolean;
+  hint?: string;
+}) {
   return (
-    <Row label={label}>
+    <Row label={label} hint={hint}>
       <div className={styles.vec}>
         {(["X", "Y", "Z"] as const).map((axis, i) => (
           <label key={axis} className={styles.vecItem}>
@@ -105,10 +122,11 @@ export function Vec3Field({ label, value, onChange, step = 0.05 }: { label: stri
             <NumberBox
               value={value[i]}
               step={step}
+              disabled={readOnly}
               onChange={(v) => {
                 const n = value.slice() as [number, number, number];
                 n[i] = v;
-                onChange(n);
+                onChange?.(n);
               }}
             />
           </label>

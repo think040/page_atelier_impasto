@@ -31,12 +31,29 @@ import {
   packLights,
   packMaterials,
   resolveLights,
+  type GizmoLight,
   type GpuLight,
+  type LightPose,
   type InstanceData,
 } from "./packing";
 import { MipGenerator, fetchBitmap, textureArrayFromBitmaps, textureFromBitmap } from "./textures";
-import { dirFromRotation } from "@/scene/settings";
-import { animActive, animatedRotation, curveStep } from "@/scene/lightCurve";
+import { ANIM_AXES, animActive, animatedRotation, animatedValue, curveOf, curveStep, type AnimLightKind } from "@/scene/lightCurve";
+import {
+  aimRotation,
+  dirFromRotation,
+  isFrontAxis,
+  orbitAxisWorld,
+  orbitDirection,
+  orbitMaxRadius,
+  orbitPosition,
+  orbitWallRadius,
+  ORBIT_FREE_LIMITS,
+  ORBIT_LIMITS,
+  ORBIT_ORIGIN,
+  SPOT_ANGLE_LIMITS,
+  type LightOrbit,
+} from "@/scene/settings";
+import { lightDebug } from "@/scene/lightDebug";
 
 import mathWGSL from "./shaders/math.wgsl";
 import commonWGSL from "./shaders/common.wgsl";
@@ -56,10 +73,31 @@ import { CANVAS } from "@/scene/layout";
 const HDR_FORMAT: GPUTextureFormat = "rgba16float";
 const DEPTH_FORMAT: GPUTextureFormat = "depth24plus";
 const SHADOW_FORMAT: GPUTextureFormat = "depth32float";
+/** 관리자 화면 표시용: 지금 그리는 Point · Spot 의 값 */
+export interface LiveLightPose {
+  radius: number;
+  theta: number;
+  phi: number;
+  /** 지금 방향(θ · φ)에서 갈 수 있는 최대 반지름 (벽·바닥·천장 안쪽. 벽 통과 중이면 ORBIT_FREE_LIMITS.radiusMax) */
+  maxRadius: number;
+  /** 디버그 「벽 통과」 중 */
+  free: boolean;
+  rotation: { x: number; y: number };
+  /** Spot Angle · Inner Spot Angle (도) — Spot Angle 곡선이 켜져 있으면 곡선 값, Inner 는 비율 유지 */
+  spotAngle: number;
+  innerSpotAngle: number;
+  position: float3;
+}
+
+/** 애니메이션 곡선 종류 */
+function animKind(l: { kind: string }): AnimLightKind {
+  return l.kind === "point" ? "point" : l.kind === "spot" ? "spot" : "directional";
+}
+
 const SHADOW_SLOT = 256; // dynamic offset 정렬
 const TILE = 16;
 const TILE_STRIDE = 32;
-const MAX_GIZMO_VERTS = 4096;
+const MAX_GIZMO_VERTS = 16384;
 const FLOOR_Y = 0;
 
 export type SceneKind = "hero" | "gallery";
@@ -287,6 +325,7 @@ export class Engine {
     wireCanvas: GPURenderPipeline;
     wireHero?: GPURenderPipeline;
     gizmo: GPURenderPipeline;
+    gizmoHidden: GPURenderPipeline;
     preStatic: GPURenderPipeline;
     preCanvas: GPURenderPipeline;
     preHero?: GPURenderPipeline;
@@ -344,7 +383,14 @@ export class Engine {
     this.canvasFormat = format;
     this.math = math;
     this.instances = opts.setup.canvases.map((c) => ({ ...c.instance }));
+    // 조명 디버그(벽 통과 · 기즈모 선택)가 바뀌면 조명·기즈모를 다시
+    this.unsubDebug = lightDebug.subscribe(() => {
+      this.lightsDirty = true;
+      this.shadowDirty = true;
+      this.requestRender();
+    });
   }
+  private unsubDebug: () => void;
 
   static async create(opts: EngineOptions): Promise<Engine> {
     // 페이지 공유 장치 (홈의 「빛」 섹션과 같이 씀 — src/gpu/device.ts). dispose 에서 release
@@ -937,6 +983,7 @@ export class Engine {
       samples: number,
       topology: GPUPrimitiveTopology,
       depthWrite = true,
+      depthCompare: GPUCompareFunction = "less-equal",
     ) =>
       d.createRenderPipeline({
         label,
@@ -944,7 +991,7 @@ export class Engine {
         vertex: { module: this.sceneModule, entryPoint: vs, buffers, constants: {} },
         fragment: { module: this.sceneModule, entryPoint: fs, targets: [{ format: HDR_FORMAT }], constants },
         primitive: { topology, cullMode: "none" },
-        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: depthWrite, depthCompare: "less-equal" },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: depthWrite, depthCompare },
         multisample: { count: samples },
       });
     const hero = this.setup.kind === "hero";
@@ -961,6 +1008,8 @@ export class Engine {
       wireCanvas: make("wire canvas", "vsWireCanvas", "fsWire", [posOnly], msaa, "line-list", false),
       wireHero: hero ? make("wire hero", "vsWireHero", "fsWire", [uvOnly], msaa, "line-list", false) : undefined,
       gizmo: make("gizmo", "vsGizmo", "fsGizmo", [gizmo], msaa, "line-list", false),
+      // 벽·작품에 가려진 기즈모 선은 옅게 (유니티 씬 뷰처럼 가려져도 보인다)
+      gizmoHidden: make("gizmo hidden", "vsGizmo", "fsGizmoHidden", [gizmo], msaa, "line-list", false, "greater"),
       preStatic: make("pre static", "vsStatic", "fsPrepass", [full], 1, "triangle-list"),
       preCanvas: make("pre canvas", "vsCanvas", "fsPrepass", [full], 1, "triangle-list"),
       preHero: hero ? make("pre hero", "vsHeroPaint", "fsPrepass", [uvOnly], 1, "triangle-list") : undefined,
@@ -1073,6 +1122,8 @@ export class Engine {
       this.lightsDirty = true;
       this.shadowDirty = true;
     }
+    // 기즈모 선은 조명을 다시 묶을 때 만든다
+    if (prev.render.showGizmos !== next.render.showGizmos) this.lightsDirty = true;
     if (prev.render.msaa !== next.render.msaa || prev.shadows.pcfSamples !== next.shadows.pcfSamples) {
       this.buildScenePipelines();
     }
@@ -1139,7 +1190,7 @@ export class Engine {
   // ── 조명 회전 애니메이션 ──
   /** 애니메이션이 켜진 Directional 조명이 있는가 (재생 허용 시) */
   lightAnimating(): boolean {
-    return this.animAllowed && this.settings.lights.some((l) => l.kind === "directional" && l.enabled && animActive(l.animation));
+    return this.animAllowed && this.settings.lights.some((l) => l.enabled && animActive(l.animation, animKind(l)));
   }
 
   private lastAnimStep = "";
@@ -1150,10 +1201,14 @@ export class Engine {
   private animStepKey(): string {
     let key = "";
     this.settings.lights.forEach((l, i) => {
-      if (l.kind !== "directional" || !l.enabled || !animActive(l.animation)) return;
+      const kind = animKind(l);
+      if (!l.enabled || !animActive(l.animation, kind)) return;
       const a = l.animation!;
-      for (const axis of ["x", "y"] as const) {
-        if (!a[axis].enabled || !a[axis].keys.length) continue;
+      for (const axis of ANIM_AXES[kind]) {
+        // 작품 향하기가 켜진 Spot 은 회전 곡선을 쓰지 않는다
+        if ((axis === "x" || axis === "y") && kind === "spot" && l.aim) continue;
+        const c = curveOf(a, axis);
+        if (!c.enabled || !c.keys.length) continue;
         const step = curveStep(a, axis).sec;
         key += `${i}${axis}:${step > 0 ? Math.floor(this.animTime / step + 1e-9) : this.animTime};`;
       }
@@ -1197,6 +1252,86 @@ export class Engine {
    */
   getLightRotation(settingsIndex: number): { x: number; y: number } | null {
     return this.animEuler.get(settingsIndex) ?? null;
+  }
+
+  /** 지금 그리는 Point · Spot 의 구좌표 · 회전 · 범위 (애니메이션 · 작품 향하기 반영). 구좌표가 없는 조명이면 null */
+  getLightPose(settingsIndex: number): LiveLightPose | null {
+    return this.livePose.get(settingsIndex) ?? null;
+  }
+  private livePose = new Map<number, LiveLightPose>();
+
+  /**
+   * Point · Spot 위치·방향·범위. 구좌표(orbit)가 있으면 orbit(+애니메이션)으로 위치를 정하고 방 안으로 제한,
+   * Spot 은 작품 향하기면 작품 중심 쪽, 아니면 회전(+애니메이션). 그 밖의 조명은 null (설정 값 그대로)
+   */
+  private lightPose = (i: number): LightPose | null => {
+    const l = this.settings.lights[i];
+    if (!l || l.kind === "directional" || !l.orbit) return null;
+    const kind = animKind(l);
+    const a = this.animAllowed && animActive(l.animation, kind) ? l.animation! : null;
+    const t = this.animTime;
+    const o: LightOrbit = a
+      ? {
+          radius: animatedValue(a, "r", l.orbit.radius, t),
+          theta: animatedValue(a, "theta", l.orbit.theta, t),
+          phi: animatedValue(a, "phi", l.orbit.phi, t),
+          axis: l.orbit.axis,
+        }
+      : l.orbit;
+    const free = lightDebug.wallPass(l.id);
+    const theta = Math.min(Math.max(o.theta, 0), free ? ORBIT_FREE_LIMITS.thetaMax : ORBIT_LIMITS.thetaMax);
+    const maxR = orbitMaxRadius(theta, o.phi, o.axis, free);
+    const position = orbitPosition(o, free);
+    let spotAngle = l.spotAngle;
+    let innerSpotAngle = l.innerSpotAngle;
+    if (a && kind === "spot" && curveOf(a, "angle").enabled) {
+      spotAngle = Math.min(Math.max(animatedValue(a, "angle", l.spotAngle, t), SPOT_ANGLE_LIMITS.min), SPOT_ANGLE_LIMITS.max);
+      innerSpotAngle = l.spotAngle > 0 ? (l.innerSpotAngle / l.spotAngle) * spotAngle : innerSpotAngle;
+    }
+    let rot = l.rotation;
+    if (kind === "spot") {
+      if (l.aim) rot = aimRotation(position, ORBIT_ORIGIN);
+      else if (a) rot = { x: animatedValue(a, "x", l.rotation.x, t), y: animatedValue(a, "y", l.rotation.y, t) };
+    }
+    const radius = Math.min(Math.max(o.radius, ORBIT_LIMITS.radiusMin), maxR);
+    const phi = ((((o.phi + 180) % 360) + 360) % 360) - 180;
+    this.livePose.set(i, { radius, theta, phi, maxRadius: maxR, free, rotation: rot, spotAngle, innerSpotAngle, position });
+    return { position, direction: dirFromRotation(rot), range: l.range, spotAngle, innerSpotAngle };
+  };
+
+  /**
+   * 기즈모로 그릴 조명들 (유니티 씬 뷰처럼). 선택한 조명(lightDebug.selected)은 진하게, 나머지는 옅게.
+   * 구좌표 조명은 원점 · 반지름 선 · φ 궤도(지금 θ) · 이 방향 벽 한계 · 임의 축도 같이
+   */
+  private gizmoItems(): GizmoLight[] {
+    const sel = lightDebug.selected();
+    return this.gpuLights.map((g) => {
+      const l = this.settings.lights[g.settingsIndex];
+      const pose = this.livePose.get(g.settingsIndex);
+      const item: GizmoLight = {
+        light: g,
+        spotAngle: pose?.spotAngle ?? l.spotAngle,
+        innerSpotAngle: pose?.innerSpotAngle ?? l.innerSpotAngle,
+        weight: sel === null || sel === l.id ? 1 : 0.4,
+      };
+      if (l.orbit && pose) {
+        const ax = l.orbit.axis;
+        const path: float3[] = [];
+        for (let k = 0; k < 64; k++) path.push(orbitPosition({ radius: pose.radius, theta: pose.theta, phi: -180 + (k / 64) * 360, axis: ax }, pose.free));
+        const d = orbitDirection(pose.theta, pose.phi, ax, pose.free);
+        const w = orbitWallRadius(pose.theta, pose.phi, ax, pose.free);
+        const o = ORBIT_ORIGIN;
+        const a = orbitAxisWorld(ax);
+        item.orbit = {
+          origin: o,
+          axis: l.kind === "spot" && !isFrontAxis(ax) ? [o[0] + a[0] * 1.2, o[1] + a[1] * 1.2, o[2] + a[2] * 1.2] : null,
+          path,
+          wall: [o[0] + d[0] * w, o[1] + d[1] * w, o[2] + d[2] * w],
+          beyondWall: pose.radius > w + 1e-3,
+        };
+      }
+      return item;
+    });
   }
 
   /** 곡선 값 → 쿼터니언 → 빛 방향. 표시용 오일러도 쿼터니언에서 되돌려 둔다 */
@@ -1284,6 +1419,7 @@ export class Engine {
 
   dispose() {
     this.disposed = true;
+    this.unsubDebug();
     cancelAnimationFrame(this.raf);
     clearTimeout(this.rebuildTimer);
     this.resizeObserver?.disconnect();
@@ -1404,9 +1540,10 @@ export class Engine {
     this.bgMain = undefined;
   }
 
+  private shadowSizeWanted = 0;
   private ensureShadowMaps() {
     const layers = Math.max(1, this.shadowLayerCount);
-    const size = Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
+    const size = this.shadowSizeWanted || Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
     if (this.shadowTex && this.shadowTex.depthOrArrayLayers === layers && this.shadowSize === size) return;
     this.shadowTex?.destroy();
     this.shadowTex = this.device.createTexture({
@@ -1451,22 +1588,23 @@ export class Engine {
     this.lightsDirty = false;
     const res = Math.min(this.settings.shadows.resolution, this.quality.maxShadowResolution);
     this.animEuler.clear();
+    this.livePose.clear();
     this.gpuLights = resolveLights(this.math, this.settings, {
       reveal: this.reveal,
       shadowResolution: res,
+      maxShadowResolution: this.quality.maxShadowResolution,
       dirShadowCenter: this.setup.dirShadowCenter,
       dirShadowHalf: this.setup.dirShadowHalf,
       dirOverride: this.animatedDirection,
+      poseOf: this.lightPose,
     });
-    this.shadowLayerCount = this.gpuLights.reduce((n, l) => n + (l.shadowLayer >= 0 ? 1 : 0), 0);
+    this.shadowLayerCount = this.gpuLights.reduce((n, l) => n + (l.shadowLayer < 0 ? 0 : l.faces ? 6 : 1), 0);
+    // 그림자 텍스처 한 변 = 조명들이 고른 해상도 중 가장 큰 값 (작은 해상도 조명은 왼쪽 위 영역만 씀)
+    this.shadowSizeWanted = this.gpuLights.reduce((m, l) => (l.shadowLayer >= 0 ? Math.max(m, l.shadowMapSize) : m), 0) || res;
     packLights(this.gpuLights, this.lightData);
     this.device.queue.writeBuffer(this.lightBuffer, 0, this.lightData);
 
-    const gizmo = buildGizmoLines(
-      this.gpuLights,
-      this.gpuLights.map((l) => this.settings.lights[l.settingsIndex].spotAngle),
-      this.setup.dirShadowCenter,
-    );
+    const gizmo = this.settings.render.showGizmos ? buildGizmoLines(this.gizmoItems(), this.setup.dirShadowCenter) : new Float32Array(0);
     this.gizmoCount = Math.min(MAX_GIZMO_VERTS, gizmo.length / 6);
     if (this.gizmoCount) this.device.queue.writeBuffer(this.gizmoVB, 0, gizmo, 0, this.gizmoCount * 6);
   }
@@ -1605,30 +1743,39 @@ export class Engine {
     // 1) 섀도우
     if (this.shadowDirty) {
       this.shadowDirty = false;
-      const shadowed = this.gpuLights.filter((l) => l.shadowLayer >= 0);
-      const data = new Float32Array((SHADOW_SLOT / 4) * Math.max(1, shadowed.length));
-      shadowed.forEach((l) => {
-        data.set(l.viewProj, (l.shadowLayer * SHADOW_SLOT) / 4);
-        data[(l.shadowLayer * SHADOW_SLOT) / 4 + 16] = this.reveal;
-      });
+      // 레이어마다 (조명 · 행렬 · 해상도). Point 는 큐브 6면 = 6 레이어
+      const views: { layer: number; m: Float32Array; size: number }[] = [];
+      for (const l of this.gpuLights) {
+        if (l.shadowLayer < 0) continue;
+        const ms = l.faces ?? [l.viewProj];
+        ms.forEach((m, f) => views.push({ layer: l.shadowLayer + f, m, size: l.shadowMapSize }));
+      }
+      const data = new Float32Array((SHADOW_SLOT / 4) * Math.max(1, this.shadowLayerCount));
+      for (const v of views) {
+        data.set(v.m, (v.layer * SHADOW_SLOT) / 4);
+        data[(v.layer * SHADOW_SLOT) / 4 + 16] = this.reveal;
+      }
       d.queue.writeBuffer(this.shadowViewBuffer, 0, data);
-      for (const l of shadowed) {
+      for (const v of views) {
         const pass = enc.beginRenderPass({
           label: "shadow",
           timestampWrites: this.profiler.pass("shadow"),
           colorAttachments: [],
           depthStencilAttachment: {
-            view: this.shadowTex!.createView({ dimension: "2d", baseArrayLayer: l.shadowLayer, arrayLayerCount: 1 }),
+            view: this.shadowTex!.createView({ dimension: "2d", baseArrayLayer: v.layer, arrayLayerCount: 1 }),
             depthClearValue: 1,
             depthLoadOp: "clear",
             depthStoreOp: "store",
           },
         });
+        // 이 조명의 해상도만큼 왼쪽 위 영역에 그린다 (셰이더 shadowFactor 가 같은 영역을 읽음)
+        const sz = Math.min(v.size, this.shadowSize);
+        pass.setViewport(0, 0, sz, sz, 0, 1);
         pass.setPipeline(this.shadowPipeline);
-        pass.setBindGroup(0, this.shadowBG, [l.shadowLayer * SHADOW_SLOT]);
+        pass.setBindGroup(0, this.shadowBG, [v.layer * SHADOW_SLOT]);
         pass.setVertexBuffer(0, this.canvasVB);
         pass.setIndexBuffer(this.canvasIB, "uint32");
-        this.drawCanvases(pass, this.shadowRanges, 2 + l.shadowLayer);
+        this.drawCanvases(pass, this.shadowRanges, 2 + v.layer);
         pass.end();
       }
     }
@@ -1714,8 +1861,10 @@ export class Engine {
       if (wire !== "only") this.drawScene(pass, pipes.static, pipes.canvas, pipes.hero, 0);
       if (wire !== "off") this.drawWire(pass);
       if (s.render.showGizmos && this.gizmoCount > 0) {
-        pass.setPipeline(pipes.gizmo);
         pass.setVertexBuffer(0, this.gizmoVB);
+        pass.setPipeline(pipes.gizmoHidden);
+        pass.draw(this.gizmoCount);
+        pass.setPipeline(pipes.gizmo);
         pass.draw(this.gizmoCount);
       }
       pass.end();
@@ -1801,7 +1950,10 @@ export class Engine {
     views.set(this.viewProj, 0);
     views.set(reflViewProj ?? this.viewProj, 16);
     for (const l of this.gpuLights) {
-      if (l.shadowLayer >= 0 && 2 + l.shadowLayer < viewCount) views.set(l.viewProj, (2 + l.shadowLayer) * 16);
+      if (l.shadowLayer < 0) continue;
+      (l.faces ?? [l.viewProj]).forEach((m, f) => {
+        if (2 + l.shadowLayer + f < viewCount) views.set(m, (2 + l.shadowLayer + f) * 16);
+      });
     }
     d.queue.writeBuffer(oc.views, 0, views);
     const p = new ArrayBuffer(16);
