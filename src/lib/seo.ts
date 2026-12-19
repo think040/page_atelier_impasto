@@ -105,26 +105,20 @@ export function courseListLd(courses: Course[]) {
   };
 }
 
-/** 사이트 기본 공유 이미지 (app/opengraph-image.tsx — 아틀리에 대표 작품) */
-export const OG_DEFAULT_IMAGE = {
-  url: "/opengraph-image",
-  width: 1200,
-  height: 630,
-  type: "image/jpeg",
-  alt: `${SITE.name} — 아틀리에 대표 작품 (임파스토 유화)`,
-};
-
 /**
- * 페이지별 openGraph. Next.js 는 openGraph 를 얕게 합치므로(자식이 부모를 통째로 대체 — 루트 opengraph-image 파일 이미지도 사라짐)
- * 사이트 이름 · 기본 이미지(루트 opengraph-image = 아틀리에 대표 작품)를 매번 함께 넣는다.
+ * 페이지별 openGraph. Next.js 는 openGraph 를 얕게 합치므로(자식이 부모를 통째로 대체) 사이트 이름 · 이미지를 매번 함께 넣는다.
+ * image: 기본 공유 이미지(lib/og-default.ts ogDefaultImage — 아틀리에 대표 작품, 버전 붙은 주소).
+ * 생략: 이 경로에 opengraph-image 파일이 있음(클래스 · 키트 상세 썸네일) → images 를 넣으면 그 파일을 덮어쓰므로 넣지 않음.
  */
-export function og(page: { url: string; title?: string; description?: string }, opts: { ownImage?: boolean } = {}) {
+export function og(
+  page: { url: string; title?: string; description?: string },
+  image?: { url: string; width: number; height: number; type: string; alt: string },
+) {
   return {
     type: "website" as const,
     locale: SITE.locale,
     siteName: SITE.name,
-    // ownImage: 이 경로에 opengraph-image 파일이 있음(클래스 · 키트 상세 썸네일) → 여기서 images 를 넣으면 그 파일을 덮어쓰므로 생략
-    ...(opts.ownImage ? {} : { images: [OG_DEFAULT_IMAGE] }),
+    ...(image ? { images: [image] } : {}),
     ...page,
   };
 }

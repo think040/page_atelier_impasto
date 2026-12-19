@@ -17,7 +17,7 @@ export async function ogJpeg(src: string): Promise<Response> {
 /** 공유 이미지 응답 (Content-Type · 브라우저/CDN 캐시 헤더) */
 export function jpegResponse(bytes: Uint8Array<ArrayBuffer>): Response {
   return new Response(bytes, {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800" },
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400" },
   });
 }
 
