@@ -31,7 +31,7 @@
 - **2026-12-18**: `feature/admin-analytics` → **`main` 병합 · push 완료 (작업 브랜치는 병합 후 로컬 · 원격 모두 삭제)** — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) · `/privacy` — 6장 46번. **GA 설정 진행: 1~3단계 완료, 개발 PC `.env.local` 에 GA 키 4개 + DEBUG → 대시보드가 실제 GA 에 연결됨 확인.** **Vercel 에 GA 키 4개 추가 완료(사용자, 2026-12-18)** — 배포 사이트에서 대시보드 · 수집 확인(5단계)만 남음. 남은 일(사용자): 다른 PC `.env.local` 에도 같은 4개, 시험 끝나면 `NEXT_PUBLIC_GA_DEBUG` 삭제. 자세한 단계 · 겪은 문제는 `docs/GA-SETUP.md`(맨 앞 「쉽게 이해하기 — 아틀리에 학교」에 원리를 비유로 정리). ⚠ 서비스 계정 JSON 키 파일은 git 에 올리지 않음(.gitignore) — `docs/` 에 둔 키 파일은 저장소 밖 안전한 곳으로 옮길 것
 - **2026-12-19**: `feature/hero-lights` → **`main` 병합(`--no-ff`) · push 완료, 작업 브랜치 로컬 · 원격 삭제(브랜치는 `main` 하나)** — 사용자 요청. DB 변경 없음 — 아틀리에(히어로) Point · Spot Light 추가 · 구좌표 위치 · 스플라인 애니메이션 · Spot 임의 축 · 벽 통과 디버그 · 유니티식 기즈모 — 6장 47번. 새 조명 2개는 **기본 꺼짐**(관리자에서 켜고 「저장」해야 사이트에 보임). 설정 형식 v13 (v11 이하 저장값은 자동 변환)
 - **2026-12-19**: `feature/og-hero-image` → **`main` 병합(`--no-ff`) · push 완료, 작업 브랜치 로컬 · 원격 삭제(브랜치는 `main` 하나)** — 공유 이미지(Open Graph)를 **아틀리에 대표 작품**으로, 대표 작품을 바꾸면 자동으로 따라감 — 6장 48번. DB 변경 없음. 카카오톡 · 페이스북은 미리보기를 자체 캐시 → 이미 공유한 링크는 각 공유 디버거에서 캐시 지우기
-- **2026-12-19**: `feature/og-image-version` → **`main` 병합(`--no-ff`) · push 완료, 작업 브랜치 로컬 · 원격 삭제(브랜치는 `main` 하나)** — 「대표 작품을 바꾸고 Notion 에 링크를 넣었는데 미리보기가 안 뜸」 → 공유 이미지 주소에 대표 작품 버전(`/og?v=…`) — 6장 49번. DB 변경 없음. 이미 Notion 에 넣은 링크는 북마크를 지우고 다시 넣기(Notion 이 미리보기를 캐시)
+- **2026-12-19**: `feature/og-image-version` → **`main` 병합(`--no-ff`) · push 완료, 작업 브랜치 로컬 · 원격 삭제(브랜치는 `main` 하나)** — **배포 후 Notion 은 아직 예전 그림(Notion 캐시, 사용자가 기다려 보는 중 — 49번)** — 「대표 작품을 바꾸고 Notion 에 링크를 넣었는데 미리보기가 안 뜸」 → 공유 이미지 주소에 대표 작품 버전(`/og?v=…`) — 6장 49번. DB 변경 없음. 이미 Notion 에 넣은 링크는 북마크를 지우고 다시 넣기(Notion 이 미리보기를 캐시)
   - **집 PC 에서 이어서 작업할 때**: `main` 에서 `git pull` → `npm install` (작업 브랜치는 삭제됨 — 아래 브랜치 명령은 기록용, 집 PC 에 로컬 브랜치가 남아 있으면 `git branch -d feature/admin-analytics` · `git fetch -p`):
     ```
     git fetch
@@ -344,6 +344,8 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
      - 소스: `src/lib/og-default.ts` `featuredColor()`(대표 작품 고르기) → `featuredOgSource()`(DB 설정 읽기) → `createHash("sha1")` 앞 10자 = `v` → `` `${OG_DEFAULT_PATH}?v=${v}` `` · 메타 태그에 넣는 곳 `src/app/layout.tsx` `generateMetadata` · `src/app/{exhibition,class,community}/page.tsx` `generateMetadata` · 이미지 본문 `src/app/og/route.ts` `GET`(`v` 는 읽지 않음, 주소 구분용)
      - 크롬: ① `Ctrl+U`(페이지 소스) → `Ctrl+F` `og:image` → `content="…/og?v=…"` (가장 확실 — 서버가 보낸 원본) ② `F12` Elements → `<head>` 의 `og:image` · `twitter:image`(같은 값) ③ `F12` Network(Disable cache) → 새로고침 → 맨 위 문서 → Response 에서 `og:image`. 이미지 자체는 그 주소를 주소창에
      - 순서: 지금 `v=` 적어 두기(배포 후 `f0bcc5c685`) → 관리자 › 렌더링 › 아틀리에 › Artworks 에서 재생 목록 첫 작품 변경(자동 저장) → 페이지 새로고침 후 다시 보기 = 값이 달라져야 함. 배포 전 사이트는 예전 주소(`/opengraph-image?a558…`)
+   - **배포 후 (2026-12-19, 사용자 확인)**: 배포 사이트 `og:image` = `/og?v=f0bcc5c685` 정상. **Notion 은 여전히 예전 대표 작품 그림** — 기존 북마크를 지우고 새 주소(`/?share=2` 등 처음 쓰는 주소)로 넣어도 그대로. 같은 시점 배포 사이트 확인(Iframely UA): `/` · `/?v=…` · UTM 링크 모두 `og:image` 새 주소, 예전 `/opengraph-image?a558…` 도 307 → `/og` 로 새 그림과 바이트 같음 → 사이트 문제 아님. 추정: Notion(Iframely)이 주소를 `canonical` · `og:url`(꼬리 없는 기본 주소)로 묶어 예전 카드 · 이미지를 캐시(Iframely 문서: 이미지는 한 번 받으면 오래 캐시, 다시 받는 주기는 첫날 최대 1시간에 한 번 → 점점 길어짐). 사이트에서 지울 방법 없음 → **사용자가 기다려 보기로 함**. Iframely 디버거(`iframely.com/debug?uri=`)는 `debug.iframely.com` 으로 넘어가 주소가 빠져서 확인 못 함
+   - **남은 일**: 하루쯤 뒤 Notion 에 북마크로 새로 넣어 확인 → 며칠 지나도 예전 그림이면 다른 방법 찾기. 다음부터는 대표 작품을 바꾸면 `v=` 가 바뀌어 새로 넣는 북마크는 새 그림을 받아 갈 것
 
 ---
 
