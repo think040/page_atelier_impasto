@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     locale: SITE.locale,
     siteName: SITE.name,
     url: "/",
-    images: [{ url: SITE.ogImage, width: 1200, height: 630, alt: "로그아웃 아틀리에 — 임파스토 유화 원화" }],
+    // 이미지는 app/opengraph-image.tsx (아틀리에 대표 작품) — 여기에 images 를 넣으면 그 파일보다 우선하므로 넣지 않는다
   },
   twitter: { card: "summary_large_image" },
   formatDetection: { telephone: false },

@@ -30,6 +30,7 @@
 - **2026-12-12**: `feature/gallery-modal-top` → **`main` 병합·push 완료, 작업 브랜치 로컬·원격 삭제(브랜치는 `main` 하나)**. 수강생 갤러리 팝업 사진 버튼(모바일) · 푸터 도달 시 Top 버튼 — 6장 45번
 - **2026-12-18**: `feature/admin-analytics` → **`main` 병합 · push 완료 (작업 브랜치는 병합 후 로컬 · 원격 모두 삭제)** — 관리자 「대시보드」 탭(첫 탭) · GA4 태그 · 주요 행동 이벤트 3개 · 유입 경로 2단계 · 공유 링크(UTM) · `/privacy` — 6장 46번. **GA 설정 진행: 1~3단계 완료, 개발 PC `.env.local` 에 GA 키 4개 + DEBUG → 대시보드가 실제 GA 에 연결됨 확인.** **Vercel 에 GA 키 4개 추가 완료(사용자, 2026-12-18)** — 배포 사이트에서 대시보드 · 수집 확인(5단계)만 남음. 남은 일(사용자): 다른 PC `.env.local` 에도 같은 4개, 시험 끝나면 `NEXT_PUBLIC_GA_DEBUG` 삭제. 자세한 단계 · 겪은 문제는 `docs/GA-SETUP.md`(맨 앞 「쉽게 이해하기 — 아틀리에 학교」에 원리를 비유로 정리). ⚠ 서비스 계정 JSON 키 파일은 git 에 올리지 않음(.gitignore) — `docs/` 에 둔 키 파일은 저장소 밖 안전한 곳으로 옮길 것
 - **2026-12-19**: `feature/hero-lights` → **`main` 병합(`--no-ff`) · push 완료, 작업 브랜치 로컬 · 원격 삭제(브랜치는 `main` 하나)** — 사용자 요청. DB 변경 없음 — 아틀리에(히어로) Point · Spot Light 추가 · 구좌표 위치 · 스플라인 애니메이션 · Spot 임의 축 · 벽 통과 디버그 · 유니티식 기즈모 — 6장 47번. 새 조명 2개는 **기본 꺼짐**(관리자에서 켜고 「저장」해야 사이트에 보임). 설정 형식 v13 (v11 이하 저장값은 자동 변환)
+- **2026-12-19**: `feature/og-hero-image` → **`main` 병합(`--no-ff`) · push 완료 (작업 브랜치는 로컬 · 원격에 남아 있음)** — 공유 이미지(Open Graph)를 **아틀리에 대표 작품**으로, 대표 작품을 바꾸면 자동으로 따라감 — 6장 48번. DB 변경 없음. 카카오톡 · 페이스북은 미리보기를 자체 캐시 → 이미 공유한 링크는 각 공유 디버거에서 캐시 지우기
   - **집 PC 에서 이어서 작업할 때**: `main` 에서 `git pull` → `npm install` (작업 브랜치는 삭제됨 — 아래 브랜치 명령은 기록용, 집 PC 에 로컬 브랜치가 남아 있으면 `git branch -d feature/admin-analytics` · `git fetch -p`):
     ```
     git fetch
@@ -329,6 +330,11 @@ docs/UtilityCS.hlsl         <참고_dq> 원본
    - **화면**: 관리자 › 렌더링 › 아틀리에(Hierarchy 에 Point · Spot, Transform(구좌표) · Animation · Resolution), 히어로 인스펙터 탭 Directional · Point · Spot · Render
    - **설정 형식 v11 → v12 → v13** (`migrateV10` 새 조명 채움 · `migrateV11` Range 곡선 → Spot Angle 곡선 · `migrateV12` XYZ 축 → θ · φ). 프리셋은 없는 조명을 코드 기본값으로 채움, 예전 XYZ 축도 같은 방향으로 읽음
    - **검증**: `tsc` · `next build` 통과, 개발 서버 관리자 미리보기에서 Point/Spot 빛 · 그림자 · 애니메이션 · 벽 한계(θ85 φ0 1.86m 등 계산값 일치) · 축 각도 → XYZ 표시 · 벽 통과 · 기즈모 확인. **남은 확인(사용자)**: 실제로 켜고 「저장」 후 사이트 확인, Point Range 구 · 전시실 Spot 기즈모 눈으로 확인, 기즈모 색(지금은 조명 색 — 7500K 면 흰색, 원하면 유니티처럼 노랑 고정 가능)
+48. **(2026-12-19, `feature/og-hero-image`)** (사용자 요청 + 승인 「승인」 — A 대표 작품 자동 반영 · 가 가득 채워 자르기) **공유 이미지 = 아틀리에 대표 작품**.
+   - 새 `src/app/opengraph-image.tsx`: `getSiteSettings().heroArtworks` 에서 대표 작품(재생 목록 첫 작품 → 목록 첫 작품 → 기본 작품, `featuredArtwork` 와 같은 규칙)의 Color 사진 → `ogJpegBytes`(1200×630 cover · attention, JPEG). `"use cache"` + `cacheTag(settings)` → 관리자가 대표 작품을 저장하면 이미지도 갱신. 조회 실패면 `public/og-default.jpg`. `heroArtworks.ts` 는 클라이언트 전용 모듈(remoteSync 의 `useSyncExternalStore`)을 불러와 서버 라우트에서 import 하면 빌드 실패 → 라우트 안 `featuredColor` 로 직접 읽음
+   - `src/lib/og-image.ts`: `ogJpeg` → `ogJpegBytes`(캐시 가능한 바이트) + `jpegResponse` 로 나눔(상세 페이지는 그대로 `ogJpeg`)
+   - `layout.tsx` openGraph 에서 `og-default.jpg` 삭제(넣으면 파일보다 우선). `seo.ts og()` 기본 이미지 = `OG_DEFAULT_IMAGE`(`/opengraph-image`) — 페이지가 openGraph 를 쓰면 부모를 통째로 대체해 루트 파일 이미지도 사라지므로(전시실 · 클래스 목록 · 수강생 갤러리에서 실측) 명시. 클래스 · 키트 상세는 `ownImage` 로 썸네일 그대로
+   - **검증**: `tsc` · `next build` 통과(`/opengraph-image` 정적 · 1h). `next start -p 3210` 에서 `/` · `/privacy` · `/login` · `/exhibition` · `/class` · `/community` 모두 og:image 1개 = `/opengraph-image`, 상세 2곳은 자기 썸네일. 이미지 1200×630 JPEG 113KB = 실제 DB 대표 작품(녹색 나무, 예전 og-default 는 들꽃 그림). 로컬은 `NEXT_PUBLIC_SITE_URL` 이 localhost 라 주소가 localhost:3000 으로 나옴(배포는 배포 주소)
 
 ---
 

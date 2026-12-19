@@ -9,7 +9,7 @@ export const SITE = {
   nameEn: "LOGOUT ATELIER",
   description: "화면의 빛에서 잠시 로그아웃. 나이프로 물감을 쌓아 올리는 임파스토 화실 공방 (샘플 페이지)",
   locale: "ko_KR",
-  /** 기본 공유 이미지 (scripts/make-og-default.mjs 로 생성) */
+  /** 대체 공유 이미지 — 대표 작품을 못 읽을 때 (scripts/make-og-default.mjs 로 생성). 평소는 app/opengraph-image.tsx */
   ogImage: "/og-default.jpg",
 } as const;
 
@@ -105,17 +105,26 @@ export function courseListLd(courses: Course[]) {
   };
 }
 
+/** 사이트 기본 공유 이미지 (app/opengraph-image.tsx — 아틀리에 대표 작품) */
+export const OG_DEFAULT_IMAGE = {
+  url: "/opengraph-image",
+  width: 1200,
+  height: 630,
+  type: "image/jpeg",
+  alt: `${SITE.name} — 아틀리에 대표 작품 (임파스토 유화)`,
+};
+
 /**
- * 페이지별 openGraph. Next.js 는 openGraph 를 얕게 합치므로(자식이 부모를 통째로 대체)
- * 사이트 이름·기본 이미지를 매번 함께 넣는다. 상세 페이지는 opengraph-image 파일이 이미지를 덮어쓴다.
+ * 페이지별 openGraph. Next.js 는 openGraph 를 얕게 합치므로(자식이 부모를 통째로 대체 — 루트 opengraph-image 파일 이미지도 사라짐)
+ * 사이트 이름 · 기본 이미지(루트 opengraph-image = 아틀리에 대표 작품)를 매번 함께 넣는다.
  */
 export function og(page: { url: string; title?: string; description?: string }, opts: { ownImage?: boolean } = {}) {
   return {
     type: "website" as const,
     locale: SITE.locale,
     siteName: SITE.name,
-    // ownImage: 이 경로에 opengraph-image 파일이 있음 → 여기서 images 를 넣으면 그 파일을 덮어쓰므로 생략
-    ...(opts.ownImage ? {} : { images: [{ url: SITE.ogImage, width: 1200, height: 630, alt: `${SITE.name} — 임파스토 유화 원화` }] }),
+    // ownImage: 이 경로에 opengraph-image 파일이 있음(클래스 · 키트 상세 썸네일) → 여기서 images 를 넣으면 그 파일을 덮어쓰므로 생략
+    ...(opts.ownImage ? {} : { images: [OG_DEFAULT_IMAGE] }),
     ...page,
   };
 }
