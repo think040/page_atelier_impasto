@@ -16,7 +16,8 @@ const ERRORS: Record<string, string> = {
  * 로그인.
  *  - Supabase 모드: 카카오 OAuth (Server Action → 카카오 → /auth/callback)
  *  - 목업 모드(키 없음): 체험 계정 버튼
- * 구글은 이후 추가.
+ * 카카오 버튼 배경은 카카오 디자인 가이드대로 노란색(#FEE500) 그대로, 둘레만 녹차색 링.
+ * 구글은 이후 추가 — 그때 버튼을 다시 넣는다 (지금은 자리도 두지 않음).
  */
 export default function LoginPanel() {
   const router = useRouter();
@@ -55,18 +56,15 @@ export default function LoginPanel() {
               <form action={signInWithOAuth}>
                 <input type="hidden" name="provider" value="kakao" />
                 <input type="hidden" name="next" value={next} />
-                <button type="submit" className={`btn btn-kakao ${styles.full}`}>
+                <button type="submit" className={`btn btn-kakao ${styles.full} ${styles.kakao}`}>
                   <KakaoIcon /> 카카오로 시작하기
                 </button>
               </form>
             ) : (
-              <button className={`btn btn-kakao ${styles.full}`} onClick={() => goMock("student")}>
+              <button className={`btn btn-kakao ${styles.full} ${styles.kakao}`} onClick={() => goMock("student")}>
                 <KakaoIcon /> 카카오로 시작하기 (체험 · 목업)
               </button>
             )}
-            <button className={`btn btn-ghost ${styles.full}`} disabled title="준비 중">
-              Google로 시작하기 (준비 중)
-            </button>
             {authMode === "mock" && (
               <div className={styles.demo}>
                 <p>미리보기용 체험 계정 (목업 모드 — Supabase 키가 없을 때만 보임)</p>
