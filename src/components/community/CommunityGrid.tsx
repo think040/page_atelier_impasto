@@ -7,6 +7,7 @@ import { addComment, deleteComment, toggleLike } from "@/app/community/actions";
 import PhotoZoom from "@/components/three/PhotoZoom";
 import { authMode, useSession } from "@/data/session";
 import type { StudentWork } from "@/data/types";
+import CommunityLogo from "./CommunityLogo";
 import styles from "./community.module.css";
 
 /**
@@ -65,7 +66,7 @@ export default function CommunityGrid({ works: list }: { works: StudentWork[] })
   return (
     <div className={`container ${styles.wrap}`}>
       <header className={styles.profile}>
-        <span className={styles.avatar} aria-hidden />
+        <CommunityLogo />
         <div className={styles.profileText}>
           <h1>수강생 갤러리</h1>
           <p className={styles.stats}>

@@ -17,9 +17,21 @@
   width: clamp(76px, 14vw, 140px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #dbe8c5, #b7cf8f 42%, #4f6a31);
+  /* 공식 로고(⏻ 물감 획)를 담는 원 — 링은 예전 그대로 녹차색 */
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: radial-gradient(circle at 35% 30%, #fffdf8, var(--paper-2) 75%);
   outline: 3px solid var(--paper);
   box-shadow: 0 0 0 5px var(--key-hover);
+  --logo-slow: 1.6;
+}
+
+/* .avatar 안에서 지정 — LogoMark 의 기본 크기(30px)보다 확실히 우선 */
+.avatar .avatarMark {
+  width: 58%;
+  height: 58%;
+  rotate: var(--logo-rot, 0deg);
 }
 
 .profileText {

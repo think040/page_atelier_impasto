@@ -30,6 +30,21 @@
   height: 48px;
 }
 
+/* 카카오 버튼: 배경은 카카오 가이드대로 노란색 그대로, 둘레에 키 컬러(녹차) 링 */
+.kakao {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 4px var(--key);
+  transition: box-shadow 0.18s ease;
+}
+
+.kakao:hover:not(:disabled),
+.kakao:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 5px var(--key-line);
+}
+
 .demo {
   margin-top: 14px;
   padding-top: 16px;
